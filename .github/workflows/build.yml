@@ -39,24 +39,3 @@ jobs:
         with:
           name: solar-client-jar
           path: solar-client/build/libs/*.jar
-      - name: TEMP dump signatures
-        if: always()
-        working-directory: solar-client
-        run: |
-          CP=$(find ~/.gradle/caches/fabric-loom .gradle -name '*.jar' 2>/dev/null | grep -v sources | tr '\n' ':')
-          J() { echo "=== $1"; javap -p -cp "$CP" "$1" 2>&1 | grep -v 'lambda\$\|method_[0-9]' | head -${2:-200}; }
-          echo "=== GameOptions"; javap -p -cp "$CP" net.minecraft.client.option.GameOptions | grep -i "public .*get\|smoothCamera\|public boolean"
-          J net.minecraft.client.gui.hud.debug.DebugHudProfile
-          J net.minecraft.client.gui.hud.debug.DebugHudEntries 120
-          J net.minecraft.client.render.debug.EntityHitboxDebugRenderer
-          J net.minecraft.client.render.state.OutlineRenderState
-          J net.minecraft.network.packet.s2c.play.EntityStatusS2CPacket
-          J net.minecraft.client.option.SimpleOption 60
-          J net.minecraft.client.render.entity.state.LivingEntityRenderState 80
-          J net.minecraft.client.render.entity.EntityRenderManager 80
-          echo "=== CPNH"; javap -p -cp "$CP" net.minecraft.client.network.ClientPlayNetworkHandler | grep -i "onEntityStatus\|onDeath\|onPlayerRemove\|onHealth"
-          echo "=== InGameHud"; javap -p -cp "$CP" net.minecraft.client.gui.hud.InGameHud | grep -i "crosshair\|render"
-          echo "=== particles mode"; for j in $(echo $CP | tr ':' ' '); do unzip -l "$j" 2>/dev/null | grep -i "ParticlesMode\|GraphicsMode\|DebugHudEntr" | awk '{print $4}'; done | sort -u
-          echo "=== ClientPlayerEntity"; javap -p -cp "$CP" net.minecraft.client.network.ClientPlayerEntity | grep -i "sprint\|sneak\|input"
-          echo "=== Window"; javap -p -cp "$CP" net.minecraft.client.util.Window | grep -i "handle\|scale"
-          echo "=== Entity hurt"; javap -p -cp "$CP" net.minecraft.entity.LivingEntity | grep -i "hurtTime\|isDead\|getHealth\|deathTime"
