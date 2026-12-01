@@ -39,3 +39,13 @@ jobs:
         with:
           name: solar-client-jar
           path: solar-client/build/libs/*.jar
+      - name: TEMP dump signatures
+        if: always()
+        working-directory: solar-client
+        run: |
+          CP=$(find ~/.gradle/caches/fabric-loom .gradle -name '*.jar' 2>/dev/null | grep -v sources | tr '\n' ':')
+          for c in net.minecraft.client.render.GameRenderer net.minecraft.client.Mouse net.minecraft.client.render.entity.EntityRenderDispatcher net.minecraft.client.render.OverlayTexture net.minecraft.client.texture.NativeImageBackedTexture net.minecraft.client.gui.hud.InGameOverlayRenderer net.minecraft.client.render.item.HeldItemRenderer net.minecraft.client.particle.ParticleManager net.minecraft.client.render.entity.EntityRenderer net.minecraft.client.render.entity.LivingEntityRenderer net.minecraft.client.option.GameOptions net.minecraft.client.gui.hud.ChatHud net.minecraft.client.gui.hud.ChatHudLine 'net.minecraft.text.ClickEvent$CopyToClipboard' net.minecraft.client.option.KeyBinding net.minecraft.client.render.VertexRendering net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements net.fabricmc.fabric.api.event.player.AttackEntityCallback net.minecraft.client.gui.hud.InGameHud net.minecraft.client.render.debug.DebugRenderer net.minecraft.client.option.CloudRenderMode net.minecraft.client.option.ParticlesMode net.minecraft.client.render.entity.state.EntityRenderState; do echo "=== $c"; javap -p -cp "$CP" "$c" 2>&1 | head -150; done
+          echo "=== LivingEntity status"; javap -p -cp "$CP" net.minecraft.entity.LivingEntity | grep -i "status\|totem"
+          echo "=== WorldRenderer outline"; javap -p -cp "$CP" net.minecraft.client.render.WorldRenderer | grep -i "outline\|hitbox"
+          echo "=== hitbox classes"; for j in $(echo $CP | tr ':' ' '); do unzip -l "$j" 2>/dev/null | grep -i "hitbox\|Outline" | grep -v '\$' | awk '{print $4}'; done | sort -u | head -40
+          echo "=== MinecraftClient fields"; javap -p -cp "$CP" net.minecraft.client.MinecraftClient | grep -i "debug\|hitbox\|crosshair\|targeted"
