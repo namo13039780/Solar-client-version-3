@@ -935,7 +935,7 @@ function pick(i){
   DEMO.t=1.2;DEMO.F=newFX();DEMO.proj=null;DEMO.pend=[];
 }
 $('#pickBtn').onclick=()=>{$('#cfText').textContent=`เลือก ${HEROES[ME.sel].name} เป็นฮีโร่ของบัญชี ${ACC?ACC.nm:''} ใช่ไหม เลือกแล้วจะเปลี่ยนไม่ได้ ยกเว้นสร้างบัญชีใหม่`;$('#mConfirm').hidden=false};
-$('#cfYes').onclick=()=>{if(!ACC)return;ACC.hero=ME.sel;ACC.evo=0;saveAcc();$('#mConfirm').hidden=true;enterHub()};
+$('#cfYes').onclick=()=>{if(!ACC)return;ACC.hero=ME.sel;ACC.evo=clamp(ACC.evo|0,0,2);saveAcc();$('#mConfirm').hidden=true;enterHub()};
 const dg=$('#demo').getContext('2d');dg.imageSmoothingEnabled=false;
 function demoTick(dt){
   const h=HEROES[ME.sel],F=DEMO.F,hx=22,hy=46,tx=98,ty=46;DEMO.t+=dt;DEMO.hit-=dt;
