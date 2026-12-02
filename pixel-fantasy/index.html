@@ -763,8 +763,8 @@ async function doLogin(create){
   const all=ACCS.load(),key=nm.toLowerCase();
   if(create){
     if(all[key]){err.textContent='ชื่อนี้มีบัญชีแล้ว ใช้ชื่ออื่น หรือกดเข้าสู่ระบบ';return}
-    const salt=Math.random().toString(36).slice(2,12),alg=canSha()?'s':'f';
-    ACC={nm,salt,alg,h:await digest(salt+'|'+key+'|'+pw,alg),hero:null,evo:0,gold:0,sw:0,own:[0],best:0,runs:0};ACCK=key;saveAcc();
+    const salt=Math.random().toString(36).slice(2,12);let alg=canSha()?'s':'f',h;try{h=await digest(salt+'|'+key+'|'+pw,alg)}catch(e){alg='f';h=await digest(salt+'|'+key+'|'+pw,alg)}
+    ACC={nm,salt,alg,h,hero:null,evo:0,gold:0,sw:0,own:[0],best:0,runs:0};ACCK=key;saveAcc();
   }else{
     const a=all[key];if(!a){err.textContent='ไม่พบบัญชีนี้ ถ้ายังไม่มี ให้กดสร้างบัญชีใหม่';return}
     let h;try{h=await digest(a.salt+'|'+key+'|'+pw,a.alg)}catch(e){err.textContent='เบราว์เซอร์นี้ตรวจรหัสไม่ได้';return}
