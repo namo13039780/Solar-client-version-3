@@ -22,7 +22,7 @@ export interface MoveEvent {
   fx?: { attacker: string; victim?: string };
 }
 
-const FIRST_MOVE_MS = 30_000;
+const FIRST_MOVE_MS = Number(process.env.FIRST_MOVE_MS ?? 40_000);
 
 export class Game {
   readonly id = crypto.randomBytes(9).toString('base64url');

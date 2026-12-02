@@ -5,7 +5,7 @@ import { DEFAULT_LOADOUT } from '../../shared/catalog.ts';
 import { TC_BY_ID, eloDelta, rankOf } from '../../shared/progression.ts';
 
 const P = (id: number): PlayerInfo => ({ id, username: 'p' + id, rating: 1000, rank: 'silver', avatar: 'arcane_p', loadout: { ...DEFAULT_LOADOUT }, boardTheme: 'classic' });
-const mk = (tc = '5+0', onEnd = () => {}) => new Game('casual', TC_BY_ID[tc], P(1), P(2), onEnd);
+const mk = (tc = '5+0', onEnd: (g: Game) => void = () => {}) => new Game('casual', TC_BY_ID[tc], P(1), P(2), onEnd);
 const play = (g: Game, moves: string[]) => moves.map((m, i) => g.move(i % 2 === 0 ? 1 : 2, m.slice(0, 2), m.slice(2, 4), m[4]));
 
 test('castling reports rook movement', () => {
