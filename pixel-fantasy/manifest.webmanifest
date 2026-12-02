@@ -1,0 +1,16 @@
+{
+  "name": "Pixel Realms",
+  "short_name": "Pixel Realms",
+  "description": "เกมแนว pixel fantasy เลือกฮีโร่ 8 คน เล่นกับเพื่อนได้สูงสุด 4 คน",
+  "lang": "th",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#120d1f",
+  "theme_color": "#120d1f",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

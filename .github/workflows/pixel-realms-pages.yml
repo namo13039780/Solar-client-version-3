@@ -1,0 +1,21 @@
+name: pixel-realms-pages
+# Publishes the Pixel Realms game (pixel-fantasy/) to GitHub Pages so it can be installed as an app.
+# Run it from the Actions tab after turning on Pages (Settings > Pages > Source: GitHub Actions).
+on: [workflow_dispatch]
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: pixel-fantasy
+      - id: d
+        uses: actions/deploy-pages@v4
