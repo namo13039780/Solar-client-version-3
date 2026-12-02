@@ -215,6 +215,13 @@ kbd{font:13px 'Pixelify Sans',monospace;background:var(--panel2);border:1px soli
 .it p{margin:0;font-size:13px;color:var(--ink)}
 .it button{justify-self:start;padding:6px 14px;font-size:15px;border-bottom-width:4px}
 .gd{color:var(--gold);white-space:nowrap}
+.linkbtn{background:none;border:0;color:var(--gold);text-decoration:underline;font-size:14px;justify-self:start;padding:4px 0}
+.fg{display:grid;gap:6px;text-align:left;margin-bottom:14px}
+.fg .lb,.fg label{font-size:14px;color:var(--mute)}
+.fh{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.fh button{background:var(--panel2);border:2px solid var(--edge);border-radius:4px;padding:4px 2px;display:grid;justify-items:center;font-size:12px;line-height:1.2}
+.fh button[aria-pressed=true]{border-color:var(--gold)}
+.fh canvas{width:36px;height:38px}
 #acctBox{text-align:left;display:grid;gap:6px;margin-bottom:16px}
 #acctBox div{display:flex;justify-content:space-between;gap:12px;background:var(--panel2);padding:8px 12px;border-radius:4px}
 #acctBox b{color:var(--gold);font-weight:600}
@@ -233,6 +240,7 @@ kbd{font:13px 'Pixelify Sans',monospace;background:var(--panel2);border:1px soli
       <input id="lPw" type="password" maxlength="32" autocomplete="current-password" required>
       <p id="lErr" class="err" role="alert"></p>
       <div class="row"><button class="go" type="submit">เข้าสู่ระบบ</button><button class="go alt" type="button" id="lNew">สร้างบัญชีใหม่</button></div>
+      <button type="button" class="linkbtn" id="lForgot">ลืมรหัสผ่าน?</button>
       <p class="note">ต้องใส่ชื่อและรหัสผ่านทุกครั้งที่เข้าเกม บัญชีเก็บไว้ในเบราว์เซอร์ของเครื่องนี้ ถ้ายังไม่มีบัญชี ให้ตั้งชื่อกับรหัสแล้วกด "สร้างบัญชีใหม่"</p>
     </form>
   </div>
@@ -312,6 +320,13 @@ kbd{font:13px 'Pixelify Sans',monospace;background:var(--panel2);border:1px soli
 <div class="modal" id="mShop" hidden><div class="box wide"><h3>โรงตีดาบ</h3><p>ดาบติดตัวใช้ได้กับฮีโร่ทุกคน ซื้อครั้งเดียวใช้ได้ตลอด ถือได้ทีละเล่ม <span class="gd" id="shopGold"></span></p><div class="shop" id="shopBox"></div><div class="row"><button class="go alt" data-close>ปิด</button></div></div></div>
 <div class="modal" id="mParty" hidden><div class="box wide"><div class="party" id="partyBox"></div><div class="row" style="margin-top:12px"><button class="go alt" data-close>ปิด</button></div></div></div>
 <div class="modal" id="mAcct" hidden><div class="box"><h3>บ้านพัก</h3><div id="acctBox"></div><div class="row"><button class="go red" id="bLogout">ออกจากระบบ</button><button class="go alt" data-close>ปิด</button></div></div></div>
+<div class="modal" id="mForgot" hidden><div class="box"><h3>ลืมรหัสผ่าน</h3><p>ตั้งรหัสใหม่ได้ เงิน ร่างอีโว และดาบยังอยู่ครบ ยืนยันตัวตนโดยเลือกฮีโร่ที่บัญชีนี้ใช้อยู่</p>
+  <div class="fg"><label for="fName">ชื่อบัญชี</label><input id="fName" maxlength="12" autocomplete="username">
+  <span class="lb">ฮีโร่ของบัญชีนี้</span><div class="fh" id="fHero"></div>
+  <label for="fPw">รหัสผ่านใหม่</label><input id="fPw" type="password" maxlength="32" autocomplete="new-password">
+  <label for="fPw2">ใส่รหัสผ่านใหม่อีกครั้ง</label><input id="fPw2" type="password" maxlength="32" autocomplete="new-password">
+  <p id="fErr" class="err" role="alert"></p></div>
+  <div class="row"><button class="go" id="fOk">ตั้งรหัสใหม่</button><button class="go alt" data-close>ยกเลิก</button></div></div></div>
 <div id="toast" hidden></div>
 
 <script>
@@ -776,6 +791,22 @@ async function doLogin(create){
 }
 $('#lf').addEventListener('submit',e=>{e.preventDefault();doLogin(false)});
 $('#lNew').addEventListener('click',()=>doLogin(true));
+let fgHero=-1;
+$('#fHero').innerHTML=HEROES.map((h,i)=>`<button type="button" data-h="${i}" aria-pressed="false"><canvas width="18" height="19"></canvas>${h.name}</button>`).join('');
+$('#fHero').querySelectorAll('canvas').forEach((c,i)=>c.getContext('2d').drawImage(HS[HEROES[i].id][0][0].r,0,0));
+$('#fHero').addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(!b)return;fgHero=+b.dataset.h;$('#fHero').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))});
+$('#lForgot').addEventListener('click',()=>{$('#fName').value=$('#lName').value;$('#fPw').value='';$('#fPw2').value='';$('#fErr').textContent='';fgHero=-1;$('#fHero').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed','false'));$('#mForgot').hidden=false;$('#fName').focus()});
+$('#fOk').addEventListener('click',async()=>{
+  const err=$('#fErr'),nm=clean($('#fName').value),key=nm.toLowerCase(),all=ACCS.load(),a=all[key],now=Date.now();
+  if(!a){err.textContent='ไม่พบบัญชีชื่อนี้ในเครื่องนี้';return}
+  if(a.lockT&&now<a.lockT){err.textContent=`ตอบผิดหลายครั้ง รออีก ${Math.ceil((a.lockT-now)/1000)} วินาทีแล้วลองใหม่`;return}
+  if(a.hero!=null){if(fgHero<0){err.textContent='เลือกฮีโร่ของบัญชีนี้ก่อน';return}
+    if(fgHero!==a.hero){a.miss=(a.miss|0)+1;a.lockT=now+Math.min(600,15*2**(a.miss-1))*1000;all[key]=a;ACCS.save(all);err.textContent='ฮีโร่ไม่ตรงกับบัญชีนี้ ต้องรอก่อนลองใหม่';return}}
+  const pw=$('#fPw').value;if(pw.length<4){err.textContent='รหัสผ่านต้องยาวอย่างน้อย 4 ตัว';return}
+  if(pw!==$('#fPw2').value){err.textContent='รหัสผ่านทั้งสองช่องไม่ตรงกัน';return}
+  const salt=Math.random().toString(36).slice(2,12);let alg=canSha()?'s':'f',h;try{h=await digest(salt+'|'+key+'|'+pw,alg)}catch(e){alg='f';h=await digest(salt+'|'+key+'|'+pw,alg)}
+  Object.assign(a,{salt,alg,h,miss:0,lockT:0});all[key]=a;ACCS.save(all);
+  $('#mForgot').hidden=true;$('#lName').value=a.nm;$('#lPw').value='';$('#lErr').textContent='ตั้งรหัสใหม่แล้ว ใส่รหัสใหม่เพื่อเข้าสู่ระบบ';$('#lPw').focus()});
 function AC_init(){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume&&AC.resume()}catch(e){}}
 {const g=$('#lineup').getContext('2d');HEROES.forEach((h,i)=>g.drawImage(HS[h.id][i%3===2?1:0][0].r,2+i*21,2))}
 
