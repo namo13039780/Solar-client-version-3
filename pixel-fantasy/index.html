@@ -319,14 +319,16 @@ kbd{font:13px 'Pixelify Sans',monospace;background:var(--panel2);border:1px soli
 <div class="modal" id="mEvo" hidden><div class="box wide"><h3>วิหารวิวัฒน์</h3><p>อีโวฮีโร่ด้วยเงินที่หาได้จากดันเจี้ยน ทุกร่างใหม่จะแกร่งขึ้นและได้ท่าใหม่</p><div class="evo" id="evoBox"></div><div class="row"><button class="go" id="evoBtn"></button><button class="go alt" data-close>ปิด</button></div></div></div>
 <div class="modal" id="mShop" hidden><div class="box wide"><h3>โรงตีดาบ</h3><p>ดาบติดตัวใช้ได้กับฮีโร่ทุกคน ซื้อครั้งเดียวใช้ได้ตลอด ถือได้ทีละเล่ม <span class="gd" id="shopGold"></span></p><div class="shop" id="shopBox"></div><div class="row"><button class="go alt" data-close>ปิด</button></div></div></div>
 <div class="modal" id="mParty" hidden><div class="box wide"><div class="party" id="partyBox"></div><div class="row" style="margin-top:12px"><button class="go alt" data-close>ปิด</button></div></div></div>
-<div class="modal" id="mAcct" hidden><div class="box"><h3>บ้านพัก</h3><div id="acctBox"></div><div class="row"><button class="go red" id="bLogout">ออกจากระบบ</button><button class="go alt" data-close>ปิด</button></div></div></div>
-<div class="modal" id="mForgot" hidden><div class="box"><h3>ลืมรหัสผ่าน</h3><p>ตั้งรหัสใหม่ได้ เงิน ร่างอีโว และดาบยังอยู่ครบ ยืนยันตัวตนโดยเลือกฮีโร่ที่บัญชีนี้ใช้อยู่</p>
+<div class="modal" id="mAcct" hidden><div class="box"><h3>บ้านพัก</h3><div id="acctBox"></div><div class="row"><button class="go alt" id="bRc">สร้างรหัสกู้คืนใหม่</button><button class="go red" id="bLogout">ออกจากระบบ</button><button class="go alt" data-close>ปิด</button></div></div></div>
+<div class="modal" id="mForgot" hidden><div class="box"><h3>ลืมรหัสผ่าน</h3><p>ตั้งรหัสใหม่ได้ เงิน ร่างอีโว และดาบยังอยู่ครบ ยืนยันตัวตนด้วยรหัสกู้คืน 12 ตัวที่จดไว้</p>
   <div class="fg"><label for="fName">ชื่อบัญชี</label><input id="fName" maxlength="12" autocomplete="username">
-  <span class="lb">ฮีโร่ของบัญชีนี้</span><div class="fh" id="fHero"></div>
+  <div id="fRcBox" class="fg"><label for="fRc">รหัสกู้คืน</label><input id="fRc" maxlength="14" autocomplete="off" placeholder="XXXX-XXXX-XXXX" style="text-transform:uppercase;font-family:'Pixelify Sans',monospace;letter-spacing:.1em"></div>
+  <div id="fHeroBox" class="fg" hidden><span class="lb">บัญชีนี้ยังไม่มีรหัสกู้คืน ให้เลือกฮีโร่ที่บัญชีนี้ใช้อยู่แทน</span><div class="fh" id="fHero"></div></div>
   <label for="fPw">รหัสผ่านใหม่</label><input id="fPw" type="password" maxlength="32" autocomplete="new-password">
   <label for="fPw2">ใส่รหัสผ่านใหม่อีกครั้ง</label><input id="fPw2" type="password" maxlength="32" autocomplete="new-password">
   <p id="fErr" class="err" role="alert"></p></div>
   <div class="row"><button class="go" id="fOk">ตั้งรหัสใหม่</button><button class="go alt" data-close>ยกเลิก</button></div></div></div>
+<div class="modal" id="mCode" hidden><div class="box"><h3>รหัสกู้คืนของคุณ</h3><p>จดรหัสนี้เก็บไว้ในที่ที่คนอื่นไม่เห็น ใช้ตั้งรหัสผ่านใหม่ตอนลืมรหัส รหัสนี้จะแสดงครั้งเดียว ถ้าทำหาย สร้างใหม่ได้ที่บ้านพักในเมือง</p><div class="code" id="codeT" style="margin:6px 0 18px;font-size:clamp(24px,5vw,34px)"></div><div class="row"><button class="go" id="codeOk">จดไว้แล้ว</button></div></div></div>
 <div id="toast" hidden></div>
 
 <script>
@@ -767,6 +769,13 @@ function saveAcc(){if(!ACC)return;const a=ACCS.load();a[ACCK]=ACC;ACCS.save(a)}
 async function digest(txt,alg){
   if(alg==='s'){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(txt));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
   let h1=2166136261,h2=5381;for(let i=0;i<txt.length;i++){const c=txt.charCodeAt(i);h1=Math.imul(h1^c,16777619)>>>0;h2=(Math.imul(h2,33)+c)>>>0}return h1.toString(16)+h2.toString(16)}
+function rcode(){const A='ABCDEFGHJKMNPQRSTUVWXYZ23456789',r=new Uint32Array(12);try{crypto.getRandomValues(r)}catch(e){for(let i=0;i<12;i++)r[i]=Math.floor(Math.random()*4294967296)}let s='';for(let i=0;i<12;i++){s+=A[r[i]%A.length];if(i%4===3&&i<11)s+='-'}return s}
+const rsalt=()=>rcode().replace(/-/g,'').toLowerCase();
+async function hashWith(txt){let alg=canSha()?'s':'f',h;try{h=await digest(txt,alg)}catch(e){alg='f';h=await digest(txt,alg)}return{alg,h}}
+const lockFor=n=>Math.min(3600,30*2**Math.max(0,n-1))*1000;
+let codeNext=null;
+async function newRecovery(next){if(!ACC)return;const c=rcode(),salt=rsalt(),{alg,h}=await hashWith(salt+'|rc|'+c.replace(/-/g,''));ACC.rc={salt,alg,h};saveAcc();$('#codeT').textContent=c;codeNext=next||null;$('#mCode').hidden=false}
+$('#codeOk').addEventListener('click',()=>{$('#mCode').hidden=true;const f=codeNext;codeNext=null;if(f)f();else if(SCENE==='hub')openAcct()});
 const canSha=()=>{try{return!!(window.crypto&&crypto.subtle&&crypto.subtle.digest)}catch(e){return false}};
 const ME={nm:'',sel:0,rdy:false};
 const evoOf=()=>ACC?clamp(ACC.evo|0,0,2):0,swOf=()=>ACC?clamp(ACC.sw|0,0,SWORDS.length-1):0;
@@ -778,34 +787,43 @@ async function doLogin(create){
   const all=ACCS.load(),key=nm.toLowerCase();
   if(create){
     if(all[key]){err.textContent='ชื่อนี้มีบัญชีแล้ว ใช้ชื่ออื่น หรือกดเข้าสู่ระบบ';return}
-    const salt=Math.random().toString(36).slice(2,12);let alg=canSha()?'s':'f',h;try{h=await digest(salt+'|'+key+'|'+pw,alg)}catch(e){alg='f';h=await digest(salt+'|'+key+'|'+pw,alg)}
+    const salt=rsalt(),{alg,h}=await hashWith(salt+'|'+key+'|'+pw);
     ACC={nm,salt,alg,h,hero:null,evo:0,gold:0,sw:0,own:[0],best:0,runs:0};ACCK=key;saveAcc();
+    err.textContent='';$('#lPw').value='';ME.nm=ACC.nm;AC_init();await newRecovery(afterLogin);return;
   }else{
     const a=all[key];if(!a){err.textContent='ไม่พบบัญชีนี้ ถ้ายังไม่มี ให้กดสร้างบัญชีใหม่';return}
+    const now=Date.now();if(a.pLock&&now<a.pLock){err.textContent=`ใส่รหัสผิดหลายครั้ง บัญชีนี้ถูกล็อกอีก ${Math.ceil((a.pLock-now)/1000)} วินาที`;return}
     let h;try{h=await digest(a.salt+'|'+key+'|'+pw,a.alg)}catch(e){err.textContent='เบราว์เซอร์นี้ตรวจรหัสไม่ได้';return}
-    if(h!==a.h){err.textContent='รหัสผ่านไม่ถูกต้อง';return}
-    ACC=a;ACCK=key;if(!Array.isArray(ACC.own))ACC.own=[0];
+    if(h!==a.h){a.pMiss=(a.pMiss|0)+1;if(a.pMiss>=5)a.pLock=now+lockFor(a.pMiss-4);all[key]=a;ACCS.save(all);err.textContent=a.pMiss>=5?'รหัสผ่านไม่ถูกต้อง บัญชีถูกล็อกชั่วคราว':`รหัสผ่านไม่ถูกต้อง (ผิด ${a.pMiss} ครั้ง ครบ 5 ครั้งจะถูกล็อก)`;return}
+    a.pMiss=0;a.pLock=0;ACC=a;ACCK=key;if(!Array.isArray(ACC.own))ACC.own=[0];saveAcc();
   }
-  err.textContent='';$('#lPw').value='';ME.nm=ACC.nm;AC_init();
-  if(ACC.hero==null||ACC.hero<0||ACC.hero>7){show('home');$('#accT').textContent='บัญชี: '+ACC.nm;pick(0)}else enterHub();
+  err.textContent='';$('#lPw').value='';ME.nm=ACC.nm;AC_init();afterLogin();
+  if(!ACC.rc)setTimeout(()=>toast('บัญชีนี้ยังไม่มีรหัสกู้คืน สร้างได้ที่บ้านพักในเมือง'),800);
 }
+function afterLogin(){if(!ACC)return;if(ACC.hero==null||ACC.hero<0||ACC.hero>7){show('home');$('#accT').textContent='บัญชี: '+ACC.nm;pick(0)}else enterHub()}
 $('#lf').addEventListener('submit',e=>{e.preventDefault();doLogin(false)});
 $('#lNew').addEventListener('click',()=>doLogin(true));
 let fgHero=-1;
 $('#fHero').innerHTML=HEROES.map((h,i)=>`<button type="button" data-h="${i}" aria-pressed="false"><canvas width="18" height="19"></canvas>${h.name}</button>`).join('');
 $('#fHero').querySelectorAll('canvas').forEach((c,i)=>c.getContext('2d').drawImage(HS[HEROES[i].id][0][0].r,0,0));
 $('#fHero').addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(!b)return;fgHero=+b.dataset.h;$('#fHero').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))});
-$('#lForgot').addEventListener('click',()=>{$('#fName').value=$('#lName').value;$('#fPw').value='';$('#fPw2').value='';$('#fErr').textContent='';fgHero=-1;$('#fHero').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed','false'));$('#mForgot').hidden=false;$('#fName').focus()});
+function fgMode(){const a=ACCS.load()[clean($('#fName').value).toLowerCase()],rc=!a||!!a.rc;$('#fRcBox').hidden=!rc;$('#fHeroBox').hidden=rc}
+$('#fName').addEventListener('input',fgMode);
+$('#lForgot').addEventListener('click',()=>{$('#fName').value=$('#lName').value;$('#fRc').value='';fgMode();$('#fPw').value='';$('#fPw2').value='';$('#fErr').textContent='';fgHero=-1;$('#fHero').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed','false'));$('#mForgot').hidden=false;$('#fName').focus()});
 $('#fOk').addEventListener('click',async()=>{
   const err=$('#fErr'),nm=clean($('#fName').value),key=nm.toLowerCase(),all=ACCS.load(),a=all[key],now=Date.now();
   if(!a){err.textContent='ไม่พบบัญชีชื่อนี้ในเครื่องนี้';return}
   if(a.lockT&&now<a.lockT){err.textContent=`ตอบผิดหลายครั้ง รออีก ${Math.ceil((a.lockT-now)/1000)} วินาทีแล้วลองใหม่`;return}
-  if(a.hero!=null){if(fgHero<0){err.textContent='เลือกฮีโร่ของบัญชีนี้ก่อน';return}
-    if(fgHero!==a.hero){a.miss=(a.miss|0)+1;a.lockT=now+Math.min(600,15*2**(a.miss-1))*1000;all[key]=a;ACCS.save(all);err.textContent='ฮีโร่ไม่ตรงกับบัญชีนี้ ต้องรอก่อนลองใหม่';return}}
+  const fail=m=>{a.miss=(a.miss|0)+1;a.lockT=now+lockFor(a.miss);all[key]=a;ACCS.save(all);err.textContent=m+` ต้องรอ ${Math.ceil(lockFor(a.miss)/1000)} วินาทีก่อนลองใหม่`};
+  if(a.rc){const c=$('#fRc').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(c.length!==12){err.textContent='ใส่รหัสกู้คืนให้ครบ 12 ตัว';return}
+    let h;try{h=await digest(a.rc.salt+'|rc|'+c,a.rc.alg)}catch(e){err.textContent='เบราว์เซอร์นี้ตรวจรหัสไม่ได้';return}
+    if(h!==a.rc.h){fail('รหัสกู้คืนไม่ถูกต้อง');return}}
+  else if(a.hero!=null){if(fgHero<0){err.textContent='เลือกฮีโร่ของบัญชีนี้ก่อน';return}
+    if(fgHero!==a.hero){fail('ฮีโร่ไม่ตรงกับบัญชีนี้');return}}
   const pw=$('#fPw').value;if(pw.length<4){err.textContent='รหัสผ่านต้องยาวอย่างน้อย 4 ตัว';return}
   if(pw!==$('#fPw2').value){err.textContent='รหัสผ่านทั้งสองช่องไม่ตรงกัน';return}
-  const salt=Math.random().toString(36).slice(2,12);let alg=canSha()?'s':'f',h;try{h=await digest(salt+'|'+key+'|'+pw,alg)}catch(e){alg='f';h=await digest(salt+'|'+key+'|'+pw,alg)}
-  Object.assign(a,{salt,alg,h,miss:0,lockT:0});all[key]=a;ACCS.save(all);
+  const salt=rsalt(),{alg,h}=await hashWith(salt+'|'+key+'|'+pw);
+  Object.assign(a,{salt,alg,h,miss:0,lockT:0,pMiss:0,pLock:0});all[key]=a;ACCS.save(all);
   $('#mForgot').hidden=true;$('#lName').value=a.nm;$('#lPw').value='';$('#lErr').textContent='ตั้งรหัสใหม่แล้ว ใส่รหัสใหม่เพื่อเข้าสู่ระบบ';$('#lPw').focus()});
 function AC_init(){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume&&AC.resume()}catch(e){}}
 {const g=$('#lineup').getContext('2d');HEROES.forEach((h,i)=>g.drawImage(HS[h.id][i%3===2?1:0][0].r,2+i*21,2))}
@@ -1420,7 +1438,7 @@ function interact(){
   if(SCENE!=='hub'||!HUB.zone||anyPanel())return;const id=HUB.zone.id;sfx('ui');
   if(id==='evo')openEvo();else if(id==='shop')openShop();else if(id==='party'){renderParty(true);$('#mParty').hidden=false}else if(id==='home')openAcct();
   else if(id==='gate'){if(NET.party){if(NET.role==='h'){const ms=members();if(ms.every(p=>p.presence.r==='h'||p.presence.rdy))startHost();else toast('รอเพื่อนในปาร์ตี้กดพร้อมก่อน')}else toast('รอหัวหน้าปาร์ตี้พาลงดันเจี้ยน')}else startSolo()}}
-const PANELS=['mEvo','mShop','mParty','mAcct','mConfirm','mPause'];
+const PANELS=['mEvo','mShop','mParty','mAcct','mConfirm','mPause','mCode'];
 const anyPanel=()=>PANELS.some(id=>!$('#'+id).hidden);
 function closePanels(){for(const id of PANELS)$('#'+id).hidden=true;if(S&&S.paused&&GAME.role==='solo')S.paused=false}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-close]');if(b){b.closest('.modal').hidden=true;if(S&&S.paused&&GAME.role==='solo')S.paused=false}});
@@ -1449,8 +1467,9 @@ $('#shopBox').addEventListener('click',e=>{const b=e.target.closest('button');if
   else if(b.dataset.eq!=null){ACC.sw=+b.dataset.eq;saveAcc();sfx('ui')}
   lobbyPresence(true);partyPresence();openShop()});
 function openAcct(){const h=HEROES[ACC.hero];
-  $('#acctBox').innerHTML=[['ชื่อบัญชี',esc(ACC.nm)],['ฮีโร่',`${h.name} ${formName(evoOf())}`],['ดาบที่ถือ',SWORDS[swOf()].n],['เงิน',`<i class="coin"></i>${ACC.gold|0}`],['ลงลึกที่สุด',`ห้องที่ ${ACC.best|0}`],['ลงดันเจี้ยนไปแล้ว',`${ACC.runs|0} รอบ`]].map(([a,b])=>`<div><span>${a}</span><b>${b}</b></div>`).join('');
+  $('#acctBox').innerHTML=[['ชื่อบัญชี',esc(ACC.nm)],['ฮีโร่',`${h.name} ${formName(evoOf())}`],['ดาบที่ถือ',SWORDS[swOf()].n],['เงิน',`<i class="coin"></i>${ACC.gold|0}`],['ลงลึกที่สุด',`ห้องที่ ${ACC.best|0}`],['ลงดันเจี้ยนไปแล้ว',`${ACC.runs|0} รอบ`],['รหัสกู้คืน',ACC.rc?'ตั้งไว้แล้ว':'ยังไม่มี (ควรสร้าง)']].map(([a,b])=>`<div><span>${a}</span><b>${b}</b></div>`).join('');
   $('#mAcct').hidden=false}
+$('#bRc').onclick=()=>{$('#mAcct').hidden=true;newRecovery(null)};
 $('#bLogout').onclick=async()=>{closePanels();await leaveParty();ACC=null;ACCK='';SCENE='login';show('login');$('#lName').focus()};
 let statT=0;function toastStatus(k){const el=$('#stat');if(!el)return;banner(`${STN[k]}!`)}
 
