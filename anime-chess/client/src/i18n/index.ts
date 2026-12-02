@@ -10,6 +10,9 @@ const th = {
   newPassword: 'รหัสผ่านใหม่', setNewPassword: 'ตั้งรหัสผ่านใหม่', resetDone: 'ตั้งรหัสผ่านใหม่สำเร็จ กรุณาเข้าสู่ระบบอีกครั้ง',
   pwMismatch: 'รหัสผ่านไม่ตรงกัน', pwHint: 'อย่างน้อย 8 ตัว มีทั้งตัวอักษรและตัวเลข', userHint: '3–20 ตัว: ไทย อังกฤษ ตัวเลข หรือ _',
   haveAccount: 'มีบัญชีอยู่แล้ว?', noAccount: 'ยังไม่มีบัญชี?', backToLogin: 'กลับไปหน้าเข้าสู่ระบบ',
+  guestPractice: 'ฝึกซ้อมกับบอทแบบออฟไลน์ (ไม่ต้องเข้าสู่ระบบ)', serverAddress: 'เซิร์ฟเวอร์', notSet: 'ยังไม่ได้ตั้งค่า', thisSite: 'เว็บไซต์นี้',
+  serverInvalid: 'ที่อยู่เซิร์ฟเวอร์ไม่ถูกต้อง', serverSaved: 'บันทึกที่อยู่เซิร์ฟเวอร์แล้ว',
+  serverHint: 'ใส่ที่อยู่เซิร์ฟเวอร์เกม เช่น https://chess.example.com หรือ http://192.168.1.10:3001 (คอมพิวเตอร์ที่รันเซิร์ฟเวอร์ในวง Wi-Fi เดียวกัน)',
   // menu
   playOnline: 'เล่นออนไลน์', matchmaking: 'จับคู่แข่งขัน', challengeFriend: 'ท้าดวลเพื่อน', privateRoom: 'ห้องส่วนตัว',
   collection: 'คลังสกิน', shop: 'ร้านค้าสกิน', profile: 'โปรไฟล์', leaderboard: 'ตารางคะแนน', missions: 'ภารกิจ', settings: 'ตั้งค่า',

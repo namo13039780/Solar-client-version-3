@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api.ts';
+import { api, getServer, setServer, normalizeServer, isNativeApp } from '../api.ts';
 import { useStore, type Profile } from '../store.tsx';
 import { t } from '../i18n/index.ts';
 import { Btn } from '../ui/kit.tsx';
@@ -9,7 +9,9 @@ import { unlockAudio } from '../audio/sfx.ts';
 type Mode = 'login' | 'register' | 'forgot' | 'reset';
 
 export function AuthScreen() {
-  const { login, settings } = useStore();
+  const { login, settings, setGuest, toast } = useStore();
+  const [srvOpen, setSrvOpen] = useState(isNativeApp && !getServer());
+  const [srv, setSrv] = useState(getServer());
   const resetToken = location.hash.startsWith('#reset=') ? location.hash.slice(7) : null;
   const [mode, setMode] = useState<Mode>(resetToken ? 'reset' : 'login');
   const [f, setF] = useState({ login: '', username: '', email: '', password: '', password2: '' });
@@ -85,6 +87,21 @@ export function AuthScreen() {
             {busy ? t('loading') : { login: t('login'), register: t('register'), forgot: t('sendReset'), reset: t('setNewPassword') }[mode]}
           </Btn>
         </form>
+        <div className="auth-extra">
+          <Btn variant="ghost" className="wide" onClick={() => { unlockAudio(); setGuest(true); }}>♞ {t('guestPractice')}</Btn>
+          <button className="srv-toggle" onClick={() => setSrvOpen(!srvOpen)}>⚙ {t('serverAddress')}: <b>{getServer() || (isNativeApp ? t('notSet') : t('thisSite'))}</b></button>
+          {srvOpen && (
+            <div className="srv-box">
+              <input value={srv} onChange={(e) => setSrv(e.target.value)} placeholder="http://192.168.1.10:3001" inputMode="url" autoCapitalize="off" autoCorrect="off" />
+              <Btn variant="primary" onClick={() => {
+                const n = normalizeServer(srv);
+                if (n === null) return toast(t('serverInvalid'), 'error');
+                setServer(n); setSrv(n); setSrvOpen(false); toast(t('serverSaved'), 'success');
+              }}>{t('confirm')}</Btn>
+              <small className="muted">{t('serverHint')}</small>
+            </div>
+          )}
+        </div>
         <div className="auth-links">
           {mode === 'login' && <>
             <button onClick={() => sw('forgot')}>{t('forgot')}</button>

@@ -23,6 +23,24 @@ app.use((_req, res, next) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   next();
 });
+// The Android app (Capacitor WebView) runs on its own origin. Auth uses a bearer
+// token, not cookies, so allowing these origins does not expose session cookies.
+const ALLOWED_ORIGINS = new Set([
+  'https://localhost', 'http://localhost', 'capacitor://localhost',
+  ...(process.env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+]);
+app.use('/api', (req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'content-type, authorization');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Max-Age', '600');
+  }
+  if (req.method === 'OPTIONS') return void res.sendStatus(204);
+  next();
+});
 app.use('/api', apiRouter(PUBLIC_URL));
 
 // Serve the built client in production.
@@ -33,10 +51,13 @@ if (fs.existsSync(dist)) {
 }
 
 const server = http.createServer(app);
-const io = new Server(server, { maxHttpBufferSize: 16_000, pingInterval: 10_000, pingTimeout: 8_000 });
+const io = new Server(server, {
+  maxHttpBufferSize: 16_000, pingInterval: 10_000, pingTimeout: 8_000,
+  cors: { origin: (o, cb) => cb(null, !o || ALLOWED_ORIGINS.has(o)), methods: ['GET', 'POST'] },
+});
 new Lobby(io);
 
-server.listen(PORT, () => {
+server.listen(PORT, '0.0.0.0', () => {
   console.log(`ANIME CHESS: AWAKENING server on :${PORT}`);
   if (!mailConfigured) console.log('SMTP not configured: password reset links will be printed here (dev only).');
 });

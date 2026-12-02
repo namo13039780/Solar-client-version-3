@@ -30,7 +30,28 @@ NODE_ENV=production PORT=3001 PUBLIC_URL=https://your.domain npm start
 | `PUBLIC_URL` | URL สาธารณะ ใช้สร้างลิงก์รีเซ็ตรหัสผ่าน |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | **จำเป็นสำหรับการกู้รหัสผ่านทางอีเมลในโหมด production** — ถ้าไม่ตั้งค่า โหมด dev จะพิมพ์ลิงก์ไว้ใน console ของเซิร์ฟเวอร์ ส่วนโหมด production จะตอบว่า "ระบบส่งอีเมลยังไม่ได้ตั้งค่า" |
 | `TRUST_PROXY` | ตั้งเมื่ออยู่หลัง reverse proxy เพื่อให้ rate limit ใช้ IP จริง |
+| `CORS_ORIGINS` | origin เพิ่มเติมที่อนุญาต (คั่นด้วยจุลภาค) — แอป Android (`https://localhost`) อนุญาตอยู่แล้ว |
 | `FIRST_MOVE_MS` | เวลาให้เดินตาแรกก่อนเกมถูกยกเลิก (ค่าเริ่มต้น 40000) |
+
+## แอป Android (APK)
+
+APK สร้างอัตโนมัติด้วย GitHub Actions ทุกครั้งที่ push (`.github/workflows/build.yml`):
+GitHub → แท็บ **Actions** → เลือกรันล่าสุดของ "Android APK" → ดาวน์โหลด **anime-chess-awakening-apk** → แตก zip → ติดตั้ง `app-debug.apk`
+(บนมือถือต้องอนุญาต "ติดตั้งแอปจากแหล่งที่ไม่รู้จัก")
+
+- **ฝึกซ้อมกับบอทแบบออฟไลน์** เล่นได้ทันทีโดยไม่ต้องมีเซิร์ฟเวอร์หรือบัญชี
+- **เล่นออนไลน์** ต้องมีเซิร์ฟเวอร์เกมที่รันอยู่ (`npm start` ในโฟลเดอร์นี้) แล้วกรอกที่อยู่ในแอปที่หน้าเข้าสู่ระบบ → "เซิร์ฟเวอร์"
+  เช่น `http://192.168.1.10:3001` (คอมในวง Wi-Fi เดียวกัน) หรือโดเมนจริงเมื่อนำเซิร์ฟเวอร์ขึ้นโฮสต์
+- ถ้าตั้ง repository variable `GAME_SERVER_URL` บน GitHub ที่อยู่นั้นจะถูกฝังในแอปเป็นค่าเริ่มต้น
+- APK ที่ได้เป็นรุ่น debug (ติดตั้งได้ทันที) — หากจะขึ้น Google Play ต้องสร้าง keystore และเซ็นรุ่น release
+
+สร้าง APK เองในเครื่องที่มี Android Studio / Android SDK + JDK 21:
+
+```bash
+npm install && npm run build
+cd client && npx cap sync android && cd android && ./gradlew assembleDebug
+# ผลลัพธ์: client/android/app/build/outputs/apk/debug/app-debug.apk
+```
 
 ## โครงสร้าง
 

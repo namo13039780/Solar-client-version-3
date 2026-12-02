@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Anime Chess Awakening</string>
+    <string name="title_activity_main">Anime Chess Awakening</string>
+    <string name="package_name">com.animechess.awakening</string>
+    <string name="custom_url_scheme">com.animechess.awakening</string>
+</resources>

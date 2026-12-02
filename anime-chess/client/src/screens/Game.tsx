@@ -36,7 +36,9 @@ export function GameScreen({ practice }: { practice?: boolean }) {
 
   const initial: GameStart = useMemo(() => practice ? {
     id: 'practice', mode: 'practice', tc: { id: '∞', base: 0, inc: 0, nameTh: 'ฝึกซ้อม' },
-    white: { id: user!.id, username: user!.username, rating: user!.rating, rank: user!.rank, avatar: user!.avatar, loadout: user!.loadout ?? DEFAULT_LOADOUT, boardTheme: user!.boardTheme },
+    white: user
+      ? { id: user.id, username: user.username, rating: user.rating, rank: user.rank, avatar: user.avatar, loadout: user.loadout ?? DEFAULT_LOADOUT, boardTheme: user.boardTheme }
+      : { id: 0, username: 'ผู้เล่น (ออฟไลน์)', rating: 0, rank: 'beginner', avatar: 'arcane_p', loadout: DEFAULT_LOADOUT, boardTheme: 'arcane' },
     black: BOT, fen: new Chess().fen(), moves: [], clocks: { w: 0, b: 0 }, clocksRunning: false, turn: 'w', drawOffer: null,
     ended: false, result: null, reason: null, serverTime: Date.now(), you: 'w',
   } : store.activeGame!, [practice, store.activeGame, user]);
@@ -64,6 +66,7 @@ export function GameScreen({ practice }: { practice?: boolean }) {
   const [now, setNow] = useState(Date.now());
   const [pending, setPending] = useState(false);
   const gameId = g.id;
+  const leave = () => { if (store.guest) store.setGuest(false); else go({ name: 'menu' }); };
 
   // 3D scene lifecycle
   useEffect(() => {
@@ -247,7 +250,7 @@ export function GameScreen({ practice }: { practice?: boolean }) {
       <Portrait skin={p.avatar} size={46} />
       <div className="pinfo">
         <b>{p.username}{mine && <em> ({t('you')})</em>}</b>
-        <div className="psub">{p.id > 0 ? <><RankBadge rank={p.rank} small /> {p.rating}</> : <span className="muted">{t('practiceNote')}</span>}</div>
+        <div className="psub">{p.id > 0 && p.rating > 0 ? <><RankBadge rank={p.rank} small /> {p.rating}</> : <span className="muted">{t('practiceNote')}</span>}</div>
         <div className="caps">{capturedBy(fen, side).map((c, i) => <span key={i}>{PIECE_GLYPH[c]}</span>)}</div>
       </div>
       {clock !== null && <div className={`clock ${clock < 20_000 ? 'low' : ''} ${turn === side && clocks.running && !end ? 'run' : ''}`}>{fmtClock(clock)}</div>}
@@ -260,7 +263,7 @@ export function GameScreen({ practice }: { practice?: boolean }) {
     <div className="game">
       <div className="board3d" ref={sceneEl} />
       <div className="hud-top">
-        <button className="back" onClick={() => go({ name: 'menu' })}>‹ {t('toMenu')}</button>
+        <button className="back" onClick={leave}>‹ {t('toMenu')}</button>
         <span className="mode-chip">{practice ? t('practice') : `${g.mode === 'ranked' ? t('ranked') : g.mode === 'casual' ? t('casual') : t('challengeFriend')} • ${g.tc.id}`}</span>
         {!practice && !connected && <span className="mode-chip warn">{t('reconnecting')}</span>}
       </div>
@@ -332,7 +335,7 @@ export function GameScreen({ practice }: { practice?: boolean }) {
             {outcome && outcome.coins === 0 && <p className="muted small">{t('noRewardShort')}</p>}
             {practice && <p className="muted small">{t('practiceNote')}</p>}
             <div className="row center">
-              <Btn variant="gold" onClick={() => { store.setActiveGame(null); go(practice ? { name: 'menu' } : { name: 'play', tab: 'quick' }); }}>{practice ? t('toMenu') : t('playAgain')}</Btn>
+              <Btn variant="gold" onClick={() => { store.setActiveGame(null); if (practice) leave(); else go({ name: 'play', tab: 'quick' }); }}>{practice ? t('toMenu') : t('playAgain')}</Btn>
               {!practice && <Btn variant="ghost" onClick={() => { store.setActiveGame(null); go({ name: 'menu' }); }}>{t('toMenu')}</Btn>}
             </div>
           </div>

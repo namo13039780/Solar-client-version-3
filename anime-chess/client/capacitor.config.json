@@ -1,0 +1,7 @@
+{
+  "appId": "com.animechess.awakening",
+  "appName": "Anime Chess Awakening",
+  "webDir": "dist",
+  "server": { "androidScheme": "https", "cleartext": true },
+  "android": { "allowMixedContent": true, "backgroundColor": "#07061a" }
+}
