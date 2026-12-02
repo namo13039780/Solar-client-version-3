@@ -496,13 +496,13 @@ const STBIT={slow:32,burn:64,poison:128,curse:256,stun:512};
 /* ---------- swords: bought in town, carried by any hero ---------- */
 const SWORDS=[
  {n:'ดาบไม้ฝึกหัด',d:'ดาบเริ่มต้น ยังไม่มีพลังพิเศษ',price:0,b:'#c8a070',e:'#e8d0a0',g:'#c8a070'},
- {n:'ดาบเพลิงอัคคี',d:'ทุกการโจมตีเผาศัตรู 3 วินาที',price:250,b:'#e4572e',e:'#ffd27a',g:'#ff8a3d',fx:'fire'},
- {n:'ดาบเยือกแข็งนิรันดร์',d:'เสกน้ำแข็ง: ศัตรูที่โดนฟันเดินช้าลง 45% และมีโอกาส 12% ถูกแช่แข็ง 1.2 วินาที',price:350,b:'#7fe0ff',e:'#ffffff',g:'#7fe0ff',fx:'ice'},
- {n:'ดาบโลหิตแวมไพร์',d:'ดูดเลือด 6% ของดาเมจ และเลือดสูงสุด +10%',price:400,b:'#8a1a2a',e:'#ff4a6a',g:'#ff4a6a',st:{steal:.06,hp:.1}},
- {n:'ดาบวายุพายุ',d:'เดินเร็วขึ้น 15% และโจมตีเร็วขึ้น 15%',price:450,b:'#59d9c9',e:'#d6fff8',g:'#59d9c9',st:{spd:.15,rate:.15}},
- {n:'ดาบอสนีบาต',d:'โอกาส 25% เรียกสายฟ้าฟาดต่อไปยังศัตรูอีก 3 ตัว',price:600,b:'#4a6aff',e:'#bfe8ff',g:'#bfe8ff',fx:'zap'},
- {n:'ดาบเงาจันทรา',d:'โอกาสคริติคอล +20% และคริติคอลแรงเป็น 3 เท่า',price:750,b:'#2a2a4a',e:'#c8b0ff',g:'#c8b0ff',st:{crit:.2,critx:1}},
- {n:'ดาบมังกรดาวตก',d:'ดาบในตำนาน: พลังโจมตี +20% และทุกการโจมตีครั้งที่ 6 เรียกดาวตกถล่ม ดาเมจ 300%',price:2000,b:'#f4c95d',e:'#ffffff',g:'#ffd700',st:{dmg:.2},fx:'star',legend:1}
+ {n:'ดาบเพลิงอัคคี',d:'ทุกการโจมตีเผาศัตรู 3 วินาที',price:400,b:'#e4572e',e:'#ffd27a',g:'#ff8a3d',fx:'fire'},
+ {n:'ดาบเยือกแข็งนิรันดร์',d:'เสกน้ำแข็ง: ศัตรูที่โดนฟันเดินช้าลง 45% และมีโอกาส 12% ถูกแช่แข็ง 1.2 วินาที',price:550,b:'#7fe0ff',e:'#ffffff',g:'#7fe0ff',fx:'ice'},
+ {n:'ดาบโลหิตแวมไพร์',d:'ดูดเลือด 6% ของดาเมจ และเลือดสูงสุด +10%',price:600,b:'#8a1a2a',e:'#ff4a6a',g:'#ff4a6a',st:{steal:.06,hp:.1}},
+ {n:'ดาบวายุพายุ',d:'เดินเร็วขึ้น 15% และโจมตีเร็วขึ้น 15%',price:650,b:'#59d9c9',e:'#d6fff8',g:'#59d9c9',st:{spd:.15,rate:.15}},
+ {n:'ดาบอสนีบาต',d:'โอกาส 25% เรียกสายฟ้าฟาดต่อไปยังศัตรูอีก 3 ตัว',price:900,b:'#4a6aff',e:'#bfe8ff',g:'#bfe8ff',fx:'zap'},
+ {n:'ดาบเงาจันทรา',d:'โอกาสคริติคอล +20% และคริติคอลแรงเป็น 3 เท่า',price:1100,b:'#2a2a4a',e:'#c8b0ff',g:'#c8b0ff',st:{crit:.2,critx:1}},
+ {n:'ดาบมังกรดาวตก',d:'ดาบในตำนาน: พลังโจมตี +20% และทุกการโจมตีครั้งที่ 6 เรียกดาวตกถล่ม ดาเมจ 300%',price:4000,b:'#f4c95d',e:'#ffffff',g:'#ffd700',st:{dmg:.2},fx:'star',legend:1}
 ];
 function swordIcon(i){const S_=SWORDS[i],g=Array.from({length:14},()=>Array(14).fill(null)),P=(x,y,c)=>{if(x>=0&&y>=0&&x<14&&y<14)g[y][x]=c};
   for(let k=0;k<8;k++){P(4+k,9-k,S_.b);P(5+k,9-k,S_.e);P(4+k,8-k,S_.b)}P(12,1,S_.e);P(13,0,'#ffffff');
@@ -976,7 +976,7 @@ function hurt(e,dmg,nx,ny,kb,src,proc){
 function kill(e){
   ev('d',e.x,e.y,ci(e.col),e.boss?1:0);S.kills++;S.score+=e.xp*10;
   const n=Math.min(e.xp,6);for(let i=0;i<n;i++)S.gems.push({x:e.x+rnd(-6,6),y:e.y+rnd(-6,6),v:e.xp/n,t:rnd(0,3)});
-  const gv=e.boss?60+S.wave*8:Math.ceil(e.xp*(1+S.wave*.12))*(e.el?2:1),gn=e.boss?8:Math.min(3,gv);for(let i=0;i<gn;i++)S.gems.push({x:e.x+rnd(-8,8),y:e.y+rnd(-6,6),coin:1,v:gv/gn,t:rnd(0,3)});
+  const base=Math.ceil(e.xp*(1+S.wave*.06)),gv=e.boss?30+S.wave*4:e.el?base*2:(Math.random()<.35?base:0),gn=e.boss?6:Math.min(2,gv);for(let i=0;i<gn;i++)S.gems.push({x:e.x+rnd(-8,8),y:e.y+rnd(-6,6),coin:1,v:gv/gn,t:rnd(0,3)});
   if(Math.random()<(e.boss?1:.04))S.gems.push({x:e.x,y:e.y,heart:1,t:0});
   if(e.boss){S.hitstop=.25;ev('B','ปราบบอสสำเร็จ!')}}
 function explode(x,y,r,dmg,src){for(const e of S.enemies){const dx=e.x-x,dy=e.y-y,d=Math.hypot(dx,dy)||1;if(d<r+e.r)hurt(e,dmg,dx/d,dy/d,80,src)}ev('x',x,y,r)}
@@ -1097,7 +1097,7 @@ function simUpdate(dt){
   S.t+=dt;
   if(S.state==='fight'){
     if(S.toSpawn>0){S.spawnT-=dt;if(S.spawnT<=0){S.spawnT=Math.max(.25,1.05-S.wave*.04)/(1+.3*(S.n-1));S.toSpawn--;spawn(pickType())}}
-    else if(!S.enemies.length){S.state='clear';S.door=1;const bonus=Math.round(8+S.wave*2);S.gold+=bonus;ev('B',`ห้องเคลียร์! +${bonus} เงิน · ไปต่อทางขวา หรือเข้าพอร์ทัลกลับเมือง`);ev('a','lvl');
+    else if(!S.enemies.length){S.state='clear';S.door=1;const bonus=Math.round(3+S.wave);S.gold+=bonus;ev('B',`ห้องเคลียร์! +${bonus} เงิน · ไปต่อทางขวา หรือเข้าพอร์ทัลกลับเมือง`);ev('a','lvl');
       for(const p of S.P)if(p.down&&!p.gone){p.down=0;p.hp=p.max*.5;p.inv=2;ev('h',p.x,p.y);ev('B',`${p.nm} ฟื้นแล้ว!`)}}}
   else{
     if(alive().some(p=>p.x>=AR.x1-3&&Math.abs(p.y-100)<20)){enterRoom(S.wave+1);return}
@@ -1393,7 +1393,7 @@ const PANELS=['mEvo','mShop','mParty','mAcct','mConfirm','mPause'];
 const anyPanel=()=>PANELS.some(id=>!$('#'+id).hidden);
 function closePanels(){for(const id of PANELS)$('#'+id).hidden=true;if(S&&S.paused&&GAME.role==='solo')S.paused=false}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-close]');if(b){b.closest('.modal').hidden=true;if(S&&S.paused&&GAME.role==='solo')S.paused=false}});
-const EVOCOST=[250,1000];
+const EVOCOST=[1200,5000];
 const CNAME={fire:'หงส์เพลิง',arrow:'เหยี่ยว',dagger:'อีกาเงา',holy:'ภูตตะวัน',skull:'วิญญาณ',leaf:'งูเถาวัลย์'};
 function evoPerks(h,e){
   if(e===0)return[`${h.skills[0][0]} และ ${h.skills[1][0]}`,h.atkDesc];
