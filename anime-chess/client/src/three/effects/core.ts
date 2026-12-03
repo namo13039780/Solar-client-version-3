@@ -207,7 +207,7 @@ export abstract class Effect {
   dispose() {
     for (const o of this.objs) {
       o.removeFromParent();
-      o.traverse((x) => { if ((x as THREE.Mesh).geometry && !(x as THREE.Sprite).isSprite) (x as THREE.Mesh).geometry.dispose(); });
+      o.traverse((x) => { if ((x as THREE.Mesh).geometry && !(x as THREE.Sprite).isSprite && !x.userData.sharedGeo) (x as THREE.Mesh).geometry.dispose(); });
     }
     this.mats.forEach((m) => m.dispose());
     this.parts.forEach((p) => p.dispose());

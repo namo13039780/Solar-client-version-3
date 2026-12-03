@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { SkinDef, ModelSpec } from '../../../../shared/catalog.ts';
 import { inked, toon, G, outlineMaterial } from '../toon.ts';
 import { faceTexture, type Expression } from '../face.ts';
+import { block, blocks } from './voxel.ts';
 
 export type RigMode = 'idle' | 'walk' | 'attack' | 'cast' | 'victory' | 'defeat' | 'alarmed';
 
@@ -479,6 +480,7 @@ function buildPart(ctx: Ctx, part: string) {
   const r = hp.userData.headR as number;
   const hy = hp.userData.headY as number;
 
+  if (s.archetype === 'stick' && buildVoxelPart(ctx, part)) return;
   if (part.startsWith('mount:')) return buildMount(ctx, part.slice(6));
 
   switch (part) {
@@ -908,5 +910,156 @@ function buildMount(ctx: Ctx, kind: string) {
   rig.hips.position.z = -0.02;
   rig.legL.rotation.set(-1.2, 0, 0.5);
   rig.legR.rotation.set(-1.2, 0, -0.5);
+  rig.height = 1.2;
+}
+
+// ───────────────────────── blocky (voxel) props for the stickman set ─────────────────────────
+function buildVoxelPart(ctx: Ctx, part: string): boolean {
+  const { s, rig } = ctx;
+  const hp = rig.headPivot;
+  const r = hp.userData.headR as number;
+  const hy = hp.userData.headY as number;
+  const top = hy + r;
+  const gold = '#f2c230', gem = s.accent;
+  switch (part) {
+    case 'crown': {
+      const g = new THREE.Group();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        g.add(block(0.08, 0.07, 0.08, gold, Math.sin(a) * r * 0.7, 0, Math.cos(a) * r * 0.7));
+        if (i % 2 === 0) g.add(block(0.05, 0.07, 0.05, gold, Math.sin(a) * r * 0.7, 0.07, Math.cos(a) * r * 0.7));
+      }
+      g.add(block(0.06, 0.06, 0.03, gem, 0, 0.01, r * 0.78, true));
+      g.position.y = top - 0.03;
+      hp.add(g);
+      return true;
+    }
+    case 'tiara': {
+      const g = new THREE.Group();
+      for (let i = -3; i <= 3; i++) g.add(block(0.05, 0.04, 0.04, gold, i * 0.045, Math.abs(i) * -0.012, r * 0.92 - Math.abs(i) * 0.018));
+      g.add(block(0.06, 0.06, 0.03, gem, 0, 0.04, r * 0.95, true));
+      g.position.y = hy + r * 0.62;
+      hp.add(g);
+      return true;
+    }
+    case 'scepter': {
+      const g = new THREE.Group();
+      for (let i = 0; i < 7; i++) g.add(block(0.05, 0.09, 0.05, i % 3 === 2 ? '#d99a1e' : gold, 0, -0.05 + i * 0.09, 0));
+      const head = block(0.13, 0.13, 0.13, gem, 0, 0.66, 0, true);
+      head.rotation.set(Math.PI / 4, 0, Math.PI / 4);
+      g.add(head, block(0.11, 0.035, 0.035, gold, 0, 0.56, 0), block(0.035, 0.035, 0.11, gold, 0, 0.56, 0));
+      rig.floaters.push({ o: head, base: head.position.clone(), ph: 0.4 });
+      g.position.z = 0.06; g.rotation.x = -0.15;
+      rig.handR.add(g);
+      return true;
+    }
+    case 'hardhat': {
+      const g = blocks([
+        [r * 2.0, r * 0.75, r * 2.0, s.accent, 0, 0, 0],
+        [r * 2.3, 0.04, r * 2.5, s.accent, 0, -r * 0.36, r * 0.12],
+        [r * 0.5, r * 0.3, r * 2.05, '#e0a800', 0, r * 0.2, 0],
+      ]);
+      g.position.y = hy + r * 0.55;
+      hp.add(g);
+      return true;
+    }
+    case 'hammer': {
+      const g = blocks([
+        [0.05, 0.46, 0.05, '#8a5a2b', 0, 0.14, 0],
+        [0.26, 0.13, 0.13, '#9aa4ae', 0, 0.38, 0],
+        [0.07, 0.09, 0.09, '#6f7a85', 0.15, 0.38, 0],
+      ]);
+      g.rotation.x = 0.4;
+      rig.handR.add(g);
+      return true;
+    }
+    case 'pencil': {
+      const g = blocks([
+        [0.07, 0.44, 0.07, '#ffcc00', 0, 0.18, 0],
+        [0.075, 0.08, 0.075, '#ff8fb0', 0, 0.44, 0],
+        [0.075, 0.03, 0.075, '#c0c6cc', 0, 0.39, 0],
+        [0.06, 0.06, 0.06, '#f3c99a', 0, -0.07, 0],
+        [0.035, 0.05, 0.035, '#222222', 0, -0.12, 0],
+      ]);
+      g.rotation.x = 0.3;
+      rig.handR.add(g);
+      return true;
+    }
+    case 'wizardHat': {
+      const g = new THREE.Group();
+      g.add(block(r * 2.7, 0.04, r * 2.7, s.outfit, 0, 0, 0));
+      const tiers = [1.6, 1.25, 0.95, 0.65, 0.4];
+      tiers.forEach((w, i) => g.add(block(r * w, 0.09, r * w, s.outfit, i * 0.012, 0.065 + i * 0.09, -i * 0.01)));
+      g.add(block(r * 1.62, 0.04, r * 1.62, gold, 0, 0.04, 0));
+      g.position.y = top - r * 0.3;
+      hp.add(g);
+      return true;
+    }
+    case 'lance': {
+      const g = new THREE.Group();
+      for (let i = 0; i < 8; i++) g.add(block(0.045, 0.1, 0.045, '#8a5a2b', 0, -0.1 + i * 0.1, 0));
+      g.add(block(0.1, 0.04, 0.1, '#c0c6cc', 0, 0.68, 0), block(0.07, 0.08, 0.07, '#e4e8ec', 0, 0.74, 0), block(0.04, 0.08, 0.04, '#ffffff', 0, 0.81, 0));
+      g.rotation.x = 1.0;
+      rig.handR.add(g);
+      return true;
+    }
+    case 'cape': {
+      const cape = new THREE.Group();
+      cape.position.set(0, 0.29, -0.06);
+      cape.add(block(0.3, 0.56, 0.03, s.accent, 0, -0.28, -0.02), block(0.32, 0.05, 0.035, s.trim, 0, -0.01, -0.02));
+      rig.torso.add(cape);
+      rig.capes.push(cape);
+      return true;
+    }
+    case 'mount:horse': {
+      buildBlockHorse(ctx);
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Original chunky block horse: chestnut coat, dark mane, white blaze, red saddle. */
+function buildBlockHorse({ rig }: Ctx) {
+  const coat = '#b07a45', mane = '#3b2a1e', hoof = '#2b2b2b', blaze = '#f2efe6', saddle = '#8a3b2b';
+  const m = new THREE.Group();
+  rig.body.add(m);
+  const bodyY = 0.46;
+  m.add(block(0.28, 0.26, 0.62, coat, 0, bodyY, 0));
+  m.add(block(0.3, 0.06, 0.24, saddle, 0, bodyY + 0.15, -0.02), block(0.31, 0.12, 0.05, saddle, 0, bodyY + 0.07, -0.02));
+  for (const [x, z, ph] of [[0.09, 0.22, 0], [-0.09, 0.22, Math.PI], [0.09, -0.22, Math.PI], [-0.09, -0.22, 0]] as const) {
+    const g = new THREE.Group();
+    g.position.set(x, bodyY - 0.12, z);
+    g.add(block(0.09, 0.26, 0.09, coat, 0, -0.13, 0), block(0.095, 0.08, 0.095, z > 0 && x > 0 ? blaze : hoof, 0, -0.3, 0));
+    m.add(g);
+    rig.mountLegs.push({ g, phase: ph });
+  }
+  const head = new THREE.Group();
+  head.position.set(0, bodyY + 0.12, 0.3);
+  const neck = block(0.15, 0.32, 0.16, coat, 0, 0.1, 0);
+  neck.rotation.x = 0.45;
+  head.add(neck);
+  const skull = new THREE.Group();
+  skull.position.set(0, 0.27, 0.1);
+  skull.add(block(0.16, 0.15, 0.3, coat, 0, 0, 0.05), block(0.05, 0.02, 0.2, blaze, 0, 0.08, 0.08));
+  skull.add(block(0.04, 0.04, 0.04, '#111111', 0.083, 0.03, 0.02), block(0.04, 0.04, 0.04, '#111111', -0.083, 0.03, 0.02));
+  skull.add(block(0.045, 0.07, 0.03, coat, 0.05, 0.1, -0.06), block(0.045, 0.07, 0.03, coat, -0.05, 0.1, -0.06));
+  skull.add(block(0.17, 0.05, 0.08, '#6b4a2a', 0, -0.05, 0.17));
+  head.add(skull);
+  for (let i = 0; i < 4; i++) head.add(block(0.06, 0.07, 0.07, mane, 0, 0.04 + i * 0.07, -0.08 + i * 0.03));
+  m.add(head);
+  rig.mountHead = head;
+  const tail = new THREE.Group();
+  tail.position.set(0, bodyY + 0.08, -0.31);
+  const t = block(0.07, 0.3, 0.07, mane, 0, -0.14, -0.04);
+  t.rotation.x = 0.35;
+  tail.add(t);
+  m.add(tail);
+  rig.tail.push(tail);
+  rig.sitting = true;
+  rig.hips.position.y = bodyY + 0.24;
+  rig.hips.position.z = -0.02;
+  rig.legL.rotation.set(-1.2, 0, 0.6);
+  rig.legR.rotation.set(-1.2, 0, -0.6);
   rig.height = 1.2;
 }

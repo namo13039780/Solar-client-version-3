@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { CaptureKind } from '../../../../shared/catalog.ts';
 import { Effect, type FxEnv, rnd, span, easeOut, easeIn, setColor, glowMat } from './core.ts';
+import { block } from '../characters/voxel.ts';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const TAU = Math.PI * 2;
@@ -754,6 +755,19 @@ function comicTex(text: string, fill: string): THREE.CanvasTexture {
 
 abstract class Cartoon extends Base {
   pops: { s: THREE.Sprite; t0: number; size: number; life: number }[] = [];
+  chunks: { m: THREE.Mesh; v: THREE.Vector3; spin: THREE.Vector3 }[] = [];
+  private lastT = 0;
+  /** Block-break debris: little pixel cubes that fly out, bounce and shrink. */
+  cubes(at: THREE.Vector3, n: number, colors: string[], speed = 2.5) {
+    const count = this.n(n);
+    for (let i = 0; i < count; i++) {
+      const size = rnd(0.05, 0.1);
+      const m = this.add(block(size, size, size, colors[i % colors.length]));
+      m.position.copy(at).add(V(rnd(-0.1, 0.1), rnd(0, 0.2), rnd(-0.1, 0.1)));
+      const a = rnd(0, TAU);
+      this.chunks.push({ m, v: V(Math.cos(a) * rnd(0.4, 1) * speed, rnd(1.2, 2.6) * (speed / 2.5), Math.sin(a) * rnd(0.4, 1) * speed), spin: V(rnd(-8, 8), rnd(-8, 8), rnd(-8, 8)) });
+    }
+  }
   comic(text: string, fill: string, at: THREE.Vector3, t0: number, size = 0.9, life = 0.6) {
     const sp = this.add(new THREE.Sprite(this.mat(new THREE.SpriteMaterial({ map: comicTex(text, fill), depthTest: false, transparent: true }))));
     sp.position.copy(at);
@@ -762,6 +776,16 @@ abstract class Cartoon extends Base {
     this.pops.push({ s: sp, t0, size, life });
   }
   updatePops(t: number) {
+    const dt = Math.max(0, Math.min(0.1, t - this.lastT));
+    this.lastT = t;
+    for (const c of this.chunks) {
+      c.v.y -= 9 * dt;
+      c.m.position.addScaledVector(c.v, dt);
+      if (c.m.position.y < 0.04) { c.m.position.y = 0.04; c.v.y *= -0.35; c.v.x *= 0.6; c.v.z *= 0.6; }
+      c.m.rotation.x += c.spin.x * dt; c.m.rotation.y += c.spin.y * dt; c.m.rotation.z += c.spin.z * dt;
+      const fade = span(t, 0.8 * this.duration, this.duration);
+      c.m.scale.setScalar(Math.max(0.001, 1 - fade));
+    }
     for (const p of this.pops) {
       const k = (t - p.t0) / p.life;
       p.s.visible = k >= 0 && k <= 1;
@@ -828,6 +852,7 @@ class GroundPound extends Cartoon {
         p.max = rnd(0.5, 0.9); p.size = rnd(0.12, 0.22); p.size1 = 0.05; setColor(p, new THREE.Color('#8a6a4a'), new THREE.Color('#d8c8a8'));
       });
       this.burst(this.sparks, this.T.clone().setY(0.3), 60, 3, this.c1, this.c0, 0.15);
+      this.cubes(this.T.clone().setY(0.1), 22, ['#7a5a3a', '#5e9e3a', '#9a7a5a', '#6b6b6b'], 3);
       this.env.shake(0.4);
     }
     const q = span(t, this.hitAt, this.hitAt + 0.5);
@@ -842,6 +867,7 @@ class GroundPound extends Cartoon {
 }
 
 class ScepterBeam extends Cartoon {
+  hitDone = false;
   orb: THREE.Mesh; beam: THREE.Mesh; zig: THREE.Line; sparkle = this.particles(300); tip: THREE.Vector3;
   constructor(e: FxEnv, d: number) {
     super(e, d, d * 0.45);
@@ -885,7 +911,7 @@ class ScepterBeam extends Cartoon {
       p.vx = rnd(-0.5, 0.5); p.vy = rnd(0, 1); p.vz = rnd(-0.5, 0.5); p.max = 0.5; p.size = 0.12; p.size1 = 0;
       setColor(p, Math.random() < 0.5 ? this.c1 : this.c2, this.c0);
     });
-    if (Math.abs(t - this.hitAt) < 0.02) this.env.shake(0.12);
+    if (!this.hitDone && t >= this.hitAt) { this.hitDone = true; this.env.shake(0.12); this.cubes(this.T.clone().setY(0.5), 14, ['#ffcc00', '#fff6a8', '#ff4fa0']); }
     this.updatePops(t);
   }
 }
@@ -921,6 +947,7 @@ class BrickDrop extends Cartoon {
           p.max = 0.5; p.size = 0.15; p.size1 = 0.3; setColor(p, this.c2, this.c2);
         });
         this.env.shake(i === this.bricks.length - 1 ? 0.25 : 0.06);
+        if (i === this.bricks.length - 1) this.cubes(this.T.clone().setY(0.2), 16, ['#d2553a', '#a8402a', '#ffe9c0'], 2.2);
       }
       const out = span(t, 0.82 * this.duration, this.duration);
       if (out > 0) b.m.scale.setScalar(Math.max(0.001, 1 - out));
@@ -954,12 +981,14 @@ class InkScribble extends Cartoon {
     g2.setDrawRange(0, 0);
     this.comic('ขีด ๆ!', '#ff3b3b', this.T.clone().add(V(0.4, 1.35, 0)), 0.25 * d, 0.9, 0.6);
   }
+  erased = false;
   step(t: number) {
     const k = easeOut(span(t, 0.08 * this.duration, 0.6 * this.duration));
     const k2 = easeOut(span(t, 0.35 * this.duration, 0.7 * this.duration));
     this.tube.geometry.setDrawRange(0, Math.floor((this.total * k) / 3) * 3);
     this.red.geometry.setDrawRange(0, Math.floor((this.totalRed * k2) / 3) * 3);
     const out = span(t, 0.78 * this.duration, this.duration);
+    if (!this.erased && out > 0) { this.erased = true; this.cubes(this.T.clone().setY(0.5), 14, ['#111111', '#ff3b3b', '#ffffff'], 2); }
     const sc = Math.max(0.001, 1 - out);
     for (const m of [this.tube, this.red]) { m.scale.set(1, sc, 1); m.position.y = (1 - sc) * 0.4; }
     if (t > 0.1 * this.duration && t < 0.7 * this.duration && Math.random() < 0.5) this.splat.emit(this.n(2), (p) => {
@@ -994,6 +1023,7 @@ class ChargeDash extends Cartoon {
       this.boom = true;
       this.r = this.ring(this.c1, 0.4, 0.1); this.r.position.copy(this.T).setY(0.05);
       this.burst(this.stars, this.T.clone().setY(0.55), 70, 3.5, this.c2, this.c1, 0.14);
+      this.cubes(this.T.clone().setY(0.1), 16, ['#7a5a3a', '#9a7a5a', '#5e9e3a'], 2.6);
       this.env.shake(0.2);
     }
     if (this.r) { const q = span(t, this.hitAt, this.hitAt + 0.4); this.r.scale.setScalar(1 + q * 4); (this.r.material as THREE.MeshBasicMaterial).opacity = 1 - q; }
@@ -1016,6 +1046,7 @@ class StickCombo extends Cartoon {
         this.done.add(i);
         const big = i === this.hits.length;
         this.burst(this.fx, this.T.clone().add(V(rnd(-0.2, 0.2), rnd(0.4, 0.8), rnd(-0.2, 0.2))), big ? 60 : 16, big ? 4 : 2.2, this.c0, this.c1, big ? 0.16 : 0.1);
+        this.cubes(this.T.clone().setY(0.6), big ? 12 : 3, ['#ffffff', '#ffcc00', '#2a2a2a'], big ? 2.6 : 1.4);
         this.env.shake(big ? 0.2 : 0.05);
       }
     });
