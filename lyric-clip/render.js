@@ -6,7 +6,8 @@ const path = require('path');
 (async () => {
   const args = process.argv.slice(2);
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
+  const scale = Number(process.env.SCALE || 1);  // SCALE=2 -> 2160x3840 (4K)
+  const page = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: scale });
   await page.goto('file://' + path.resolve(__dirname, 'scene.html'));
   await page.evaluate(() => document.fonts.ready);
 
@@ -25,7 +26,7 @@ const path = require('path');
   const total = await page.evaluate(() => TOTAL_SECONDS);
   const N = Math.round(total * fps);
   const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-i', '-',
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '17', '-preset', 'medium', '-movflags', '+faststart', out],
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', scale > 1 ? '15' : '17', '-preset', 'medium', '-movflags', '+faststart', out],
     { stdio: ['pipe', 'inherit', 'inherit'] });
   for (let f = 0; f < N; f++) {
     await page.evaluate(([t, dt]) => renderFrame(t, dt), [f / fps, 1 / fps]);
