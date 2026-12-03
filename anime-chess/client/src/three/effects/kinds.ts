@@ -721,11 +721,314 @@ class SparkBurst extends Base {
   }
 }
 
+// ═════════════ STICKMAN LEGENDS — cartoon fight style ═════════════
+const comicCache = new Map<string, THREE.CanvasTexture>();
+/** Comic-book impact bubble ("ตูม!", "ปัง!") as a texture. */
+function comicTex(text: string, fill: string): THREE.CanvasTexture {
+  const key = text + fill;
+  let t = comicCache.get(key);
+  if (t) return t;
+  const S = 256, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  g.translate(S / 2, S / 2);
+  const spikes = 12;
+  g.beginPath();
+  for (let i = 0; i <= spikes * 2; i++) {
+    const a = (i / (spikes * 2)) * TAU;
+    const r = i % 2 === 0 ? 120 : 78 + (i % 4) * 6;
+    g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  g.closePath();
+  g.fillStyle = fill; g.fill();
+  g.lineWidth = 8; g.strokeStyle = '#111'; g.stroke();
+  g.font = `bold ${text.length > 4 ? 52 : 64}px Mitr, "Noto Sans Thai", sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 10; g.strokeStyle = '#111'; g.strokeText(text, 0, 6);
+  g.fillStyle = '#fff'; g.fillText(text, 0, 6);
+  t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  comicCache.set(key, t);
+  return t;
+}
+
+abstract class Cartoon extends Base {
+  pops: { s: THREE.Sprite; t0: number; size: number; life: number }[] = [];
+  comic(text: string, fill: string, at: THREE.Vector3, t0: number, size = 0.9, life = 0.6) {
+    const sp = this.add(new THREE.Sprite(this.mat(new THREE.SpriteMaterial({ map: comicTex(text, fill), depthTest: false, transparent: true }))));
+    sp.position.copy(at);
+    sp.renderOrder = 10;
+    sp.visible = false;
+    this.pops.push({ s: sp, t0, size, life });
+  }
+  updatePops(t: number) {
+    for (const p of this.pops) {
+      const k = (t - p.t0) / p.life;
+      p.s.visible = k >= 0 && k <= 1;
+      if (!p.s.visible) continue;
+      const pop = k < 0.2 ? easeOut(k / 0.2) * 1.25 : 1.25 - 0.25 * Math.min(1, (k - 0.2) / 0.2);
+      p.s.scale.setScalar(p.size * pop);
+      (p.s.material as THREE.SpriteMaterial).opacity = k > 0.75 ? (1 - k) / 0.25 : 1;
+      p.s.material.rotation = Math.sin(k * 6) * 0.08;
+    }
+  }
+  /** white motion "speed lines" between two points */
+  speedLines(from: THREE.Vector3, to: THREE.Vector3, n: number) {
+    const dir = to.clone().sub(from);
+    const len = dir.length();
+    const lines: THREE.Mesh[] = [];
+    for (let i = 0; i < n; i++) {
+      const m = this.add(new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, len * rnd(0.3, 0.7)), this.mat(new THREE.MeshBasicMaterial({ color: i % 3 ? '#ffffff' : this.c0, transparent: true, opacity: 0 }))));
+      const off = V(rnd(-0.35, 0.35), rnd(0.15, 1.0), rnd(-0.35, 0.35));
+      m.position.copy(from).lerp(to, rnd(0.2, 0.8)).add(off);
+      m.lookAt(m.position.clone().add(dir));
+      lines.push(m);
+    }
+    return lines;
+  }
+}
+
+class GroundPound extends Cartoon {
+  marker: THREE.Mesh; cracks: THREE.Mesh[] = []; dust = this.particles(260, false); sparks = this.particles(150); boom = false;
+  r1?: THREE.Mesh; r2?: THREE.Mesh;
+  constructor(e: FxEnv, d: number) {
+    super(e, d, d * 0.55);
+    this.marker = this.add(new THREE.Mesh(new THREE.CircleGeometry(0.45, 32), this.mat(new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0, depthWrite: false }))));
+    this.marker.rotation.x = -Math.PI / 2; this.marker.position.copy(this.T).setY(0.02);
+    const ink = this.mat(new THREE.MeshBasicMaterial({ color: '#111111' }));
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * TAU + rnd(-0.2, 0.2);
+      const g = new THREE.Group();
+      let x = 0, z = 0;
+      for (let j = 0; j < 3; j++) {
+        const segLen = rnd(0.25, 0.4);
+        const ang = a + rnd(-0.5, 0.5);
+        const seg = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.01, segLen), ink);
+        seg.position.set(x + Math.sin(ang) * segLen / 2, 0, z + Math.cos(ang) * segLen / 2);
+        seg.rotation.y = ang;
+        x += Math.sin(ang) * segLen; z += Math.cos(ang) * segLen;
+        g.add(seg);
+      }
+      g.position.copy(this.T).setY(0.025);
+      g.scale.setScalar(0.001);
+      this.cracks.push(this.add(g as unknown as THREE.Mesh));
+    }
+    this.comic('ตูม!', '#ff8a1a', this.T.clone().add(V(0, 1.2, 0)), this.hitAt, 1.2, 0.7);
+  }
+  step(t: number) {
+    (this.marker.material as THREE.MeshBasicMaterial).opacity = 0.35 * span(t, 0, this.hitAt) * (1 - span(t, this.hitAt, this.hitAt + 0.2));
+    this.marker.scale.setScalar(0.4 + 0.6 * span(t, 0, this.hitAt));
+    if (!this.boom && t >= this.hitAt) {
+      this.boom = true;
+      this.r1 = this.ring(this.c0, 0.5, 0.18); this.r1.position.copy(this.T).setY(0.05);
+      this.r2 = this.ring(this.c2, 0.35, 0.06); this.r2.position.copy(this.T).setY(0.06);
+      this.dust.emit(this.n(80), (p) => {
+        const a = rnd(0, TAU), sp = rnd(1.5, 3.5);
+        p.x = this.T.x; p.y = 0.1; p.z = this.T.z; p.vx = Math.cos(a) * sp; p.vz = Math.sin(a) * sp; p.vy = rnd(1, 3); p.grav = 7; p.drag = 1;
+        p.max = rnd(0.5, 0.9); p.size = rnd(0.12, 0.22); p.size1 = 0.05; setColor(p, new THREE.Color('#8a6a4a'), new THREE.Color('#d8c8a8'));
+      });
+      this.burst(this.sparks, this.T.clone().setY(0.3), 60, 3, this.c1, this.c0, 0.15);
+      this.env.shake(0.4);
+    }
+    const q = span(t, this.hitAt, this.hitAt + 0.5);
+    if (this.r1 && this.r2) {
+      this.r1.scale.setScalar(1 + q * 5); (this.r1.material as THREE.MeshBasicMaterial).opacity = 1 - q;
+      this.r2.scale.setScalar(1 + q * 8); (this.r2.material as THREE.MeshBasicMaterial).opacity = 1 - q;
+    }
+    const grow = easeOut(span(t, this.hitAt, this.hitAt + 0.15)), fade = span(t, 0.8 * this.duration, this.duration);
+    this.cracks.forEach((c) => c.scale.setScalar(Math.max(0.001, grow * (1 - fade))));
+    this.updatePops(t);
+  }
+}
+
+class ScepterBeam extends Cartoon {
+  orb: THREE.Mesh; beam: THREE.Mesh; zig: THREE.Line; sparkle = this.particles(300); tip: THREE.Vector3;
+  constructor(e: FxEnv, d: number) {
+    super(e, d, d * 0.45);
+    const side = V(-this.dir.z, 0, this.dir.x);
+    this.tip = this.F.clone().add(V(0, 1.05, 0)).addScaledVector(side, -0.2).addScaledVector(this.dir, 0.15);
+    this.orb = this.add(new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), this.mat(glowMat(this.c0, 1))));
+    this.orb.position.copy(this.tip);
+    this.orb.scale.setScalar(0.01);
+    const end = this.T.clone().setY(0.55);
+    const len = end.distanceTo(this.tip);
+    const g = new THREE.CylinderGeometry(0.12, 0.12, len, 16, 1, true);
+    g.rotateX(Math.PI / 2);
+    this.beam = this.add(new THREE.Mesh(g, this.mat(glowMat(this.c0, 0))));
+    this.beam.position.copy(this.tip).lerp(end, 0.5);
+    this.beam.lookAt(end);
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 14; i++) {
+      const p = this.tip.clone().lerp(end, i / 14);
+      if (i > 0 && i < 14) p.add(V(rnd(-0.12, 0.12), rnd(-0.12, 0.12), rnd(-0.12, 0.12)));
+      pts.push(p);
+    }
+    this.zig = this.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), this.mat(new THREE.LineBasicMaterial({ color: this.c2, transparent: true, opacity: 0 }))));
+    this.comic('เปรี้ยง!', '#ffcc00', end.clone().add(V(0, 0.75, 0)), this.hitAt + 0.05, 1.1, 0.6);
+  }
+  step(t: number) {
+    const charge = easeOut(span(t, 0, this.hitAt));
+    const on = span(t, this.hitAt - 0.05, this.hitAt) * (1 - span(t, 0.75 * this.duration, 0.9 * this.duration));
+    this.orb.scale.setScalar(Math.max(0.01, charge * (1 + Math.sin(t * 40) * 0.1) * (1 - span(t, 0.8 * this.duration, this.duration))));
+    if (t < this.hitAt) this.sparkle.emit(this.n(5), (p) => {
+      const a = rnd(0, TAU), b = rnd(-1, 1);
+      p.x = this.tip.x + Math.cos(a) * 0.6; p.y = this.tip.y + b * 0.5; p.z = this.tip.z + Math.sin(a) * 0.6;
+      p.vx = (this.tip.x - p.x) * 2.5; p.vy = (this.tip.y - p.y) * 2.5; p.vz = (this.tip.z - p.z) * 2.5;
+      p.max = 0.4; p.size = 0.1; p.size1 = 0.02; setColor(p, this.c1, this.c0);
+    });
+    (this.beam.material as THREE.MeshBasicMaterial).opacity = on * 0.85;
+    this.beam.scale.set(0.6 + Math.sin(t * 50) * 0.15 + on * 0.4, 0.6 + Math.sin(t * 50) * 0.15 + on * 0.4, 1);
+    (this.zig.material as THREE.LineBasicMaterial).opacity = on > 0 && Math.floor(t * 24) % 2 === 0 ? 1 : 0;
+    if (on > 0.3) this.sparkle.emit(this.n(6), (p) => {
+      const q = Math.random();
+      p.x = this.tip.x + (this.T.x - this.tip.x) * q; p.y = this.tip.y + (0.55 - this.tip.y) * q; p.z = this.tip.z + (this.T.z - this.tip.z) * q;
+      p.vx = rnd(-0.5, 0.5); p.vy = rnd(0, 1); p.vz = rnd(-0.5, 0.5); p.max = 0.5; p.size = 0.12; p.size1 = 0;
+      setColor(p, Math.random() < 0.5 ? this.c1 : this.c2, this.c0);
+    });
+    if (Math.abs(t - this.hitAt) < 0.02) this.env.shake(0.12);
+    this.updatePops(t);
+  }
+}
+
+class BrickDrop extends Cartoon {
+  bricks: { m: THREE.Mesh; at: number; y: number }[] = []; dust = this.particles(200, false); landed = new Set<number>();
+  constructor(e: FxEnv, d: number) {
+    super(e, d, d * 0.62);
+    const mat = this.mat(new THREE.MeshToonMaterial({ color: this.c0 }));
+    const edge = this.mat(new THREE.MeshBasicMaterial({ color: '#111111', side: THREE.BackSide }));
+    const layout: [number, number, number][] = [[-0.16, 0, 0], [0.16, 0, 0], [0, 1, 0.3], [-0.16, 2, 0], [0.16, 2, 0], [0, 3, -0.2]];
+    layout.forEach(([x, row, rot], i) => {
+      const m = this.add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.16, 0.2), mat));
+      const ink = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.19, 0.23), edge);
+      m.add(ink);
+      m.rotation.y = rot;
+      const y = 0.08 + row * 0.16;
+      m.position.set(this.T.x + x, 4, this.T.z);
+      this.bricks.push({ m, at: (0.12 + i * 0.09) * d, y });
+    });
+    this.comic('โครม!', '#2ecc40', this.T.clone().add(V(0, 1.3, 0)), this.hitAt, 1.15, 0.65);
+  }
+  step(t: number) {
+    this.bricks.forEach((b, i) => {
+      const k = easeIn(span(t, b.at - 0.22, b.at));
+      b.m.position.y = 4 - (4 - b.y) * k;
+      b.m.visible = t > b.at - 0.22;
+      if (k >= 1 && !this.landed.has(i)) {
+        this.landed.add(i);
+        this.dust.emit(this.n(14), (p) => {
+          const a = rnd(0, TAU);
+          p.x = b.m.position.x; p.y = b.y; p.z = b.m.position.z; p.vx = Math.cos(a) * 1.2; p.vz = Math.sin(a) * 1.2; p.vy = 0.4; p.drag = 3;
+          p.max = 0.5; p.size = 0.15; p.size1 = 0.3; setColor(p, this.c2, this.c2);
+        });
+        this.env.shake(i === this.bricks.length - 1 ? 0.25 : 0.06);
+      }
+      const out = span(t, 0.82 * this.duration, this.duration);
+      if (out > 0) b.m.scale.setScalar(Math.max(0.001, 1 - out));
+    });
+    this.updatePops(t);
+  }
+}
+
+class InkScribble extends Cartoon {
+  tube: THREE.Mesh; red: THREE.Mesh; splat = this.particles(160, false); total: number; totalRed: number;
+  constructor(e: FxEnv, d: number) {
+    super(e, d, d * 0.3);
+    const make = (n: number, r: number, h0: number, h1: number) => {
+      const pts: THREE.Vector3[] = [];
+      let a = rnd(0, TAU);
+      for (let i = 0; i < n; i++) {
+        a += rnd(0.6, 1.4);
+        const y = h0 + (h1 - h0) * (i / n) + rnd(-0.08, 0.08);
+        const rr = r * rnd(0.55, 1.05);
+        pts.push(V(this.T.x + Math.cos(a) * rr, y, this.T.z + Math.sin(a) * rr));
+      }
+      return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n * 6, 0.022, 5, false);
+    };
+    const g = make(48, 0.38, 0.05, 1.15);
+    this.tube = this.add(new THREE.Mesh(g, this.mat(new THREE.MeshBasicMaterial({ color: this.c0 }))));
+    this.total = g.index!.count;
+    g.setDrawRange(0, 0);
+    const g2 = make(22, 0.42, 0.9, 0.2);
+    this.red = this.add(new THREE.Mesh(g2, this.mat(new THREE.MeshBasicMaterial({ color: this.c1 }))));
+    this.totalRed = g2.index!.count;
+    g2.setDrawRange(0, 0);
+    this.comic('ขีด ๆ!', '#ff3b3b', this.T.clone().add(V(0.4, 1.35, 0)), 0.25 * d, 0.9, 0.6);
+  }
+  step(t: number) {
+    const k = easeOut(span(t, 0.08 * this.duration, 0.6 * this.duration));
+    const k2 = easeOut(span(t, 0.35 * this.duration, 0.7 * this.duration));
+    this.tube.geometry.setDrawRange(0, Math.floor((this.total * k) / 3) * 3);
+    this.red.geometry.setDrawRange(0, Math.floor((this.totalRed * k2) / 3) * 3);
+    const out = span(t, 0.78 * this.duration, this.duration);
+    const sc = Math.max(0.001, 1 - out);
+    for (const m of [this.tube, this.red]) { m.scale.set(1, sc, 1); m.position.y = (1 - sc) * 0.4; }
+    if (t > 0.1 * this.duration && t < 0.7 * this.duration && Math.random() < 0.5) this.splat.emit(this.n(2), (p) => {
+      const a = rnd(0, TAU);
+      p.x = this.T.x + Math.cos(a) * 0.4; p.y = rnd(0.1, 1.1); p.z = this.T.z + Math.sin(a) * 0.4;
+      p.vx = Math.cos(a) * 1.2; p.vy = rnd(-0.2, 0.6); p.vz = Math.sin(a) * 1.2; p.grav = 3;
+      p.max = 0.5; p.size = rnd(0.06, 0.12); p.size1 = 0.03; setColor(p, Math.random() < 0.6 ? this.c0 : this.c1, this.c0);
+    });
+    this.updatePops(t);
+  }
+}
+
+class ChargeDash extends Cartoon {
+  lines: THREE.Mesh[]; dust = this.particles(220, false); stars = this.particles(150); boom = false; r?: THREE.Mesh;
+  constructor(e: FxEnv, d: number) {
+    super(e, d, d * 0.4);
+    this.lines = this.speedLines(this.F, this.T, 16);
+    this.comic('ฟิ้ว~ ปัง!', '#2f80ff', this.T.clone().add(V(0, 1.25, 0)), this.hitAt, 1.15, 0.6);
+  }
+  step(t: number) {
+    const on = span(t, 0.05 * this.duration, 0.2 * this.duration) * (1 - span(t, this.hitAt, 0.75 * this.duration));
+    this.lines.forEach((l, i) => {
+      (l.material as THREE.MeshBasicMaterial).opacity = on * (0.5 + 0.5 * Math.sin(t * 30 + i));
+      l.translateZ(0.05);
+    });
+    if (t < this.hitAt) this.dust.emit(this.n(4), (p) => {
+      p.x = this.F.x + rnd(-0.2, 0.2); p.y = 0.05; p.z = this.F.z + rnd(-0.2, 0.2);
+      p.vx = -this.dir.x * rnd(0.5, 1.5); p.vz = -this.dir.z * rnd(0.5, 1.5); p.vy = rnd(0.2, 0.6); p.drag = 2;
+      p.max = 0.6; p.size = 0.18; p.size1 = 0.35; setColor(p, new THREE.Color('#d8c8a8'), new THREE.Color('#f4efe4'));
+    });
+    if (!this.boom && t >= this.hitAt) {
+      this.boom = true;
+      this.r = this.ring(this.c1, 0.4, 0.1); this.r.position.copy(this.T).setY(0.05);
+      this.burst(this.stars, this.T.clone().setY(0.55), 70, 3.5, this.c2, this.c1, 0.14);
+      this.env.shake(0.2);
+    }
+    if (this.r) { const q = span(t, this.hitAt, this.hitAt + 0.4); this.r.scale.setScalar(1 + q * 4); (this.r.material as THREE.MeshBasicMaterial).opacity = 1 - q; }
+    this.updatePops(t);
+  }
+}
+
+class StickCombo extends Cartoon {
+  hits = [0.15, 0.27, 0.39, 0.51]; done = new Set<number>(); fx = this.particles(200);
+  constructor(e: FxEnv, d: number) {
+    super(e, d, d * 0.62);
+    const words = ['ปึก!', 'ปั้ก!', 'ตุ้บ!', 'ปึก!'];
+    this.hits.forEach((h, i) => this.comic(words[i], ['#ffffff', '#ffcc00', '#ffffff', '#ffcc00'][i],
+      this.T.clone().add(V(rnd(-0.35, 0.35), rnd(0.55, 1.0), rnd(-0.35, 0.35))), h * d, 0.55, 0.3));
+    this.comic('โป๊ก!!', '#ff3b3b', this.T.clone().add(V(0, 1.25, 0)), this.hitAt, 1.2, 0.6);
+  }
+  step(t: number) {
+    [...this.hits, this.hitAt / this.duration].forEach((h, i) => {
+      if (t >= h * this.duration && !this.done.has(i)) {
+        this.done.add(i);
+        const big = i === this.hits.length;
+        this.burst(this.fx, this.T.clone().add(V(rnd(-0.2, 0.2), rnd(0.4, 0.8), rnd(-0.2, 0.2))), big ? 60 : 16, big ? 4 : 2.2, this.c0, this.c1, big ? 0.16 : 0.1);
+        this.env.shake(big ? 0.2 : 0.05);
+      }
+    });
+    this.updatePops(t);
+  }
+}
+
 const KINDS: Record<CaptureKind, new (e: FxEnv, d: number) => Effect> = {
   fireBreath: FireBreath, flameRoseVortex: FlameRoseVortex, meteorSlam: MeteorSlam, abyssOrb: AbyssOrb, wyvernDive: WyvernDive, emberSpit: EmberSpit,
   freezeShatter: FreezeShatter, blizzardSpiral: BlizzardSpiral, glacierSpikes: GlacierSpikes, auroraBeam: AuroraBeam, iceLance: IceLance, snowPuff: SnowPuff,
   darkPortal: DarkPortal, shadowTendrils: ShadowTendrils, eclipseCrush: EclipseCrush, curseSigil: CurseSigil, phantomCross: PhantomCross, wispSwarm: WispSwarm,
   starfall: Starfall, runeBeam: RuneBeam, arcaneCage: ArcaneCage, crystallize: Crystallize, lightningSlash: LightningSlash, sparkBurst: SparkBurst,
+  groundPound: GroundPound, scepterBeam: ScepterBeam, brickDrop: BrickDrop, inkScribble: InkScribble, chargeDash: ChargeDash, stickCombo: StickCombo,
 };
 
 export function createEffect(kind: CaptureKind, env: FxEnv, duration: number): Effect {

@@ -30,6 +30,8 @@ export class CharacterRig {
   floaters: { o: THREE.Object3D; base: THREE.Vector3; ph: number }[] = [];
   capes: THREE.Object3D[] = [];
   headMat!: THREE.MeshToonMaterial;
+  /** Stickmen have plain round heads (no painted face). */
+  faceless = false;
   height = 1;
   sitting = false;
   mode: RigMode = 'idle';
@@ -51,7 +53,7 @@ export class CharacterRig {
     this.body.add(this.hips);
     this.hips.add(this.torso);
     const ctx: Ctx = { s, rig: this, chibi };
-    buildBody(ctx);
+    if (s.archetype === 'stick') buildStickBody(ctx); else buildBody(ctx);
     for (const p of s.parts) buildPart(ctx, p);
     const scale = chibi ? 1.05 : s.scale;
     this.body.scale.setScalar(scale);
@@ -67,7 +69,7 @@ export class CharacterRig {
   setMode(m: RigMode) { if (this.mode !== m) { this.mode = m; this.modeT = 0; } }
 
   private setExpr(e: Expression) {
-    if (e === this.curExpr) return;
+    if (e === this.curExpr || this.faceless) return;
     this.curExpr = e;
     this.headMat.map = faceTexture(this.skin.model.skin, this.skin.model.eye, e, !!this.skin.model.chibi);
     this.headMat.needsUpdate = true;
@@ -148,8 +150,10 @@ export class CharacterRig {
     this.body.position.y = bodyY;
     this.hips.rotation.x = lean;
     this.headPivot.rotation.set(headX, headY, headZ);
-    this.armL.rotation.set(armLx, 0, armLz);
-    this.armR.rotation.set(armRx, 0, armRz);
+    // stick figures keep their arms visibly away from the single-line body
+    const spread = this.faceless ? 0.32 : 0;
+    this.armL.rotation.set(armLx, 0, armLz + spread);
+    this.armR.rotation.set(armRx, 0, armRz - spread);
     if (!this.sitting) { this.legL.rotation.x = legLx; this.legR.rotation.x = legRx; }
     for (const w of this.wings) {
       w.pivot.rotation.y = w.side * (0.55 + wingFlap);
@@ -225,7 +229,8 @@ function buildBody({ s, rig, chibi }: Ctx) {
   }
 
   // neck + head
-  const headR = chibi ? 0.2 : 0.15;
+  // oversized heads = friendlier, more cartoon proportions
+  const headR = chibi ? 0.22 : 0.185;
   rig.headPivot.position.y = chibi ? 0.18 : 0.33;
   rig.torso.add(rig.headPivot);
   const neck = inked(G.cyl(0.03, 0.035, 0.06), s.skin, { outline: 0.006 });
@@ -236,7 +241,7 @@ function buildBody({ s, rig, chibi }: Ctx) {
   head.castShadow = true;
   head.scale.set(1, 1.02, 0.96);
   head.position.y = headR + 0.03;
-  const hull = new THREE.Mesh(G.sphere(headR, 32, 20), outlineMaterial(0.014));
+  const hull = new THREE.Mesh(G.sphere(headR, 32, 20), outlineMaterial(0.02));
   hull.raycast = () => {};
   head.add(hull);
   rig.headPivot.add(head);
@@ -252,6 +257,55 @@ function buildBody({ s, rig, chibi }: Ctx) {
   buildHair({ s, rig, chibi }, headR, head.position.y);
 
   rig.height = (chibi ? 0.15 + 0.18 : 0.44 + 0.33) + head.position.y + headR + 0.05;
+}
+
+// Classic stick figure: round head, single-line limbs, all one colour, thick ink outline.
+function buildStickBody({ s, rig }: Ctx) {
+  rig.faceless = true;
+  const c = s.skin;
+  const limb = 0.034, ink = 0.012;
+  const hipY = 0.42, legLen = 0.38;
+  rig.hips.position.y = hipY;
+  for (const [leg, x] of [[rig.legL, 0.03], [rig.legR, -0.03]] as const) {
+    leg.position.set(x, 0, 0);
+    leg.rotation.z = x > 0 ? 0.13 : -0.13;
+    const l = inked(G.capsule(limb, legLen - limb * 2), c, { outline: ink });
+    l.position.y = -legLen / 2;
+    leg.add(l);
+    rig.hips.add(leg);
+  }
+  const torsoLen = 0.32;
+  const body = inked(G.capsule(limb * 1.05, torsoLen - limb * 2), c, { outline: ink });
+  body.position.y = torsoLen / 2;
+  rig.torso.add(body);
+  const armLen = 0.3;
+  for (const [arm, hand, x] of [[rig.armL, rig.handL, 0.03], [rig.armR, rig.handR, -0.03]] as const) {
+    arm.position.set(x, torsoLen - 0.04, 0);
+    const a = inked(G.capsule(limb * 0.92, armLen - limb * 2), c, { outline: ink });
+    a.position.y = -armLen / 2;
+    hand.position.y = -armLen + 0.01;
+    arm.add(a, hand);
+    rig.torso.add(arm);
+  }
+  const headR = 0.165;
+  rig.headPivot.position.y = torsoLen;
+  rig.torso.add(rig.headPivot);
+  rig.headMat = new THREE.MeshToonMaterial({ color: new THREE.Color(c), gradientMap: toon(c).gradientMap });
+  const head = new THREE.Mesh(G.sphere(headR, 32, 20), rig.headMat);
+  head.castShadow = true;
+  head.position.y = headR + 0.015;
+  const hull = new THREE.Mesh(G.sphere(headR, 32, 20), outlineMaterial(0.016));
+  hull.raycast = () => {};
+  head.add(hull);
+  // cartoon highlight so the head reads as a shiny ball, not a flat disc
+  const shine = new THREE.Mesh(G.sphere(headR * 0.22, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: c === '#151515' ? 0.35 : 0.55 }));
+  shine.scale.set(1, 0.6, 0.3);
+  shine.position.set(-headR * 0.42, headR * 0.45, headR * 0.72);
+  head.add(shine);
+  rig.headPivot.add(head);
+  rig.headPivot.userData.headR = headR;
+  rig.headPivot.userData.headY = head.position.y;
+  rig.height = hipY + torsoLen + head.position.y + headR + 0.05;
 }
 
 function shadeHex(hex: string, k: number) {
@@ -577,6 +631,67 @@ function buildPart(ctx: Ctx, part: string) {
       rig.capes.push(cape);
       break;
     }
+    case 'scepter': {
+      const g = new THREE.Group();
+      const rod = inked(G.cyl(0.022, 0.026, 0.72, 8), '#f5d76e', { outline: 0.008 });
+      rod.position.y = 0.24;
+      const ring = inked(G.torus(0.09, 0.02, 18), '#f5d76e', { outline: 0.006 });
+      ring.position.y = 0.66;
+      const gem = inked(G.octa(0.08), s.accent, { emissive: s.accent, emissiveIntensity: 0.9, outline: 0.008 });
+      gem.position.y = 0.66;
+      const tip = inked(G.octa(0.035), '#ffffff', { emissive: '#ffffff', emissiveIntensity: 1, outline: 0.005 });
+      tip.position.y = 0.8;
+      g.add(rod, ring, gem, tip);
+      g.position.z = 0.06; g.rotation.x = -0.15;
+      rig.floaters.push({ o: gem, base: gem.position.clone(), ph: 0.5 });
+      rig.handR.add(g);
+      break;
+    }
+    case 'hardhat': {
+      const dome = inked(new THREE.SphereGeometry(r * 1.08, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), s.accent, { outline: 0.01 });
+      dome.position.y = hy + r * 0.12;
+      const brim = inked(G.cyl(r * 1.25, r * 1.25, 0.018, 20), s.accent, { outline: 0.006 });
+      brim.position.set(0, hy + r * 0.14, r * 0.12);
+      hp.add(dome, brim);
+      break;
+    }
+    case 'hammer': {
+      const g = new THREE.Group();
+      const handle = inked(G.cyl(0.014, 0.016, 0.42, 8), s.trim, { outline: 0.005 });
+      handle.position.y = 0.12;
+      const head = inked(G.box(0.24, 0.12, 0.12), '#9aa4ae', { outline: 0.01 });
+      head.position.y = 0.36;
+      g.add(handle, head);
+      g.rotation.x = 0.4;
+      rig.handR.add(g);
+      break;
+    }
+    case 'pencil': {
+      const g = new THREE.Group();
+      const shaft = inked(G.cyl(0.03, 0.03, 0.5, 6), '#ffcc00', { outline: 0.006 });
+      shaft.position.y = 0.2;
+      const wood = inked(G.cone(0.03, 0.08, 6), '#f3c99a', { outline: 0.004 });
+      wood.position.y = -0.09; wood.rotation.x = Math.PI;
+      const lead = inked(G.cone(0.011, 0.03, 6), '#222222', { outline: 0 });
+      lead.position.y = -0.14; lead.rotation.x = Math.PI;
+      const eraser = inked(G.cyl(0.031, 0.031, 0.05, 8), '#ff8fb0', { outline: 0.004 });
+      eraser.position.y = 0.47;
+      g.add(shaft, wood, lead, eraser);
+      g.rotation.x = 0.3;
+      rig.handR.add(g);
+      break;
+    }
+    case 'headband': {
+      const band = inked(G.torus(r * 1.0, 0.022, 24), s.accent, { outline: 0.005 });
+      band.rotation.x = Math.PI / 2; band.position.y = hy + r * 0.25;
+      const t1 = inked(G.box(0.03, 0.16, 0.012), s.accent, { outline: 0.004 });
+      t1.position.set(0.03, hy + r * 0.1, -r * 1.05); t1.rotation.set(0.6, 0, 0.3);
+      const t2 = inked(G.box(0.03, 0.14, 0.012), s.accent, { outline: 0.004 });
+      t2.position.set(-0.03, hy + r * 0.05, -r * 1.05); t2.rotation.set(0.7, 0, -0.2);
+      hp.add(band, t1, t2);
+      rig.capes.push(t1, t2);
+      break;
+    }
     case 'scarf': {
       const sc = inked(G.torus(0.065, 0.025, 16), s.accent, { outline: 0.006 });
       sc.rotation.x = Math.PI / 2; sc.position.y = chibi ? 0.17 : 0.33;
@@ -715,6 +830,7 @@ function buildMount(ctx: Ctx, kind: string) {
     griffin: { body: '#d9b27a', belly: '#ffffff', wing: '#f6f2ea', eye: '#3a7bff' },
     wolf: { body: '#eef6ff', belly: '#bfe8ff', wing: '#bfe8ff', eye: '#57b7ff' },
     nightmare: { body: '#1a1426', belly: '#2a1a40', wing: '#7a3cff', eye: '#3cffd2' },
+    horse: { body: '#fbfbf7', belly: '#e9e9e2', wing: '#222222', eye: '#111111' },
   }[kind]!;
 
   const bodyY = 0.36;
@@ -763,9 +879,9 @@ function buildMount(ctx: Ctx, kind: string) {
     ear.position.set(sx * 0.05, 0.22, 0.02); ear.rotation.set(kind === 'wyvern' ? -0.8 : -0.2, 0, -sx * 0.3);
     head.add(ear);
   }
-  if (kind === 'nightmare' || kind === 'wolf') {
+  if (kind === 'nightmare' || kind === 'wolf' || kind === 'horse') {
     for (let i = 0; i < 4; i++) {
-      const mane = inked(G.cone(0.035, 0.12, 5), kind === 'nightmare' ? palette.wing : '#ffffff', { outline: 0.004, emissive: kind === 'nightmare' ? palette.wing : undefined, emissiveIntensity: 0.8 });
+      const mane = inked(G.cone(0.035, 0.12, 5), kind === 'nightmare' || kind === 'horse' ? palette.wing : '#ffffff', { outline: 0.004, emissive: kind === 'nightmare' ? palette.wing : undefined, emissiveIntensity: 0.8 });
       mane.position.set(0, 0.17 - i * 0.05, -0.04 - i * 0.04); mane.rotation.x = -0.9;
       head.add(mane);
     }
@@ -779,7 +895,7 @@ function buildMount(ctx: Ctx, kind: string) {
   else {
     const tail = new THREE.Group();
     tail.position.set(0, bodyY + 0.03, -0.24);
-    const t = inked(G.cone(kind === 'wolf' ? 0.06 : 0.04, 0.26, 8), kind === 'nightmare' ? palette.wing : palette.body, { outline: 0.006 });
+    const t = inked(G.cone(kind === 'wolf' ? 0.06 : 0.04, 0.26, 8), kind === 'nightmare' || kind === 'horse' ? palette.wing : palette.body, { outline: 0.006 });
     t.rotation.x = -Math.PI / 2 - 0.5; t.position.z = -0.1;
     tail.add(t);
     m.add(tail);

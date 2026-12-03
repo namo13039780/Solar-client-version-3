@@ -4,8 +4,9 @@ import * as THREE from 'three';
 let ramp: THREE.DataTexture | null = null;
 export function toonRamp(): THREE.DataTexture {
   if (ramp) return ramp;
-  const data = new Uint8Array([150, 150, 150, 255, 215, 215, 215, 255, 255, 255, 255, 255]);
-  ramp = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
+  // Two crisp tones (shadow / lit) — the flat look of TV cartoons and anime cels.
+  const data = new Uint8Array([178, 178, 178, 255, 255, 255, 255, 255]);
+  ramp = new THREE.DataTexture(data, 2, 1, THREE.RGBAFormat);
   ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
   ramp.generateMipmaps = false;
   ramp.needsUpdate = true;
@@ -58,7 +59,7 @@ export function inked(geo: THREE.BufferGeometry, color: string, opts: { outline?
   const mesh = new THREE.Mesh(geo, toon(color, opts));
   mesh.castShadow = !opts.noShadow;
   if (opts.outline !== 0) {
-    const o = new THREE.Mesh(geo, outlineMaterial(opts.outline ?? 0.012));
+    const o = new THREE.Mesh(geo, outlineMaterial(opts.outline ?? 0.016));
     o.name = 'outline';
     o.raycast = () => {};
     mesh.add(o);

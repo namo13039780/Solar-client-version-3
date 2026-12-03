@@ -4,7 +4,7 @@
 export type Role = 'k' | 'q' | 'r' | 'b' | 'n' | 'p';
 export const ROLES: Role[] = ['k', 'q', 'r', 'b', 'n', 'p'];
 export type Rarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic';
-export type Archetype = 'arcane' | 'dragon' | 'frost' | 'shadow';
+export type Archetype = 'arcane' | 'dragon' | 'frost' | 'shadow' | 'stick';
 
 export interface Price { coins?: number; gems?: number }
 
@@ -30,7 +30,8 @@ export type CaptureKind =
   | 'fireBreath' | 'flameRoseVortex' | 'meteorSlam' | 'abyssOrb' | 'wyvernDive' | 'emberSpit'
   | 'freezeShatter' | 'blizzardSpiral' | 'glacierSpikes' | 'auroraBeam' | 'iceLance' | 'snowPuff'
   | 'darkPortal' | 'shadowTendrils' | 'eclipseCrush' | 'curseSigil' | 'phantomCross' | 'wispSwarm'
-  | 'starfall' | 'runeBeam' | 'arcaneCage' | 'crystallize' | 'lightningSlash' | 'sparkBurst';
+  | 'starfall' | 'runeBeam' | 'arcaneCage' | 'crystallize' | 'lightningSlash' | 'sparkBurst'
+  | 'groundPound' | 'scepterBeam' | 'brickDrop' | 'inkScribble' | 'chargeDash' | 'stickCombo';
 
 export type VictimFate = 'burn' | 'freeze' | 'sink' | 'lift' | 'shatter' | 'knockback' | 'crystal' | 'dissolve' | 'crush';
 
@@ -134,6 +135,16 @@ export const COLLECTIONS: CollectionDef[] = [
     setBonusTh: 'กระดานบัลลังก์ห้วงลึก + ประตูมิติฉลองชัย',
     tags: ['limited'],
     limitedUntil: '2027-03-01',
+  },
+  {
+    id: 'stick',
+    nameTh: 'ตำนานสติ๊กแมน',
+    nameEn: 'Stickman Legends',
+    descTh: 'เหล่าสติ๊กแมนหลากสีที่หลุดออกมาจากสมุดวาดเขียน ต่อสู้ด้วยหมัด เส้นหมึก และพลังแห่งความสนุก',
+    palette: ['#111111', '#ffcc00', '#2f80ff'],
+    boardTheme: 'paper',
+    setBonusTh: 'กระดานสมุดวาดเขียน + ท่าฉลองชัยระเบิดหมึก',
+    tags: ['new', 'featured', 'popular'],
   },
 ];
 
@@ -339,6 +350,56 @@ export const SKINS: SkinDef[] = [
     capture: { kind: 'wispSwarm', colors: ['#3cffd2', '#7a3cff', '#ffffff'], duration: 1.1, victim: 'dissolve', intensity: 0.8 },
     sound: [{ wave: 'sine', f0: 1200, f1: 1800, dur: 0.1, gain: 0.08 }, { wave: 'sine', f0: 1400, f1: 2000, dur: 0.1, gain: 0.08, delay: 0.15 }, { wave: 'sine', f0: 1000, f1: 1600, dur: 0.1, gain: 0.08, delay: 0.3 }],
   },
+
+  // ───────────── STICKMAN LEGENDS ─────────────
+  {
+    id: 'stick_k', collectionId: 'stick', role: 'k', rarity: 'legendary', price: P(4200),
+    nameTh: 'ราชาส้ม เบลซ', nameEn: 'Blaze the Orange King', titleTh: 'ราชาหมัดสะเทือนแผ่นดิน',
+    descTh: 'กระโดดสูงลิบแล้วทุบพื้นจนแผ่นกระดาษแตกร้าว คลื่นกระแทกปลิวทุกสิ่ง',
+    model: { archetype: 'stick', skin: '#ff8a1a', hair: '#ff8a1a', hairStyle: 'short', eye: '#ffffff', outfit: '#ff8a1a', accent: '#c0392b', trim: '#ffcc00', parts: ['crown', 'cape'], scale: 1.0, idle: 'regal' },
+    capture: { kind: 'groundPound', colors: ['#ff8a1a', '#ffcc00', '#ffffff'], duration: 1.4, victim: 'crush', intensity: 1.2 },
+    sound: [{ wave: 'sine', f0: 300, f1: 900, dur: 0.35, gain: 0.12 }, { wave: 'noise', f0: 0, f1: 0, dur: 0.5, gain: 0.7, delay: 0.6, filter: 220 }, { wave: 'sine', f0: 70, f1: 35, dur: 0.6, gain: 0.5, delay: 0.6 }],
+  },
+  {
+    id: 'stick_q', collectionId: 'stick', role: 'q', rarity: 'legendary', price: P(4000),
+    nameTh: 'ราชินีเหลือง ซันนี่', nameEn: 'Sunny the Yellow Queen', titleTh: 'เจ้าแห่งคทาแสงทอง',
+    descTh: 'ชูคทาเรียกพลังแสงทองแล้วยิงลำแสงซิกแซกเปรี้ยงเดียวจบ',
+    model: { archetype: 'stick', skin: '#ffcc00', hair: '#ffcc00', hairStyle: 'short', eye: '#ffffff', outfit: '#ffcc00', accent: '#ff4fa0', trim: '#ffffff', parts: ['tiara', 'scepter'], scale: 0.96, idle: 'graceful' },
+    capture: { kind: 'scepterBeam', colors: ['#ffcc00', '#fff6a8', '#ff4fa0'], duration: 1.3, victim: 'dissolve', intensity: 1.1 },
+    sound: [{ wave: 'triangle', f0: 400, f1: 1800, dur: 0.45, gain: 0.15 }, { wave: 'sawtooth', f0: 900, f1: 600, dur: 0.5, gain: 0.08, delay: 0.45, filter: 3000 }, { wave: 'noise', f0: 0, f1: 0, dur: 0.3, gain: 0.3, delay: 0.85, filter: 2500 }],
+  },
+  {
+    id: 'stick_r', collectionId: 'stick', role: 'r', rarity: 'rare', price: P(1400),
+    nameTh: 'ช่างก่อสร้างเขียว บล็อก', nameEn: 'Brick the Green Builder', titleTh: 'นักสร้างกำแพงสายฟ้าแลบ',
+    descTh: 'โยนก้อนอิฐทีละก้อน ๆ จนศัตรูจมหายใต้กองอิฐ',
+    model: { archetype: 'stick', skin: '#2ecc40', hair: '#2ecc40', hairStyle: 'short', eye: '#ffffff', outfit: '#2ecc40', accent: '#ffcc00', trim: '#8a5a2b', parts: ['hardhat', 'hammer'], scale: 0.92, idle: 'stoic' },
+    capture: { kind: 'brickDrop', colors: ['#d2553a', '#8a5a2b', '#ffe9c0'], duration: 1.4, victim: 'crush', intensity: 1 },
+    sound: [{ wave: 'square', f0: 180, f1: 120, dur: 0.08, gain: 0.15, delay: 0.25 }, { wave: 'square', f0: 180, f1: 120, dur: 0.08, gain: 0.15, delay: 0.45 }, { wave: 'square', f0: 180, f1: 120, dur: 0.08, gain: 0.15, delay: 0.65 }, { wave: 'noise', f0: 0, f1: 0, dur: 0.4, gain: 0.5, delay: 0.85, filter: 350 }],
+  },
+  {
+    id: 'stick_b', collectionId: 'stick', role: 'b', rarity: 'epic', price: P(2200),
+    nameTh: 'นักเวทแดง สคริบเบิล', nameEn: 'Scribble the Red Mage', titleTh: 'ผู้ขีดฆ่าทุกสิ่งด้วยหมึก',
+    descTh: 'ขีดเส้นหมึกวนไปวนมาจนศัตรูถูกลบหายไปจากหน้ากระดาษ',
+    model: { archetype: 'stick', skin: '#ff3b3b', hair: '#ff3b3b', hairStyle: 'short', eye: '#ffffff', outfit: '#ff3b3b', accent: '#2a2a2a', trim: '#ffcc00', parts: ['wizardHat', 'pencil'], scale: 0.92, idle: 'mystic' },
+    capture: { kind: 'inkScribble', colors: ['#111111', '#ff3b3b', '#ffffff'], duration: 1.4, victim: 'dissolve', intensity: 1 },
+    sound: [{ wave: 'noise', f0: 0, f1: 0, dur: 0.9, gain: 0.35, filter: 3500, q: 3 }, { wave: 'square', f0: 220, f1: 330, dur: 0.6, gain: 0.04, delay: 0.1, filter: 1200 }],
+  },
+  {
+    id: 'stick_n', collectionId: 'stick', role: 'n', rarity: 'epic', price: P(2400),
+    nameTh: 'อัศวินฟ้า แดช', nameEn: 'Dash the Blue Rider', titleTh: 'นักบิดม้าความเร็วแสง',
+    descTh: 'ควบม้าพุ่งทะลุด้วยความเร็วจนเหลือแต่เส้นความเร็วไว้ข้างหลัง',
+    model: { archetype: 'stick', skin: '#2f80ff', hair: '#2f80ff', hairStyle: 'short', eye: '#ffffff', outfit: '#2f80ff', accent: '#ffffff', trim: '#ffcc00', parts: ['mount:horse', 'lance', 'scarf'], scale: 0.95, idle: 'eager' },
+    capture: { kind: 'chargeDash', colors: ['#2f80ff', '#ffffff', '#ffcc00'], duration: 1.1, victim: 'knockback', intensity: 1.1 },
+    sound: [{ wave: 'noise', f0: 0, f1: 0, dur: 0.5, gain: 0.25, filter: 1800, q: 2 }, { wave: 'sawtooth', f0: 1400, f1: 300, dur: 0.3, gain: 0.08, delay: 0.3 }, { wave: 'noise', f0: 0, f1: 0, dur: 0.25, gain: 0.5, delay: 0.5, filter: 600 }],
+  },
+  {
+    id: 'stick_p', collectionId: 'stick', role: 'p', rarity: 'common', price: P(400),
+    nameTh: 'สติ๊กแมนดำ', nameEn: 'Ink Stickman', titleTh: 'นักสู้หมึกดำ',
+    descTh: 'ตัวเล็กแต่หมัดไว ปล่อยคอมโบชุดใหญ่ ปึก ปึก ปึก โป๊ก!',
+    model: { archetype: 'stick', skin: '#151515', hair: '#151515', hairStyle: 'short', eye: '#ffffff', outfit: '#151515', accent: '#ff3b3b', trim: '#ffffff', parts: ['headband'], scale: 0.72, idle: 'bouncy' },
+    capture: { kind: 'stickCombo', colors: ['#ffffff', '#ffcc00', '#111111'], duration: 1.1, victim: 'knockback', intensity: 0.9 },
+    sound: [{ wave: 'noise', f0: 0, f1: 0, dur: 0.06, gain: 0.4, filter: 1200, delay: 0.15 }, { wave: 'noise', f0: 0, f1: 0, dur: 0.06, gain: 0.4, filter: 1400, delay: 0.3 }, { wave: 'noise', f0: 0, f1: 0, dur: 0.06, gain: 0.4, filter: 1600, delay: 0.45 }, { wave: 'sine', f0: 200, f1: 60, dur: 0.3, gain: 0.4, delay: 0.6 }],
+  },
 ];
 
 export const SKIN_BY_ID: Record<string, SkinDef> = Object.fromEntries(SKINS.map((s) => [s.id, s]));
@@ -375,4 +436,5 @@ export const BOARD_THEMES: Record<string, { nameTh: string; light: string; dark:
   dragon: { nameTh: 'บัลลังก์ลาวา', light: '#e8c9a0', dark: '#5a1a22', frame: '#140a0c', glow: '#ff5a2a', requires: 'dragon' },
   frost: { nameTh: 'ทะเลสาบน้ำแข็ง', light: '#f2f9ff', dark: '#6ea6d6', frame: '#2a4a6a', glow: '#bfe8ff', requires: 'frost' },
   shadow: { nameTh: 'บัลลังก์ห้วงลึก', light: '#9a8ab8', dark: '#2a1f40', frame: '#0a0812', glow: '#7a3cff', requires: 'shadow' },
+  paper: { nameTh: 'สมุดวาดเขียน', light: '#fffdf4', dark: '#a9c6ea', frame: '#6b4a2a', glow: '#ffcc00', requires: 'stick' },
 };

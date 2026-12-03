@@ -23,9 +23,10 @@ export function faceTexture(skin: string, eye: string, expr: Expression, chibi =
   g.fillRect(0, 0, W, H);
 
   const cx = W / 4;
-  const ey = chibi ? 142 : 138;
-  const sep = chibi ? 25 : 21;
-  const ew = chibi ? 11 : 9, eh = chibi ? 15 : 13;
+  // big cartoon eyes
+  const ey = chibi ? 142 : 140;
+  const sep = chibi ? 27 : 24;
+  const ew = chibi ? 13 : 11.5, eh = chibi ? 18 : 16.5;
   const line = '#2a1622';
 
   // blush

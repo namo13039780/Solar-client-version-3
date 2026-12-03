@@ -384,3 +384,8 @@ input[type=range] { width: 200px; accent-color: var(--gold); padding: 0; }
 .game .hud-top { top: max(10px, env(safe-area-inset-top)); }
 .game .hud-me { bottom: max(12px, env(safe-area-inset-bottom)); }
 .menu, .screen { padding-top: max(14px, env(safe-area-inset-top)); }
+
+.set-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.set-pick button { display: grid; justify-items: center; gap: 2px; padding: 10px 6px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid var(--panel-b); }
+.set-pick button:hover { border-color: var(--c1); box-shadow: 0 0 16px color-mix(in srgb, var(--c1) 40%, transparent); }
+.set-pick small { color: var(--muted); font-size: .75em; }

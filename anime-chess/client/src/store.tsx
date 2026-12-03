@@ -51,6 +51,9 @@ interface Store {
   booting: boolean;
   /** Offline practice without an account (Android app without a server). */
   guest: boolean;
+  /** Collection the offline guest plays with (all sets are free to try offline). */
+  guestSet: string;
+  setGuestSet: (c: string) => void;
   setGuest: (g: boolean) => void;
 }
 
@@ -61,6 +64,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<Profile | null>(null);
   const [booting, setBooting] = useState(() => !!getToken());
   const [guest, setGuest] = useState(false);
+  const [guestSet, setGuestSet] = useState('stick');
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [route, setRoute] = useState<Route>({ name: 'menu' });
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -135,8 +139,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Store>(() => ({
     user, setUser, refreshUser, login, logout, settings, updateSettings, route, go, toast, toasts, online, connected,
-    activeGame, setActiveGame, queue, challenges, dismissChallenge, booting, guest, setGuest,
-  }), [booting, guest, user, refreshUser, login, logout, settings, updateSettings, route, go, toast, toasts, online, connected, activeGame, queue, challenges, dismissChallenge]);
+    activeGame, setActiveGame, queue, challenges, dismissChallenge, booting, guest, setGuest, guestSet, setGuestSet,
+  }), [booting, guest, guestSet, user, refreshUser, login, logout, settings, updateSettings, route, go, toast, toasts, online, connected, activeGame, queue, challenges, dismissChallenge]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

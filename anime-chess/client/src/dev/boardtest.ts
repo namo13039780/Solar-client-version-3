@@ -8,6 +8,20 @@ const q = new URLSearchParams(location.search);
 const lo = (c: string): Loadout => Object.fromEntries(ROLES.map((r) => [r, `${c}_${r}`])) as Loadout;
 const scene = new BoardScene(document.getElementById('c')!, { ...DEFAULT_SETTINGS, cinematicCamera: q.get('cine') === '1' });
 scene.setTheme(q.get('theme') ?? 'dragon');
+// ?fx=<skinId> : play that skin's capture effect in a close-up (effect gallery)
+const fxSkin = q.get('fx');
+if (fxSkin) {
+  const role = fxSkin.split('_')[1] as 'k';
+  const w = { ...lo('arcane'), [role]: fxSkin };
+  scene.setTheme(q.get('theme') ?? 'paper');
+  scene.loadPieces([{ sq: 'd4', color: 'w', role }, { sq: 'd6', color: 'b', role: 'p' }], { w, b: lo('arcane') });
+  scene.focusOn('d4', 3.6);
+  setTimeout(async () => {
+    await scene.playMove({ from: 'd4', to: 'd6', color: 'w', piece: role, captured: 'p', capturedSquare: 'd6' });
+    (window as any).done = true;
+  }, 400);
+  throw new Error('fx mode');
+}
 const chess = new Chess();
 scene.load(chess.fen(), { w: lo(q.get('w') ?? 'dragon'), b: lo(q.get('b') ?? 'frost') });
 const moves = (q.get('moves') ?? 'e4 d5 exd5 Qxd5 Nc3 Qa5 Bc4 Nf6 Nf3 Bg4 O-O e6 Bxe6 fxe6').split(' ');

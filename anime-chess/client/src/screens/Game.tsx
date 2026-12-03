@@ -7,7 +7,9 @@ import { Btn, Modal, Portrait, RankBadge, fmtClock } from '../ui/kit.tsx';
 import { BoardScene, type MoveAnim, type Side } from '../three/BoardScene.ts';
 import { SFX, startMusic } from '../audio/sfx.ts';
 import { botMove } from '../game/bot.ts';
-import { SKIN_BY_ID, DEFAULT_LOADOUT, ROLES, type Loadout, type Role } from '../../../shared/catalog.ts';
+import { SKIN_BY_ID, DEFAULT_LOADOUT, ROLES, COLLECTIONS, type Loadout, type Role } from '../../../shared/catalog.ts';
+
+const BOARD_THEME_OF: Record<string, string> = Object.fromEntries(COLLECTIONS.map((c) => [c.id, c.boardTheme]));
 
 interface Outcome { ratingDelta: number; newRating: number; coins: number; xp: number }
 interface EndInfo { result: string; reason: string; outcomes?: Record<Side, Outcome> | null }
@@ -25,9 +27,10 @@ function capturedBy(fen: string, side: Side): string[] {
   return out;
 }
 
-const BOT: PlayerInfo = {
-  id: -1, username: 'บอทฝึกซ้อม', rating: 0, rank: 'beginner', avatar: 'frost_p', boardTheme: 'frost',
-  loadout: Object.fromEntries(ROLES.map((r) => [r, `frost_${r}`])) as Loadout,
+const setLoadout = (c: string) => Object.fromEntries(ROLES.map((r) => [r, `${c}_${r}`])) as Loadout;
+const makeBot = (avoid: string): PlayerInfo => {
+  const c = avoid === 'frost' ? 'shadow' : 'frost';
+  return { id: -1, username: 'บอทฝึกซ้อม', rating: 0, rank: 'beginner', avatar: `${c}_p`, boardTheme: c, loadout: setLoadout(c) };
 };
 
 export function GameScreen({ practice }: { practice?: boolean }) {
@@ -38,10 +41,10 @@ export function GameScreen({ practice }: { practice?: boolean }) {
     id: 'practice', mode: 'practice', tc: { id: '∞', base: 0, inc: 0, nameTh: 'ฝึกซ้อม' },
     white: user
       ? { id: user.id, username: user.username, rating: user.rating, rank: user.rank, avatar: user.avatar, loadout: user.loadout ?? DEFAULT_LOADOUT, boardTheme: user.boardTheme }
-      : { id: 0, username: 'ผู้เล่น (ออฟไลน์)', rating: 0, rank: 'beginner', avatar: 'arcane_p', loadout: DEFAULT_LOADOUT, boardTheme: 'arcane' },
-    black: BOT, fen: new Chess().fen(), moves: [], clocks: { w: 0, b: 0 }, clocksRunning: false, turn: 'w', drawOffer: null,
+      : { id: 0, username: 'ผู้เล่น (ออฟไลน์)', rating: 0, rank: 'beginner', avatar: `${store.guestSet}_q`, loadout: setLoadout(store.guestSet), boardTheme: BOARD_THEME_OF[store.guestSet] ?? 'classic' },
+    black: makeBot(user ? (SKIN_BY_ID[user.loadout.k]?.collectionId ?? 'arcane') : store.guestSet), fen: new Chess().fen(), moves: [], clocks: { w: 0, b: 0 }, clocksRunning: false, turn: 'w', drawOffer: null,
     ended: false, result: null, reason: null, serverTime: Date.now(), you: 'w',
-  } : store.activeGame!, [practice, store.activeGame, user]);
+  } : store.activeGame!, [practice, store.activeGame, user, store.guestSet]);
 
   const g = initial;
   const you = g.you;
