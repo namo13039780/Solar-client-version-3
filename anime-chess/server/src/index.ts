@@ -8,6 +8,7 @@ import { apiRouter } from './http.ts';
 import { Lobby } from './game/Lobby.ts';
 import { closeOrphanMatches } from './game/results.ts';
 import { mailConfigured } from './mail.ts';
+import os from 'node:os';
 
 const PORT = Number(process.env.PORT ?? 3001);
 const PUBLIC_URL = process.env.PUBLIC_URL ?? `http://localhost:${process.env.NODE_ENV === 'production' ? PORT : 5173}`;
@@ -59,5 +60,13 @@ new Lobby(io);
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`ANIME CHESS: AWAKENING server on :${PORT}`);
+  // Show the LAN addresses a phone on the same Wi-Fi should type into the app.
+  const ips = Object.values(os.networkInterfaces()).flat()
+    .filter((n) => n && n.family === 'IPv4' && !n.internal).map((n) => n!.address);
+  if (ips.length) {
+    console.log('\n=== กรอกที่อยู่นี้ในแอปบนมือถือ (หน้าเข้าสู่ระบบ → เซิร์ฟเวอร์) ===');
+    for (const ip of ips) console.log(`    http://${ip}:${PORT}`);
+    console.log('มือถือต้องต่อ Wi-Fi เดียวกับคอมเครื่องนี้ และอย่าปิดหน้าต่างนี้ระหว่างเล่น\n');
+  }
   if (!mailConfigured) console.log('SMTP not configured: password reset links will be printed here (dev only).');
 });
