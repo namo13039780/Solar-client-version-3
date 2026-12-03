@@ -920,15 +920,13 @@ class BrickDrop extends Cartoon {
   bricks: { m: THREE.Mesh; at: number; y: number }[] = []; dust = this.particles(200, false); landed = new Set<number>();
   constructor(e: FxEnv, d: number) {
     super(e, d, d * 0.62);
-    const mat = this.mat(new THREE.MeshToonMaterial({ color: this.c0 }));
-    const edge = this.mat(new THREE.MeshBasicMaterial({ color: '#111111', side: THREE.BackSide }));
-    const layout: [number, number, number][] = [[-0.16, 0, 0], [0.16, 0, 0], [0, 1, 0.3], [-0.16, 2, 0], [0.16, 2, 0], [0, 3, -0.2]];
+    const kinds = ['#8a8a8a', '#7a5a3a', '#5e9e3a', '#8a8a8a', '#7a5a3a', '#6b6b6b'];
+    const layout: [number, number, number][] = [[-0.14, 0, 0], [0.14, 0, 0], [0, 1, 0.2], [-0.14, 2, 0], [0.14, 2, 0.1], [0, 3, -0.2]];
     layout.forEach(([x, row, rot], i) => {
-      const m = this.add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.16, 0.2), mat));
-      const ink = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.19, 0.23), edge);
-      m.add(ink);
+      const m = this.add(block(0.26, 0.26, 0.26, kinds[i]));
+      if (kinds[i] === '#5e9e3a') m.add(block(0.27, 0.06, 0.27, '#4caf3a', 0, 0.105, 0));
       m.rotation.y = rot;
-      const y = 0.08 + row * 0.16;
+      const y = 0.13 + row * 0.24;
       m.position.set(this.T.x + x, 4, this.T.z);
       this.bricks.push({ m, at: (0.12 + i * 0.09) * d, y });
     });
@@ -947,7 +945,7 @@ class BrickDrop extends Cartoon {
           p.max = 0.5; p.size = 0.15; p.size1 = 0.3; setColor(p, this.c2, this.c2);
         });
         this.env.shake(i === this.bricks.length - 1 ? 0.25 : 0.06);
-        if (i === this.bricks.length - 1) this.cubes(this.T.clone().setY(0.2), 16, ['#d2553a', '#a8402a', '#ffe9c0'], 2.2);
+        if (i === this.bricks.length - 1) this.cubes(this.T.clone().setY(0.2), 16, ['#8a8a8a', '#7a5a3a', '#5e9e3a'], 2.2);
       }
       const out = span(t, 0.82 * this.duration, this.duration);
       if (out > 0) b.m.scale.setScalar(Math.max(0.001, 1 - out));
@@ -956,46 +954,32 @@ class BrickDrop extends Cartoon {
   }
 }
 
-class InkScribble extends Cartoon {
-  tube: THREE.Mesh; red: THREE.Mesh; splat = this.particles(160, false); total: number; totalRed: number;
+class PotionSplash extends Cartoon {
+  bottle: THREE.Group; swirl = this.particles(320); broke = false;
   constructor(e: FxEnv, d: number) {
-    super(e, d, d * 0.3);
-    const make = (n: number, r: number, h0: number, h1: number) => {
-      const pts: THREE.Vector3[] = [];
-      let a = rnd(0, TAU);
-      for (let i = 0; i < n; i++) {
-        a += rnd(0.6, 1.4);
-        const y = h0 + (h1 - h0) * (i / n) + rnd(-0.08, 0.08);
-        const rr = r * rnd(0.55, 1.05);
-        pts.push(V(this.T.x + Math.cos(a) * rr, y, this.T.z + Math.sin(a) * rr));
-      }
-      return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n * 6, 0.022, 5, false);
-    };
-    const g = make(48, 0.38, 0.05, 1.15);
-    this.tube = this.add(new THREE.Mesh(g, this.mat(new THREE.MeshBasicMaterial({ color: this.c0 }))));
-    this.total = g.index!.count;
-    g.setDrawRange(0, 0);
-    const g2 = make(22, 0.42, 0.9, 0.2);
-    this.red = this.add(new THREE.Mesh(g2, this.mat(new THREE.MeshBasicMaterial({ color: this.c1 }))));
-    this.totalRed = g2.index!.count;
-    g2.setDrawRange(0, 0);
-    this.comic('ขีด ๆ!', '#ff3b3b', this.T.clone().add(V(0.4, 1.35, 0)), 0.25 * d, 0.9, 0.6);
+    super(e, d, d * 0.42);
+    this.bottle = this.add(new THREE.Group());
+    this.bottle.add(block(0.12, 0.12, 0.12, '#cfeeff'), block(0.09, 0.08, 0.09, '#' + this.c0.getHexString(), 0, -0.012, 0, true), block(0.05, 0.05, 0.05, '#cfeeff', 0, 0.085, 0), block(0.055, 0.035, 0.055, '#8a5a2b', 0, 0.125, 0));
+    this.comic('เพล้ง!', '#a040ff', this.T.clone().add(V(0.2, 1.25, 0)), this.hitAt, 1.05, 0.55);
+    this.comic('ฟู่~', '#ff6ad5', this.T.clone().add(V(-0.3, 1.0, 0)), this.hitAt + 0.35, 0.8, 0.5);
   }
-  erased = false;
   step(t: number) {
-    const k = easeOut(span(t, 0.08 * this.duration, 0.6 * this.duration));
-    const k2 = easeOut(span(t, 0.35 * this.duration, 0.7 * this.duration));
-    this.tube.geometry.setDrawRange(0, Math.floor((this.total * k) / 3) * 3);
-    this.red.geometry.setDrawRange(0, Math.floor((this.totalRed * k2) / 3) * 3);
-    const out = span(t, 0.78 * this.duration, this.duration);
-    if (!this.erased && out > 0) { this.erased = true; this.cubes(this.T.clone().setY(0.5), 14, ['#111111', '#ff3b3b', '#ffffff'], 2); }
-    const sc = Math.max(0.001, 1 - out);
-    for (const m of [this.tube, this.red]) { m.scale.set(1, sc, 1); m.position.y = (1 - sc) * 0.4; }
-    if (t > 0.1 * this.duration && t < 0.7 * this.duration && Math.random() < 0.5) this.splat.emit(this.n(2), (p) => {
-      const a = rnd(0, TAU);
-      p.x = this.T.x + Math.cos(a) * 0.4; p.y = rnd(0.1, 1.1); p.z = this.T.z + Math.sin(a) * 0.4;
-      p.vx = Math.cos(a) * 1.2; p.vy = rnd(-0.2, 0.6); p.vz = Math.sin(a) * 1.2; p.grav = 3;
-      p.max = 0.5; p.size = rnd(0.06, 0.12); p.size1 = 0.03; setColor(p, Math.random() < 0.6 ? this.c0 : this.c1, this.c0);
+    const k = span(t, 0.05, this.hitAt);
+    const p = this.F.clone().add(V(0, 0.7, 0)).lerp(this.T.clone().setY(0.4), k);
+    p.y += Math.sin(k * Math.PI) * 1.1;
+    this.bottle.position.copy(p);
+    this.bottle.rotation.set(t * 9, t * 5, 0);
+    this.bottle.visible = !this.broke;
+    if (!this.broke && t >= this.hitAt) {
+      this.broke = true;
+      this.cubes(this.T.clone().setY(0.4), 14, ['#cfeeff', '#ffffff', '#' + this.c0.getHexString()], 2.4);
+      this.env.shake(0.1);
+    }
+    if (this.broke && t < 0.85 * this.duration) this.swirl.emit(this.n(8), (q) => {
+      let a = rnd(0, TAU); const r0 = rnd(0.15, 0.5); let h = 0.05;
+      q.max = rnd(0.6, 1); q.size = rnd(0.08, 0.16); q.size1 = 0.02;
+      setColor(q, Math.random() < 0.6 ? this.c0 : this.c1, this.c2);
+      q.fn = (pp, dd) => { a += dd * 5; h += dd * 1.4; pp.x = this.T.x + Math.cos(a) * r0; pp.z = this.T.z + Math.sin(a) * r0; pp.y = h; };
     });
     this.updatePops(t);
   }
@@ -1059,7 +1043,7 @@ const KINDS: Record<CaptureKind, new (e: FxEnv, d: number) => Effect> = {
   freezeShatter: FreezeShatter, blizzardSpiral: BlizzardSpiral, glacierSpikes: GlacierSpikes, auroraBeam: AuroraBeam, iceLance: IceLance, snowPuff: SnowPuff,
   darkPortal: DarkPortal, shadowTendrils: ShadowTendrils, eclipseCrush: EclipseCrush, curseSigil: CurseSigil, phantomCross: PhantomCross, wispSwarm: WispSwarm,
   starfall: Starfall, runeBeam: RuneBeam, arcaneCage: ArcaneCage, crystallize: Crystallize, lightningSlash: LightningSlash, sparkBurst: SparkBurst,
-  groundPound: GroundPound, scepterBeam: ScepterBeam, brickDrop: BrickDrop, inkScribble: InkScribble, chargeDash: ChargeDash, stickCombo: StickCombo,
+  groundPound: GroundPound, scepterBeam: ScepterBeam, brickDrop: BrickDrop, potionSplash: PotionSplash, chargeDash: ChargeDash, stickCombo: StickCombo,
 };
 
 export function createEffect(kind: CaptureKind, env: FxEnv, duration: number): Effect {

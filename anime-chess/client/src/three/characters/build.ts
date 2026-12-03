@@ -1015,6 +1015,50 @@ function buildVoxelPart(ctx: Ctx, part: string): boolean {
       buildBlockHorse(ctx);
       return true;
     }
+    case 'sword': case 'goldSword': {
+      // stepped pixel blade; crystal-blue for the knight, gold for the king
+      const blade = part === 'sword' ? ['#5fe0e6', '#9ff3f5', '#2fb7c2'] : ['#f2c230', '#ffe27a', '#c99412'];
+      const g = new THREE.Group();
+      g.add(block(0.045, 0.12, 0.045, '#6b4a2a', 0, 0, 0), block(0.16, 0.045, 0.06, part === 'sword' ? '#3a3a3a' : '#c99412', 0, 0.08, 0));
+      for (let i = 0; i < 6; i++) g.add(block(0.06, 0.07, 0.03, blade[i % 3 === 1 ? 1 : 0], 0, 0.14 + i * 0.07, 0));
+      g.add(block(0.03, 0.05, 0.025, blade[1], 0, 0.58, 0), block(0.02, 0.4, 0.032, blade[2], 0.018, 0.31, 0));
+      g.rotation.x = part === 'sword' ? 1.1 : 0.25;
+      rig.handR.add(g);
+      return true;
+    }
+    case 'pickaxe': {
+      const g = new THREE.Group();
+      for (let i = 0; i < 6; i++) g.add(block(0.045, 0.08, 0.045, '#8a5a2b', 0, -0.04 + i * 0.08, 0));
+      const head: [number, number][] = [[-0.15, 0.36], [-0.1, 0.41], [-0.05, 0.44], [0, 0.45], [0.05, 0.44], [0.1, 0.41], [0.15, 0.36]];
+      head.forEach(([x, y], i) => g.add(block(0.055, 0.055, 0.05, i === 0 || i === 6 ? '#2fb7c2' : '#5fe0e6', x, y, 0)));
+      g.rotation.x = 0.45;
+      rig.handR.add(g);
+      return true;
+    }
+    case 'potion': {
+      const g = blocks([
+        [0.12, 0.12, 0.12, '#cfeeff', 0, 0, 0],
+        [0.09, 0.08, 0.09, s.accent, 0, -0.012, 0, true],
+        [0.05, 0.05, 0.05, '#cfeeff', 0, 0.085, 0],
+        [0.055, 0.035, 0.055, '#8a5a2b', 0, 0.125, 0],
+      ]);
+      g.position.set(0, 0.03, 0.04);
+      rig.handR.add(g);
+      return true;
+    }
+    case 'helmet': {
+      const iron = s.accent, dark = '#8b949c';
+      const g = blocks([
+        [r * 2.1, r * 0.45, r * 2.1, iron, 0, r * 0.86, 0],
+        [r * 2.15, r * 0.7, r * 0.25, iron, 0, r * 0.12, -r * 0.98],
+        [r * 0.25, r * 0.7, r * 1.6, iron, r * 1.0, r * 0.15, -r * 0.2],
+        [r * 0.25, r * 0.7, r * 1.6, iron, -r * 1.0, r * 0.15, -r * 0.2],
+        [r * 2.15, r * 0.12, r * 0.2, dark, 0, r * 0.32, r * 0.98],
+      ]);
+      g.position.y = hy;
+      hp.add(g);
+      return true;
+    }
   }
   return false;
 }

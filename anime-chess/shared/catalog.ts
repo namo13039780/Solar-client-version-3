@@ -31,7 +31,7 @@ export type CaptureKind =
   | 'freezeShatter' | 'blizzardSpiral' | 'glacierSpikes' | 'auroraBeam' | 'iceLance' | 'snowPuff'
   | 'darkPortal' | 'shadowTendrils' | 'eclipseCrush' | 'curseSigil' | 'phantomCross' | 'wispSwarm'
   | 'starfall' | 'runeBeam' | 'arcaneCage' | 'crystallize' | 'lightningSlash' | 'sparkBurst'
-  | 'groundPound' | 'scepterBeam' | 'brickDrop' | 'inkScribble' | 'chargeDash' | 'stickCombo';
+  | 'groundPound' | 'scepterBeam' | 'brickDrop' | 'potionSplash' | 'chargeDash' | 'stickCombo';
 
 export type VictimFate = 'burn' | 'freeze' | 'sink' | 'lift' | 'shatter' | 'knockback' | 'crystal' | 'dissolve' | 'crush';
 
@@ -140,10 +140,10 @@ export const COLLECTIONS: CollectionDef[] = [
     id: 'stick',
     nameTh: 'ตำนานสติ๊กแมน',
     nameEn: 'Stickman Legends',
-    descTh: 'เหล่าสติ๊กแมนหลากสีที่หลุดออกมาจากสมุดวาดเขียน ต่อสู้ด้วยหมัด เส้นหมึก และพลังแห่งความสนุก',
+    descTh: 'เหล่าสติ๊กแมนหลากสีจากโลกแห่งบล็อก ถือดาบ อีเต้อ และขวดยา ลุยด้วยหมัดและพลังแห่งความสนุก',
     palette: ['#111111', '#ffcc00', '#2f80ff'],
     boardTheme: 'paper',
-    setBonusTh: 'กระดานสมุดวาดเขียน + ท่าฉลองชัยระเบิดหมึก',
+    setBonusTh: 'กระดานสมุดวาดเขียน + ท่าฉลองชัยทุบพื้น',
     tags: ['new', 'featured', 'popular'],
   },
 ];
@@ -355,8 +355,8 @@ export const SKINS: SkinDef[] = [
   {
     id: 'stick_k', collectionId: 'stick', role: 'k', rarity: 'legendary', price: P(4200),
     nameTh: 'ราชาส้ม เบลซ', nameEn: 'Blaze the Orange King', titleTh: 'ราชาหมัดสะเทือนแผ่นดิน',
-    descTh: 'กระโดดสูงลิบแล้วทุบพื้นจนแผ่นกระดาษแตกร้าว คลื่นกระแทกปลิวทุกสิ่ง',
-    model: { archetype: 'stick', skin: '#ff8a1a', hair: '#ff8a1a', hairStyle: 'short', eye: '#ffffff', outfit: '#ff8a1a', accent: '#c0392b', trim: '#ffcc00', parts: ['crown', 'cape'], scale: 1.0, idle: 'regal' },
+    descTh: 'ชูดาบทองแล้วกระโดดทุบพื้นจนบล็อกแตกกระจาย คลื่นกระแทกปลิวทุกสิ่ง',
+    model: { archetype: 'stick', skin: '#ff8a1a', hair: '#ff8a1a', hairStyle: 'short', eye: '#ffffff', outfit: '#ff8a1a', accent: '#c0392b', trim: '#ffcc00', parts: ['crown', 'cape', 'goldSword'], scale: 1.0, idle: 'regal' },
     capture: { kind: 'groundPound', colors: ['#ff8a1a', '#ffcc00', '#ffffff'], duration: 1.4, victim: 'crush', intensity: 1.2 },
     sound: [{ wave: 'sine', f0: 300, f1: 900, dur: 0.35, gain: 0.12 }, { wave: 'noise', f0: 0, f1: 0, dur: 0.5, gain: 0.7, delay: 0.6, filter: 220 }, { wave: 'sine', f0: 70, f1: 35, dur: 0.6, gain: 0.5, delay: 0.6 }],
   },
@@ -370,25 +370,25 @@ export const SKINS: SkinDef[] = [
   },
   {
     id: 'stick_r', collectionId: 'stick', role: 'r', rarity: 'rare', price: P(1400),
-    nameTh: 'ช่างก่อสร้างเขียว บล็อก', nameEn: 'Brick the Green Builder', titleTh: 'นักสร้างกำแพงสายฟ้าแลบ',
-    descTh: 'โยนก้อนอิฐทีละก้อน ๆ จนศัตรูจมหายใต้กองอิฐ',
-    model: { archetype: 'stick', skin: '#2ecc40', hair: '#2ecc40', hairStyle: 'short', eye: '#ffffff', outfit: '#2ecc40', accent: '#ffcc00', trim: '#8a5a2b', parts: ['hardhat', 'hammer'], scale: 0.92, idle: 'stoic' },
-    capture: { kind: 'brickDrop', colors: ['#d2553a', '#8a5a2b', '#ffe9c0'], duration: 1.4, victim: 'crush', intensity: 1 },
+    nameTh: 'นักขุดเขียว บล็อก', nameEn: 'Block the Green Miner', titleTh: 'นักขุดใต้ดินผู้ไม่เคยพัก',
+    descTh: 'เหวี่ยงอีเต้อขุดแร่ทีเดียว บล็อกหิน ดิน หญ้า ก็ถล่มลงมาทับศัตรู',
+    model: { archetype: 'stick', skin: '#2ecc40', hair: '#2ecc40', hairStyle: 'short', eye: '#ffffff', outfit: '#2ecc40', accent: '#b9c2cb', trim: '#8a5a2b', parts: ['helmet', 'pickaxe'], scale: 0.92, idle: 'stoic' },
+    capture: { kind: 'brickDrop', colors: ['#8a8a8a', '#7a5a3a', '#e9e2cc'], duration: 1.4, victim: 'crush', intensity: 1 },
     sound: [{ wave: 'square', f0: 180, f1: 120, dur: 0.08, gain: 0.15, delay: 0.25 }, { wave: 'square', f0: 180, f1: 120, dur: 0.08, gain: 0.15, delay: 0.45 }, { wave: 'square', f0: 180, f1: 120, dur: 0.08, gain: 0.15, delay: 0.65 }, { wave: 'noise', f0: 0, f1: 0, dur: 0.4, gain: 0.5, delay: 0.85, filter: 350 }],
   },
   {
     id: 'stick_b', collectionId: 'stick', role: 'b', rarity: 'epic', price: P(2200),
-    nameTh: 'นักเวทแดง สคริบเบิล', nameEn: 'Scribble the Red Mage', titleTh: 'ผู้ขีดฆ่าทุกสิ่งด้วยหมึก',
-    descTh: 'ขีดเส้นหมึกวนไปวนมาจนศัตรูถูกลบหายไปจากหน้ากระดาษ',
-    model: { archetype: 'stick', skin: '#ff3b3b', hair: '#ff3b3b', hairStyle: 'short', eye: '#ffffff', outfit: '#ff3b3b', accent: '#2a2a2a', trim: '#ffcc00', parts: ['wizardHat', 'pencil'], scale: 0.92, idle: 'mystic' },
-    capture: { kind: 'inkScribble', colors: ['#111111', '#ff3b3b', '#ffffff'], duration: 1.4, victim: 'dissolve', intensity: 1 },
-    sound: [{ wave: 'noise', f0: 0, f1: 0, dur: 0.9, gain: 0.35, filter: 3500, q: 3 }, { wave: 'square', f0: 220, f1: 330, dur: 0.6, gain: 0.04, delay: 0.1, filter: 1200 }],
+    nameTh: 'นักปรุงยาแดง สแปลช', nameEn: 'Splash the Red Alchemist', titleTh: 'เจ้าแห่งขวดยาสาด',
+    descTh: 'ขว้างขวดยาสีม่วงใส่ศัตรู ขวดแตกเพล้ง ควันยาหมุนวนจนศัตรูสลายไป',
+    model: { archetype: 'stick', skin: '#ff3b3b', hair: '#ff3b3b', hairStyle: 'short', eye: '#ffffff', outfit: '#ff3b3b', accent: '#a040ff', trim: '#ffcc00', parts: ['wizardHat', 'potion'], scale: 0.92, idle: 'mystic' },
+    capture: { kind: 'potionSplash', colors: ['#a040ff', '#ff6ad5', '#d8f4ff'], duration: 1.4, victim: 'dissolve', intensity: 1 },
+    sound: [{ wave: 'sine', f0: 600, f1: 900, dur: 0.3, gain: 0.08 }, { wave: 'noise', f0: 0, f1: 0, dur: 0.25, gain: 0.45, delay: 0.5, filter: 6000 }, { wave: 'noise', f0: 0, f1: 0, dur: 0.7, gain: 0.2, delay: 0.6, filter: 1500, q: 2 }],
   },
   {
     id: 'stick_n', collectionId: 'stick', role: 'n', rarity: 'epic', price: P(2400),
     nameTh: 'อัศวินฟ้า แดช', nameEn: 'Dash the Blue Rider', titleTh: 'นักบิดม้าความเร็วแสง',
-    descTh: 'ควบม้าพุ่งทะลุด้วยความเร็วจนเหลือแต่เส้นความเร็วไว้ข้างหลัง',
-    model: { archetype: 'stick', skin: '#2f80ff', hair: '#2f80ff', hairStyle: 'short', eye: '#ffffff', outfit: '#2f80ff', accent: '#ffffff', trim: '#ffcc00', parts: ['mount:horse', 'lance', 'scarf'], scale: 0.95, idle: 'eager' },
+    descTh: 'ควบม้าบล็อกพุ่งทะลุ ฟันดาบคริสตัลจนเหลือแต่เส้นความเร็วไว้ข้างหลัง',
+    model: { archetype: 'stick', skin: '#2f80ff', hair: '#2f80ff', hairStyle: 'short', eye: '#ffffff', outfit: '#2f80ff', accent: '#ffffff', trim: '#ffcc00', parts: ['mount:horse', 'sword', 'scarf'], scale: 0.95, idle: 'eager' },
     capture: { kind: 'chargeDash', colors: ['#2f80ff', '#ffffff', '#ffcc00'], duration: 1.1, victim: 'knockback', intensity: 1.1 },
     sound: [{ wave: 'noise', f0: 0, f1: 0, dur: 0.5, gain: 0.25, filter: 1800, q: 2 }, { wave: 'sawtooth', f0: 1400, f1: 300, dur: 0.3, gain: 0.08, delay: 0.3 }, { wave: 'noise', f0: 0, f1: 0, dur: 0.25, gain: 0.5, delay: 0.5, filter: 600 }],
   },
