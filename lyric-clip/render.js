@@ -24,7 +24,7 @@ const path = require('path');
 
   const out = args[0] || 'clip.mp4'; const fps = Number(args[1] || 30);
   const total = await page.evaluate(() => TOTAL_SECONDS);
-  const N = Math.round(total * fps);
+  const N = Math.round((Number(process.env.DURATION) || total) * fps);  // DURATION extends past the loop point (holds the opening frame)
   const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-i', '-',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', scale > 1 ? '15' : '17', '-preset', 'medium', '-movflags', '+faststart', out],
     { stdio: ['pipe', 'inherit', 'inherit'] });

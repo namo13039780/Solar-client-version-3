@@ -203,7 +203,7 @@ window.renderFrame = function(t, dt){
       if(i==0){ // line 1 returns to empty w/ cursor
         const back=outroP>0.55;
         l.segs.forEach(s=>{ if(back){s.text.nodeValue=''; if(s.svg) s.svg.style.display='none';} });
-        if(back){ l.el.style.opacity=ease((outroP-.55)/.45); l.el.style.filter='none'; l.cur.style.visibility='visible'; }
+        if(back){ l.el.style.opacity=ease((outroP-.55)/.45); l.el.style.filter='none'; l.cur.style.visibility=(b<64||Math.floor((b-64)*2)%2==0)?'visible':'hidden'; }
         else { l.el.style.opacity=fade; l.el.style.filter=`blur(${blurAll}px)`; l.cur.style.visibility='hidden'; }
       } else { l.el.style.opacity=fade*0.9; l.el.style.filter=`blur(${blurAll+1}px)`; l.cur.style.visibility='hidden'; }
     });
