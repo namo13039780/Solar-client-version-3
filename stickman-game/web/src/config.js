@@ -4,6 +4,8 @@ import phoneImg from '../assets/phone.png';
 import waterImg from '../assets/water.png';
 import grapesImg from '../assets/grapes.png';
 import maskImg from '../assets/mask.png';
+import nukeImg from '../assets/nuke.png';
+import clipperImg from '../assets/clipper.png';
 
 export const MAX_HP = 100;
 export const GRAVITY = 25;
@@ -29,8 +31,8 @@ export const ITEMS = {
   },
   water: {
     name: 'น้ำสิงห์', img: waterImg, cooldown: 120,
-    drinkTime: 1.2, buff: 60, speedMul: 4, jumpMul: 5, throwDamage: 30, grabRange: 7,
-    desc: 'วิ่ง x4 กระโดด x5 มือยาว จับโยน 30',
+    drinkTime: 1.2, buff: 60, speedMul: 1, jumpMul: 5, throwDamage: 20, grabRange: 7,
+    desc: 'กระโดด x5 มือยาว จับโยน 20',
   },
   grapes: {
     name: 'องุ่นเขียว', img: grapesImg, cooldown: 50,
@@ -42,6 +44,16 @@ export const ITEMS = {
     sadTime: 3, surviveChance: 0.3, wearTime: 60,
     regenTime: 30, regenPerSec: 6, punchDamage: 20, speedMul: 1.8,
     desc: 'เศร้า 70% ตาย / 30% รอด กลายเป็นร่างโมโห',
+  },
+  clipper: {
+    name: 'ที่โกนหัว', img: clipperImg, cooldown: 2,
+    range: 1.7, shameTime: 30, sunDamagePerSec: 4,
+    desc: 'เข้าใกล้คนอื่นเพื่อโกนหัว เขาต้องหลบแดด',
+  },
+  nuke: {
+    name: 'นิวเคลียร์', img: nukeImg, cooldown: 80, chance: 0.05,
+    riseTime: 1.4, hangTime: 0.5, fallTime: 0.6, height: 30, flash: 2,
+    desc: 'อมตะตอนถือ • กดแล้วทุกคนตาย',
   },
 };
 export const ITEM_KEYS = Object.keys(ITEMS);

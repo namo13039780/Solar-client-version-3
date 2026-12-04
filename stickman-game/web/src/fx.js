@@ -36,6 +36,9 @@ export const sfx = {
   hic: () => { tone(500, 0.12, 'triangle', 0.2, 0, 900); },
   sad: () => { tone(440, 0.6, 'triangle', 0.15, 0, 330); tone(330, 0.9, 'triangle', 0.15, 0.6, 220); },
   roar: () => { noise(0.8, 0.6, 400); tone(110, 0.8, 'sawtooth', 0.2, 0, 70); },
+  siren: () => { for (let i = 0; i < 3; i++) { tone(500, 0.45, 'sawtooth', 0.08, i * 0.9, 900); tone(900, 0.45, 'sawtooth', 0.08, i * 0.9 + 0.45, 500); } },
+  nuke: () => { noise(3.5, 1, 300); tone(50, 3, 'sine', 0.6, 0, 20); },
+  buzz: () => { tone(120, 0.6, 'sawtooth', 0.12); tone(122, 0.6, 'square', 0.06); },
   pop: () => tone(600, 0.1, 'sine', 0.15, 0, 1200),
 };
 
@@ -162,6 +165,30 @@ export class Effects {
       for (const w of o.wheels) w.rotation.x += dt * speed / 0.6;
       if (!honked && o.position.distanceTo(camPos) < 35) { honked = true; sfx.horn(); }
     });
+  }
+
+  nukeBoom(p) {
+    const pos = new THREE.Vector3(...p);
+    const flash = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: 0xffffee, transparent: true, depthWrite: false }));
+    flash.position.copy(pos);
+    this.add(flash, 2.5, (o, k) => { o.scale.setScalar(5 + k * 70); o.material.opacity = 1 - k; });
+    const cloud = new THREE.Group();
+    const fire = new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true });
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 4.5, 18, 16), fire);
+    stem.position.y = 9; cloud.add(stem);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(9, 20, 14), fire);
+    cap.scale.y = 0.6; cap.position.y = 19; cloud.add(cap);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(9, 2, 8, 24), fire);
+    ring.rotation.x = Math.PI / 2; ring.position.y = 13; cloud.add(ring);
+    cloud.position.copy(pos);
+    this.add(cloud, 7, (o, k) => {
+      const g = Math.min(1, k * 3);
+      o.scale.set(0.3 + g * 0.9, 0.2 + g, 0.3 + g * 0.9);
+      fire.color.setHSL(0.07 - k * 0.07, 1 - k * 0.8, 0.55 - k * 0.25);
+      fire.opacity = k < 0.7 ? 1 : (1 - k) / 0.3;
+    });
+    this.shake = 2;
+    sfx.nuke();
   }
 
   floatText(pos, text, color) {

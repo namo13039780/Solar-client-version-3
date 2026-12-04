@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA } from './config.js';
 import { BOXES, TREES, stepBody } from './world.js';
+import { nukeHeight } from './server.js';
 import { Stickman, itemTextures } from './stickman.js';
 import { Effects, sfx, unlockAudio } from './fx.js';
 import { HostNet, ClientNet } from './net.js';
@@ -292,6 +293,25 @@ class Game {
         break;
       case 'immune': if (head) this.fx.floatText(head, 'อมตะ! 🥴', '#b6ff4d'); break;
       case 'say': if (head) this.fx.floatText(head, m.s, '#ffffff'); break;
+      case 'nuke':
+        if (m.id === this.localId) this.nukeAnim = { t0: this.time, y0: this.body.p.y, total: m.time };
+        sfx.siren();
+        this.showCenter(`☢️ ${pl ? pl.s.n : ''} กำลังทิ้งนิวเคลียร์!`, m.time);
+        break;
+      case 'nukeboom': {
+        // the bomb lands in front of the thrower so they get to watch the mushroom cloud
+        const ry = pl ? pl.ry : 0;
+        this.fx.nukeBoom([m.p[0] + Math.sin(ry) * 22, m.p[1], m.p[2] + Math.cos(ry) * 22]);
+        const f = $('flash');
+        f.style.transition = 'none'; f.style.opacity = '1';
+        setTimeout(() => { f.style.transition = 'opacity 0.8s'; f.style.opacity = '0'; }, m.flash * 1000);
+        break;
+      }
+      case 'shave':
+        if (head) this.fx.floatText(head, '✂️ โดนโกนหัว!', '#ffe14d');
+        sfx.buzz();
+        if (m.id === this.localId) this.showCenter('โดนโกนหัว! 😳\nหลบแดด ไปอยู่ใต้ต้นไม้หรือที่ร่ม!', 3);
+        break;
       case 'rage': if (m.id === this.localId) { sfx.roar(); this.showCenter('รอดแล้ว! ร่างโมโห 😡', 2.5); } break;
       case 'grab': if (m.b === this.localId) this.showCenter('โดนจับ! 😱', 1.5); break;
     }
@@ -349,7 +369,13 @@ class Game {
     if (!me) return;
 
     const grabbed = me.gb && this.time - this.launchedAt > 0.6;
-    if (me.dead) {
+    if (this.nukeAnim && !me.dead) {
+      const e = this.time - this.nukeAnim.t0;
+      b.p.y = this.nukeAnim.y0 + nukeHeight(e, ITEMS.nuke);
+      b.v.x = b.v.y = b.v.z = 0; this.mv = 0;
+      if (e >= this.nukeAnim.total) { b.p.y = this.nukeAnim.y0; this.nukeAnim = null; }
+    } else if (me.dead) {
+      this.nukeAnim = null;
       b.v.x = b.v.z = 0; this.mv = 0;
     } else if (grabbed) {
       const g = this.players.get(me.gb);
@@ -427,6 +453,9 @@ class Game {
     this.vmItem.visible = !(me.it === 'mask' && me.mk > 0) && !me.gr;
     this.vmArmMat.color.set(me.rg > 0 ? 0x111111 : (this.players.get(this.localId)?.s.c || '#fff'));
     this.vmArm.scale.y = me.wb > 0 ? 1.8 : 1;
+    const big = me.it === 'nuke';
+    this.vmItem.scale.setScalar(big ? 0.45 : 0.19);
+    this.vmItem.position.set(big ? -0.12 : -0.03, big ? -0.02 : 0.08, -0.02);
     this.punchT = Math.max(0, this.punchT - dt);
     const bob = Math.sin(this.time * 9) * Math.min(1, this.mv || 0) * 0.02;
     let x = 0.34, y = -0.3 + bob, z = -0.7;
@@ -434,6 +463,7 @@ class Game {
     if (me.act === 'call') { x = 0.18; y = -0.05; z = -0.4; }
     if (me.act === 'drink' || me.act === 'eat' || me.act === 'wear') { x = 0.02; y = -0.12 + Math.sin(this.time * 12) * 0.02; z = -0.35; }
     if (me.act === 'drop') { y = -0.5; }
+    if (me.act === 'shave') { x = 0.15 + Math.sin(this.time * 50) * 0.01; y = -0.15; z = -0.5; }
     if (me.gr) { x = 0; y = -0.1; z = -1.0; }
     vm.position.x += (x - vm.position.x) * Math.min(1, dt * 18);
     vm.position.y += (y - vm.position.y) * Math.min(1, dt * 18);
@@ -444,7 +474,7 @@ class Game {
     const p = this.body.p;
     const me = this.me;
     this.updateViewModel(dt);
-    if (this.fps && !(me && me.dead)) {
+    if (this.fps && !(me && me.dead) && !this.nukeAnim) {
       const cam = this.camera;
       cam.rotation.order = 'YXZ';
       cam.position.set(p.x + Math.sin(this.yaw) * 0.12, p.y + 1.62, p.z + Math.cos(this.yaw) * 0.12);
@@ -454,7 +484,7 @@ class Game {
       this.sun.target.position.set(p.x, 0, p.z);
       return;
     }
-    const dist = me && me.wb > 0 ? 7.5 : 6;
+    const dist = this.nukeAnim ? 14 : me && me.wb > 0 ? 7.5 : 6;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const target = new THREE.Vector3(p.x, p.y + 1.6, p.z);
@@ -488,10 +518,12 @@ class Game {
     $('hpText').textContent = Math.ceil(me.hp);
 
     const buffs = [];
-    if (me.wb > 0) buffs.push(`💧 น้ำสิงห์ x4 วิ่ง x5 กระโดด • ${Math.ceil(me.wb)}s`);
+    if (me.wb > 0) buffs.push(`💧 น้ำสิงห์ กระโดด x5 มือยาว • ${Math.ceil(me.wb)}s`);
     if (me.db > 0) buffs.push(`🥴 เมา (อมตะ) • ${Math.ceil(me.db)}s`);
     if (me.sd > 0) buffs.push(`😢 เศร้า... (รอด 30%) • ${me.sd.toFixed(1)}s`);
     if (me.rg > 0) buffs.push(`😡 ร่างโมโห ต่อย 20 วิ่งไว • หน้ากากหล่นใน ${Math.ceil(me.rg)}s`);
+    if (me.it === 'nuke' && !me.dead) buffs.push('☢️ ถือนิวเคลียร์ • ไม่มีใครทำอะไรได้');
+    if (me.sh > 0) buffs.push(me.sun ? `🥵 โดนโกนหัว อายแดด! -4/วิ หาที่ร่ม • ${Math.ceil(me.sh)}s` : `😳 โดนโกนหัว • อยู่ในร่ม ปลอดภัย • ${Math.ceil(me.sh)}s`);
     if (me.rr > 0) buffs.push(`💚 รีเลือดไว • ${Math.ceil(me.rr)}s`);
     const bh = buffs.map(b => `<div>${b}</div>`).join('');
     if (bh !== this.lastBuffs) { $('buffs').innerHTML = bh; this.lastBuffs = bh; }

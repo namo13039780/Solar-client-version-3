@@ -39,6 +39,22 @@ box(0, -16, 8, 1, 1.4, '#9aa0a8');
 export const TREES = [[-34, 12], [-34, -12], [34, 12], [34, -10], [10, 36], [-12, 36], [12, -36], [-10, -36], [-22, 24], [22, -24]];
 for (const [x, z] of TREES) box(x, z, 0.8, 0.8, 3, '#6b4423');
 
+// shelters (ที่ร่ม): four posts + a roof
+export const SHELTERS = [[-22, -32], [22, 34], [-38, 0], [38, 2]];
+for (const [x, z] of SHELTERS) {
+  for (const [dx, dz] of [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]]) box(x + dx, z + dz, 0.25, 0.25, 3, '#7a5230');
+  box(x, z, 4.4, 4.4, 0.3, '#c0392b', 3);
+}
+
+// Is this spot shaded from the sun? (under a tree canopy, a shelter roof or anything overhead)
+export function inShade(x, y, z) {
+  for (const [tx, tz] of TREES) if (Math.hypot(x - tx, z - tz) < 2.6) return true;
+  for (const b of BOXES) {
+    if (b.y >= y + 1.7 && Math.abs(x - b.x) < b.w / 2 && Math.abs(z - b.z) < b.d / 2) return true;
+  }
+  return false;
+}
+
 // Height of the ground (top of the highest box below `top`) at x,z.
 export function groundAt(x, z, top = Infinity, r = 0) {
   let g = 0;

@@ -35,7 +35,6 @@ def remove(name, out, crop=None, light=212, sat=22, size=256, rowfill=False):
             continue
         seen[i] = 1
         if px[x, y][3] == 0 or is_bg(px[x, y], light, sat):
-            px[x, y] = (0, 0, 0, 0) if px[x, y][3] else px[x, y]
             px[x, y] = (px[x, y][0], px[x, y][1], px[x, y][2], 0)
             for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
                 if 0 <= nx < w and 0 <= ny < h and not seen[ny * w + nx]:
@@ -65,3 +64,5 @@ remove("water_original.jpg", "water.png", crop=(120, 0, 512, 521), light=247, sa
 remove("grapes_original.jpg", "grapes.png")
 remove("phone_original.jpg", "phone.png", light=225, sat=14)
 remove("mask_original.png", "mask.png", light=225, sat=16)
+remove("nuke_original.png", "nuke.png")
+remove("clipper_original.png", "clipper.png", crop=(10, 10, 329, 513), light=232, sat=12, rowfill=True)

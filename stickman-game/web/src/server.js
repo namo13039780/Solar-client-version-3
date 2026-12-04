@@ -1,7 +1,7 @@
 // Authoritative game logic. Runs only on the host's phone (or in solo mode).
 // Clients own their movement; the host owns HP, items, cooldowns, deaths and hazards.
 import { ITEMS, ITEM_KEYS, FIRST_ITEM, MAX_HP, PUNCH, RESPAWN_TIME, BASE_SPEED, JUMP_V, HEIGHT } from './config.js';
-import { stepBody, randomSpawn, groundAt } from './world.js';
+import { stepBody, randomSpawn, groundAt, inShade, TREES, SHELTERS } from './world.js';
 
 const now = () => performance.now() / 1000;
 const BOT_NAMES = ['บอทสมชาย', 'บอทมานี', 'บอทปิติ', 'บอทชูใจ', 'บอทวีระ'];
@@ -27,6 +27,7 @@ export class Server {
       item: FIRST_ITEM, cd: {}, punchAt: 0,
       act: '', actUntil: 0, waterUntil: 0, drunkUntil: 0,
       maskUntil: 0, sadUntil: 0, rageUntil: 0, regenUntil: 0,
+      shameUntil: 0, hair: -1, shavedBy: null, nuke: null,
       grabbedBy: 0, grabbing: 0, grabAt: 0,
       kills: 0, deaths: 0,
       ai: { next: 0, dir: 0, jumpAt: 0 },
@@ -73,6 +74,9 @@ export class Server {
 
   fwd(p) { return { x: Math.sin(p.ry), z: Math.cos(p.ry) }; }
 
+  // nobody can touch you while drunk or while you hold the nuke
+  immune(o) { return now() < o.drunkUntil || (o.item === 'nuke' && !o.dead); }
+
   canAct(p) { return !p.dead && !p.grabbedBy && now() >= p.actUntil; }
 
   // punch, or with the water buff: grab / throw
@@ -103,7 +107,7 @@ export class Server {
   findTarget(p, f, range, minDot) {
     let best = null, bd = Infinity;
     for (const o of this.players.values()) {
-      if (o === p || o.dead || o.grabbedBy || now() < o.drunkUntil) continue;
+      if (o === p || o.dead || o.grabbedBy || this.immune(o)) continue;
       const dx = o.pos.x - p.pos.x, dz = o.pos.z - p.pos.z, dy = o.pos.y - p.pos.y;
       const d = Math.hypot(dx, dz);
       if (d > range || Math.abs(dy) > 2.2) continue;
@@ -176,6 +180,34 @@ export class Server {
         this.release(p);
         this.fx({ k: 'say', id: p.id, s: '🥴 เมาองุ่น!' });
         break;
+      case 'clipper': {
+        p.cd.clipper = 0; // the button just tries to shave whoever is close
+        let best = null, bd = it.range + 0.8;
+        for (const o of this.players.values()) {
+          const d = Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z);
+          if (o !== p && d < bd && this.canShave(o)) { bd = d; best = o; }
+        }
+        if (best) this.shave(p, best);
+        break;
+      }
+      case 'nuke': {
+        this.setAct(p, 'nuke', it.riseTime + it.hangTime + it.fallTime);
+        p.nuke = { t0: t, y0: p.pos.y, x: p.pos.x, z: p.pos.z };
+        this.release(p);
+        this.fx({ k: 'nuke', id: p.id, time: it.riseTime + it.hangTime + it.fallTime });
+        this.feed(`☢️ ${p.name} กำลังทิ้งนิวเคลียร์!`);
+        this.later(it.riseTime + it.hangTime + it.fallTime, () => {
+          p.nuke = null;
+          if (!this.players.has(p.id) || p.dead) return;
+          this.fx({ k: 'nukeboom', id: p.id, p: [p.pos.x, groundAt(p.pos.x, p.pos.z, p.pos.y + 0.5), p.pos.z], flash: it.flash });
+          for (const o of this.players.values()) {
+            if (o === p || o.dead) continue;
+            o.hp = 0;
+            this.kill(o, p, '☢️');
+          }
+        });
+        break;
+      }
       case 'mask': {
         this.setAct(p, 'wear', 0.6);
         const until = t + it.wearTime;
@@ -199,15 +231,28 @@ export class Server {
     }
   }
 
+  canShave(o) { return !o.dead && now() >= o.shameUntil && !this.immune(o); }
+
+  shave(p, o) {
+    const it = ITEMS.clipper;
+    p.cd.clipper = now() + it.cooldown;
+    o.hair = Math.floor(Math.random() * 6);
+    o.shameUntil = now() + it.shameTime;
+    o.shavedBy = p.id;
+    this.setAct(p, 'shave', 0.5);
+    this.fx({ k: 'shave', a: p.id, id: o.id });
+    this.feed(`✂️ ${p.name} โกนหัว ${o.name}`);
+  }
+
   later(sec, fn) { this.pending.push({ at: now() + sec, fn }); }
 
   damage(o, amount, from, icon, knock, ignoreImmune = false) {
     if (o.dead) return;
-    if (now() < o.drunkUntil && !ignoreImmune) {
+    if (this.immune(o) && !ignoreImmune) {
       this.fx({ k: 'immune', id: o.id });
       return;
     }
-    if (now() < o.drunkUntil) amount = 0; // thrown while drunk: flies but no damage
+    if (this.immune(o)) amount = 0; // thrown while immune: flies but no damage
     o.hp = Math.max(0, o.hp - amount);
     if (amount) this.fx({ k: 'hit', id: o.id, n: amount });
     if (knock) this.launch(o, knock);
@@ -226,13 +271,19 @@ export class Server {
     if (o.grabbedBy) { const g = this.players.get(o.grabbedBy); if (g) g.grabbing = 0; o.grabbedBy = 0; }
     o.waterUntil = 0; o.drunkUntil = 0; o.act = '';
     o.maskUntil = 0; o.sadUntil = 0; o.rageUntil = 0; o.regenUntil = 0;
+    o.shameUntil = 0; o.hair = -1; o.nuke = null;
     if (from && from !== o) from.kills++;
     this.feed(msg || (from && from !== o ? `${from.name} ${icon} ${o.name}` : `${o.name} ตาย`));
   }
 
+  rollItem(old) {
+    if (old !== 'nuke' && Math.random() < ITEMS.nuke.chance) return 'nuke';   // 5% jackpot
+    const choices = ITEM_KEYS.filter(k => k !== old && k !== 'nuke');
+    return choices[Math.floor(Math.random() * choices.length)];
+  }
+
   respawn(o) {
-    const choices = ITEM_KEYS.filter(k => k !== o.item);
-    o.item = choices[Math.floor(Math.random() * choices.length)];
+    o.item = this.rollItem(o.item);
     o.cd = {}; o.hp = MAX_HP; o.dead = false;
     o.pos = randomSpawn(); o.v = { x: 0, y: 0, z: 0 };
     this.send(o.id, { t: 'tp', p: [o.pos.x, o.pos.y, o.pos.z] });
@@ -249,6 +300,22 @@ export class Server {
       if (p.dead && t >= p.respawnAt) this.respawn(p);
       if (p.act && t >= p.actUntil) p.act = '';
       if (!p.dead && t < p.regenUntil) p.hp = Math.min(MAX_HP, p.hp + ITEMS.mask.regenPerSec * dt);
+      if (p.item === 'clipper' && !p.dead && !p.grabbedBy && (p.cd.clipper || 0) <= t) {
+        for (const o of this.players.values()) {
+          if (o !== p && this.canShave(o) && Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z) < ITEMS.clipper.range && Math.abs(o.pos.y - p.pos.y) < 1.5) { this.shave(p, o); break; }
+        }
+      }
+      if (!p.dead && t < p.shameUntil) {
+        p.inSun = !inShade(p.pos.x, p.pos.y, p.pos.z);
+        if (p.inSun) {
+          p.hp -= ITEMS.clipper.sunDamagePerSec * dt;
+          if (p.hp <= 0) { p.hp = 0; this.kill(p, this.players.get(p.shavedBy), '☀️', `${p.name} อายแดดจนตาย ☀️`); }
+        }
+      } else if (p.hair >= 0 && t >= p.shameUntil) { p.hair = -1; p.inSun = false; }
+      if (p.bot && p.nuke) {
+        const n = ITEMS.nuke, e = t - p.nuke.t0;
+        p.pos.y = p.nuke.y0 + nukeHeight(e, n);
+      }
       if (p.maskUntil && t >= p.maskUntil) {
         p.maskUntil = 0; p.rageUntil = 0; p.sadUntil = 0;
         this.fx({ k: 'say', id: p.id, s: '🎭 หน้ากากหล่น' });
@@ -324,7 +391,7 @@ export class Server {
 
   // ---------- bots ----------
   botThink(p, dt, t) {
-    if (p.dead || p.grabbedBy) { p.mv = 0; return; }
+    if (p.dead || p.grabbedBy || p.nuke) { p.mv = 0; return; }
     const ai = p.ai;
     let target = null, bd = Infinity;
     for (const o of this.players.values()) {
@@ -334,7 +401,13 @@ export class Server {
     }
     const buffed = t < p.waterUntil;
     let mx = 0, mz = 0;
-    if (target && t >= p.actUntil) {
+    const shamed = t < p.shameUntil && p.inSun;
+    if (shamed) {   // run for the nearest shade
+      let sx = 0, sz = 0, sd = Infinity;
+      for (const [x, z] of [...TREES, ...SHELTERS]) { const d = Math.hypot(x - p.pos.x, z - p.pos.z); if (d < sd) { sd = d; sx = x; sz = z; } }
+      p.ry = Math.atan2(sx - p.pos.x, sz - p.pos.z);
+      mx = Math.sin(p.ry); mz = Math.cos(p.ry);
+    } else if (target && t >= p.actUntil) {
       const dx = target.pos.x - p.pos.x, dz = target.pos.z - p.pos.z;
       const want = Math.atan2(dx, dz);
       if (t > ai.next) { ai.next = t + 1 + Math.random() * 2; ai.dir = (Math.random() - 0.5) * 1.2; }
@@ -351,13 +424,14 @@ export class Server {
         else if (p.item === 'water') this.useItem(p);
         else if (p.item === 'grapes' && p.hp < 60) this.useItem(p);
         else if (p.item === 'mask') this.useItem(p);
+        else if (p.item === 'nuke' && Math.random() < 0.1) this.useItem(p);
       }
     }
     const sp = BASE_SPEED * 0.8 * (buffed ? ITEMS.water.speedMul * 0.6 : 1) * (t < p.rageUntil ? ITEMS.mask.speedMul : 1) * (t < p.sadUntil ? 0.4 : 1);
     if (p.onGround) {
       p.v.x = mx * sp; p.v.z = mz * sp;
       const bx = p.pos.x + mx * 0.8, bz = p.pos.z + mz * 0.8;
-      if ((mx || mz) && groundAt(bx, bz, Infinity, 0.3) > p.pos.y + 0.4 && t > ai.jumpAt) {
+      if ((mx || mz) && groundAt(bx, bz, p.pos.y + 1.6, 0.3) > p.pos.y + 0.4 && t > ai.jumpAt) {
         p.v.y = JUMP_V; ai.jumpAt = t + 0.6;
       }
     } else {
@@ -383,6 +457,7 @@ export class Server {
         wb: Math.max(0, p.waterUntil - t), db: Math.max(0, p.drunkUntil - t),
         mk: Math.max(0, p.maskUntil - t), sd: Math.max(0, p.sadUntil - t),
         rg: Math.max(0, p.rageUntil - t), rr: Math.max(0, p.regenUntil - t),
+        hs: p.hair, sh: Math.max(0, p.shameUntil - t), sun: p.inSun && t < p.shameUntil ? 1 : 0,
         gb: p.grabbedBy || 0, gr: p.grabbing || 0, k: p.kills, d: p.deaths,
       });
     }
@@ -390,3 +465,11 @@ export class Server {
   }
 }
 export { HEIGHT };
+
+// height above the start point during the nuke jump (shared with the client animation)
+export function nukeHeight(e, n) {
+  if (e < n.riseTime) { const k = e / n.riseTime; return n.height * (1 - (1 - k) * (1 - k)); }
+  if (e < n.riseTime + n.hangTime) return n.height;
+  const k = Math.min(1, (e - n.riseTime - n.hangTime) / n.fallTime);
+  return n.height * (1 - k * k);
+}
