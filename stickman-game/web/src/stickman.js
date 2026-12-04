@@ -46,11 +46,15 @@ export class Stickman {
     head.position.y = 1.62; head.castShadow = true; this.body.add(head);
     this.head = head;
     // face so you can tell which way they're looking
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+    const eyeMat = this.eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
     for (const s of [-1, 1]) {
       const e = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 4), eyeMat);
       e.position.set(s * 0.08, 0.04, 0.19); head.add(e);
     }
+    // Fake Smile mask worn on the face
+    this.maskMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), new THREE.MeshBasicMaterial({ map: itemTextures.mask, transparent: true, alphaTest: 0.1 }));
+    this.maskMesh.position.set(0, 0.05, 0.235); this.maskMesh.visible = false;
+    head.add(this.maskMesh);
     const torso = segment(0.55, this.mat); torso.position.y = 1.4; this.body.add(torso);
 
     this.armL = limb(0.32, this.mat); this.armL.pivot.position.set(0.12, 1.37, 0);
@@ -130,7 +134,14 @@ export class Stickman {
     this.aura.visible = buffed || drunk;
     this.aura.material.color.set(drunk ? 0xb6ff4d : 0x55ccff);
     this.aura.material.opacity = 0.12 + 0.08 * Math.sin(t * 8);
-    this.mat.emissive.setRGB(drunk ? 0.15 + 0.1 * Math.sin(t * 10) : 0, drunk ? 0.25 : 0, 0);
+    const rage = s.rg > 0, sad = s.sd > 0;
+    this.mat.color.set(rage ? 0x111111 : this.color);
+    if (rage) this.mat.emissive.setRGB(0, 0, 0);
+    else this.mat.emissive.setRGB(drunk ? 0.15 + 0.1 * Math.sin(t * 10) : 0, drunk ? 0.25 : 0, 0);
+    this.eyeMat.color.set(rage ? 0xff2020 : 0x111111);
+    if (rage && !drunk && !buffed) this.aura.visible = false;
+    this.maskMesh.visible = s.mk > 0 && !s.dead;
+    this.head.rotation.x = sad ? 0.5 : 0;
 
     this.group.visible = true;
     if (s.dead) {
@@ -158,6 +169,8 @@ export class Stickman {
     else if (act === 'call') { ar = -2.6; aer = -2.4; arz = 0.5; }                // phone at ear
     else if (act === 'drink' || act === 'eat') { ar = -2.4; aer = -2.2 + Math.sin(t * 12) * 0.2; arz = 0.3; }
     else if (act === 'drop') { ar = -0.8; aer = 0; }
+    else if (act === 'wear') { ar = -2.7; al = -2.7; aer = -1.6; ael = -1.6; arz = 0.4; alz = -0.4; }
+    if (sad && !act) { al = 0.1; ar = 0.1; ael = 0; aer = 0; alz = 0.05; arz = -0.05; }
     else if (act === 'throw') { ar = -2.9; al = -2.9; aer = 0; ael = 0; }
     if (s.gr) { ar = -Math.PI / 2 - 0.3; al = -Math.PI / 2 - 0.3; aer = 0; ael = 0; arz = 0.1; alz = -0.1; }
     if (s.gb) { al = -2.8; ar = -2.8; la = 0.6; ra = -0.6; lk = 0.3; rk = 0.3; }
@@ -175,10 +188,11 @@ export class Stickman {
     // held item follows the right hand
     this.group.updateMatrixWorld(true);
     B.end.getWorldPosition(this.itemSprite.position);
-    this.itemSprite.visible = !!this.item && !s.gr;
+    this.itemSprite.visible = !!this.item && !s.gr && !(this.item === 'mask' && s.mk > 0);
 
     let extra = '';
     if (drunk) extra = '🥴'; else if (buffed) extra = '💧';
+    if (sad) extra = '😢'; else if (rage) extra = '😡';
     if (act === 'call') extra = '📞';
     this.drawTag(s.hp, extra);
     this.tag.visible = showTag;

@@ -3,6 +3,7 @@ import tntImg from '../assets/tnt.png';
 import phoneImg from '../assets/phone.png';
 import waterImg from '../assets/water.png';
 import grapesImg from '../assets/grapes.png';
+import maskImg from '../assets/mask.png';
 
 export const MAX_HP = 100;
 export const GRAVITY = 25;
@@ -35,6 +36,12 @@ export const ITEMS = {
     name: 'องุ่นเขียว', img: grapesImg, cooldown: 50,
     eatTime: 1, buff: 20,
     desc: 'เมา อมตะ 20 วิ',
+  },
+  mask: {
+    name: 'หน้ากาก Fake Smile', img: maskImg, cooldown: 80,
+    sadTime: 3, surviveChance: 0.3, wearTime: 60,
+    regenTime: 30, regenPerSec: 6, punchDamage: 20, speedMul: 1.8,
+    desc: 'เศร้า 70% ตาย / 30% รอด กลายเป็นร่างโมโห',
   },
 };
 export const ITEM_KEYS = Object.keys(ITEMS);

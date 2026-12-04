@@ -26,6 +26,7 @@ export class Server {
       hp: MAX_HP, dead: false, respawnAt: 0,
       item: FIRST_ITEM, cd: {}, punchAt: 0,
       act: '', actUntil: 0, waterUntil: 0, drunkUntil: 0,
+      maskUntil: 0, sadUntil: 0, rageUntil: 0, regenUntil: 0,
       grabbedBy: 0, grabbing: 0, grabAt: 0,
       kills: 0, deaths: 0,
       ai: { next: 0, dir: 0, jumpAt: 0 },
@@ -95,7 +96,8 @@ export class Server {
     }
     this.setAct(p, 'punch', 0.25);
     const target = this.findTarget(p, f, buffed ? 4 : PUNCH.range, 0.3);
-    if (target) this.damage(target, PUNCH.damage, p, '👊', { x: f.x * PUNCH.knock, y: 4, z: f.z * PUNCH.knock });
+    const dmg = t < p.rageUntil ? ITEMS.mask.punchDamage : PUNCH.damage;
+    if (target) this.damage(target, dmg, p, t < p.rageUntil ? '😡' : '👊', { x: f.x * PUNCH.knock, y: 4, z: f.z * PUNCH.knock });
   }
 
   findTarget(p, f, range, minDot) {
@@ -154,7 +156,8 @@ export class Server {
         const target = { x: p.pos.x + f.x * it.distance, z: p.pos.z + f.z * it.distance };
         const dir = { x: f.z, z: -f.x };   // bus crosses in front of the caller
         const id = nextEnt++;
-        this.fx({ k: 'warn', id, p: [target.x, target.z], d: [dir.x, dir.z], time: it.callTime, len: it.busLen });
+        // only the caller sees where the bus will come
+        this.send(p.id, { t: 'fx', k: 'warn', id, p: [target.x, target.z], d: [dir.x, dir.z], time: it.callTime, len: it.busLen });
         this.later(it.callTime, () => {
           const start = { x: target.x - dir.x * it.busLen / 2, z: target.z - dir.z * it.busLen / 2 };
           this.buses.push({ id, owner: p.id, start, dir, t: 0, hit: new Set() });
@@ -173,6 +176,26 @@ export class Server {
         this.release(p);
         this.fx({ k: 'say', id: p.id, s: '🥴 เมาองุ่น!' });
         break;
+      case 'mask': {
+        this.setAct(p, 'wear', 0.6);
+        const until = t + it.wearTime;
+        p.maskUntil = until; p.sadUntil = t + it.sadTime;
+        this.fx({ k: 'say', id: p.id, s: '😢 เศร้า...' });
+        this.later(it.sadTime, () => {
+          if (p.dead || p.maskUntil !== until || !this.players.has(p.id)) return;
+          p.sadUntil = 0;
+          if (Math.random() < it.surviveChance) {
+            p.rageUntil = until; p.regenUntil = now() + it.regenTime;
+            this.fx({ k: 'say', id: p.id, s: '😡 ร่างโมโห!' });
+            this.fx({ k: 'rage', id: p.id });
+          } else {
+            this.fx({ k: 'say', id: p.id, s: '💔 เศร้าจนตาย' });
+            p.hp = 0;
+            this.kill(p, null, '😢', `${p.name} เศร้าจนตาย 😢`);
+          }
+        });
+        break;
+      }
     }
   }
 
@@ -196,14 +219,15 @@ export class Server {
     else this.send(o.id, { t: 'launch', v: [v.x, v.y, v.z] });
   }
 
-  kill(o, from, icon) {
+  kill(o, from, icon, msg) {
     o.dead = true; o.deaths++;
     o.respawnAt = now() + RESPAWN_TIME;
     this.release(o);
     if (o.grabbedBy) { const g = this.players.get(o.grabbedBy); if (g) g.grabbing = 0; o.grabbedBy = 0; }
     o.waterUntil = 0; o.drunkUntil = 0; o.act = '';
+    o.maskUntil = 0; o.sadUntil = 0; o.rageUntil = 0; o.regenUntil = 0;
     if (from && from !== o) from.kills++;
-    this.feed(from && from !== o ? `${from.name} ${icon} ${o.name}` : `${o.name} ตาย`);
+    this.feed(msg || (from && from !== o ? `${from.name} ${icon} ${o.name}` : `${o.name} ตาย`));
   }
 
   respawn(o) {
@@ -224,6 +248,11 @@ export class Server {
     for (const p of this.players.values()) {
       if (p.dead && t >= p.respawnAt) this.respawn(p);
       if (p.act && t >= p.actUntil) p.act = '';
+      if (!p.dead && t < p.regenUntil) p.hp = Math.min(MAX_HP, p.hp + ITEMS.mask.regenPerSec * dt);
+      if (p.maskUntil && t >= p.maskUntil) {
+        p.maskUntil = 0; p.rageUntil = 0; p.sadUntil = 0;
+        this.fx({ k: 'say', id: p.id, s: '🎭 หน้ากากหล่น' });
+      }
       // auto-throw if held too long, or drop if the buff ran out
       if (p.grabbing && (t - p.grabAt > 4 || t > p.waterUntil)) this.throwHeld(p);
       if (p.grabbedBy) {
@@ -321,9 +350,10 @@ export class Server {
         else if (p.item === 'phone' && bd > 8 && bd < 16) { p.ry = want; this.useItem(p); }
         else if (p.item === 'water') this.useItem(p);
         else if (p.item === 'grapes' && p.hp < 60) this.useItem(p);
+        else if (p.item === 'mask') this.useItem(p);
       }
     }
-    const sp = BASE_SPEED * 0.8 * (buffed ? ITEMS.water.speedMul * 0.6 : 1);
+    const sp = BASE_SPEED * 0.8 * (buffed ? ITEMS.water.speedMul * 0.6 : 1) * (t < p.rageUntil ? ITEMS.mask.speedMul : 1) * (t < p.sadUntil ? 0.4 : 1);
     if (p.onGround) {
       p.v.x = mx * sp; p.v.z = mz * sp;
       const bx = p.pos.x + mx * 0.8, bz = p.pos.z + mz * 0.8;
@@ -347,10 +377,12 @@ export class Server {
         id: p.id, n: p.name, c: p.color,
         p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)],
         ry: +p.ry.toFixed(2), mv: +p.mv.toFixed(2), g: p.onGround ? 1 : 0,
-        hp: p.hp, dead: p.dead ? 1 : 0, rs: p.dead ? Math.max(0, p.respawnAt - t) : 0,
+        hp: Math.ceil(p.hp), dead: p.dead ? 1 : 0, rs: p.dead ? Math.max(0, p.respawnAt - t) : 0,
         it: p.item, cd: Math.max(0, (p.cd[p.item] || 0) - t),
         act: p.act, at: Math.max(0, p.actUntil - t),
         wb: Math.max(0, p.waterUntil - t), db: Math.max(0, p.drunkUntil - t),
+        mk: Math.max(0, p.maskUntil - t), sd: Math.max(0, p.sadUntil - t),
+        rg: Math.max(0, p.rageUntil - t), rr: Math.max(0, p.regenUntil - t),
         gb: p.grabbedBy || 0, gr: p.grabbing || 0, k: p.kills, d: p.deaths,
       });
     }

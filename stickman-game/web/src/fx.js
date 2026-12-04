@@ -34,6 +34,8 @@ export const sfx = {
   ring: () => { for (let i = 0; i < 3; i++) { tone(880, 0.25, 'sine', 0.12, i * 0.6); tone(1100, 0.25, 'sine', 0.08, i * 0.6 + 0.05); } },
   gulp: () => { for (let i = 0; i < 4; i++) tone(300 + i * 40, 0.12, 'sine', 0.15, i * 0.22, 150); },
   hic: () => { tone(500, 0.12, 'triangle', 0.2, 0, 900); },
+  sad: () => { tone(440, 0.6, 'triangle', 0.15, 0, 330); tone(330, 0.9, 'triangle', 0.15, 0.6, 220); },
+  roar: () => { noise(0.8, 0.6, 400); tone(110, 0.8, 'sawtooth', 0.2, 0, 70); },
   pop: () => tone(600, 0.1, 'sine', 0.15, 0, 1200),
 };
 

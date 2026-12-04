@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA } from './config.js';
 import { BOXES, TREES, stepBody } from './world.js';
-import { Stickman } from './stickman.js';
+import { Stickman, itemTextures } from './stickman.js';
 import { Effects, sfx, unlockAudio } from './fx.js';
 import { HostNet, ClientNet } from './net.js';
 
@@ -58,6 +58,7 @@ class Game {
     this.me = null;               // my latest snapshot entry
     this.body = { p: { x: 0, y: 0, z: 0 }, v: { x: 0, y: 0, z: 0 }, onGround: true, kb: 0 };
     this.ry = 0; this.yaw = 0; this.pitch = 0.35;
+    this.fps = localStorage.getItem('view') !== 'tp'; this.fpPitch = 0; this.punchT = 0;
     this.sendT = 0; this.launchedAt = -9;
     this.feed = [];
     this.centerMsg = ''; this.centerUntil = 0;
@@ -88,6 +89,19 @@ class Game {
     });
 
     s.add(new THREE.HemisphereLight(0xffffff, 0x557744, 1.6));
+    // first-person hand + held item, drawn on top of the world
+    s.add(this.camera);
+    const vm = this.viewModel = new THREE.Group();
+    this.vmArmMat = new THREE.MeshBasicMaterial({ color: myColor, depthTest: false });
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.7, 8), this.vmArmMat);
+    arm.rotation.x = Math.PI / 2 - 0.35; arm.position.set(0.05, -0.12, 0.3); arm.renderOrder = 50;
+    const fist = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), this.vmArmMat); fist.renderOrder = 50;
+    this.vmItem = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.1, depthTest: false }));
+    this.vmItem.scale.set(0.19, 0.19, 1); this.vmItem.position.set(-0.03, 0.08, -0.02); this.vmItem.renderOrder = 51;
+    this.vmArm = arm;
+    vm.add(arm, fist, this.vmItem);
+    vm.position.set(0.34, -0.3, -0.7);
+    this.camera.add(vm);
     const sun = this.sun = new THREE.DirectionalLight(0xffffff, 1.8);
     sun.position.set(30, 50, 20);
     sun.castShadow = true;
@@ -162,6 +176,7 @@ class Game {
       } else if (e.pointerId === this.look.id) {
         this.yaw -= (e.clientX - this.look.x) * 0.006;
         this.pitch = Math.max(-0.2, Math.min(1.2, this.pitch + (e.clientY - this.look.y) * 0.004));
+        this.fpPitch = Math.max(-1.3, Math.min(1.3, this.fpPitch - (e.clientY - this.look.y) * 0.004));
         this.look.x = e.clientX; this.look.y = e.clientY;
       }
     });
@@ -180,6 +195,7 @@ class Game {
     btn($('bAtk'), () => this.action('atk'));
     btn($('bItem'), () => this.action('use'));
     btn($('bJump'), () => { this.jumpQueued = true; });
+    btn($('bView'), () => { this.fps = !this.fps; localStorage.setItem('view', this.fps ? 'fp' : 'tp'); });
 
     addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT') return;
@@ -187,6 +203,7 @@ class Game {
       if (e.code === 'Space') this.jumpQueued = true;
       if (e.code === 'KeyF' || e.code === 'KeyJ') this.action('atk');
       if (e.code === 'KeyE' || e.code === 'KeyK') this.action('use');
+      if (e.code === 'KeyV') { this.fps = !this.fps; localStorage.setItem('view', this.fps ? 'fp' : 'tp'); }
     });
     addEventListener('keyup', (e) => { this.keys[e.code] = false; });
   }
@@ -197,12 +214,13 @@ class Game {
     if (Math.hypot(this.inputX || 0, this.inputY || 0) < 0.1) this.ry = this.yaw;
     this.sendState();
     this.net.send({ t: kind });
-    if (kind === 'atk') sfx.punch();
+    if (kind === 'atk') { sfx.punch(); this.punchT = 0.25; }
     if (kind === 'use' && this.me) {
       const ready = this.me.cd <= 0;
       if (ready && this.me.it === 'phone') sfx.ring();
       if (ready && this.me.it === 'water') sfx.gulp();
       if (ready && this.me.it === 'grapes') { sfx.pop(); setTimeout(sfx.hic, 700); }
+      if (ready && this.me.it === 'mask') sfx.sad();
     }
   }
 
@@ -274,6 +292,7 @@ class Game {
         break;
       case 'immune': if (head) this.fx.floatText(head, 'อมตะ! 🥴', '#b6ff4d'); break;
       case 'say': if (head) this.fx.floatText(head, m.s, '#ffffff'); break;
+      case 'rage': if (m.id === this.localId) { sfx.roar(); this.showCenter('รอดแล้ว! ร่างโมโห 😡', 2.5); } break;
       case 'grab': if (m.b === this.localId) this.showCenter('โดนจับ! 😱', 1.5); break;
     }
   }
@@ -341,7 +360,7 @@ class Game {
       b.v.x = b.v.y = b.v.z = 0; b.kb = 0; this.mv = 0;
     } else {
       const buffed = me.wb > 0, drunk = me.db > 0;
-      const speed = BASE_SPEED * (buffed ? ITEMS.water.speedMul : 1);
+      const speed = BASE_SPEED * (buffed ? ITEMS.water.speedMul : 1) * (me.rg > 0 ? ITEMS.mask.speedMul : 1) * (me.sd > 0 ? 0.4 : 1);
       const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
       let mx = fx * iy - fz * ix, mz = fz * iy + fx * ix;
       if (drunk && (mx || mz)) { // wobbly drunk walking
@@ -363,7 +382,8 @@ class Game {
         b.v.y = JUMP_V * (buffed ? Math.sqrt(ITEMS.water.jumpMul) : 1);
         b.onGround = false;
       }
-      if (mx || mz) {
+      if (this.fps) this.ry = this.yaw;   // first person: body faces where you look
+      else if (mx || mz) {
         const want = Math.atan2(mx, mz);
         let d = want - this.ry; d = Math.atan2(Math.sin(d), Math.cos(d));
         this.ry += d * Math.min(1, dt * 12);
@@ -395,12 +415,45 @@ class Game {
       pl.sm.group.rotation.y = pl.ry;
       const st = isMe ? { ...s, mv: this.mv, g: this.body.onGround } : s;
       pl.sm.update(dt, st, !isMe);
+      if (isMe && this.fps && !s.dead) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; }
     }
+  }
+
+  updateViewModel(dt) {
+    const me = this.me, vm = this.viewModel;
+    vm.visible = this.fps && !!me && !me.dead;
+    if (!vm.visible) return;
+    if (this.vmItemKind !== me.it) { this.vmItem.material.map = itemTextures[me.it]; this.vmItem.material.needsUpdate = true; this.vmItemKind = me.it; }
+    this.vmItem.visible = !(me.it === 'mask' && me.mk > 0) && !me.gr;
+    this.vmArmMat.color.set(me.rg > 0 ? 0x111111 : (this.players.get(this.localId)?.s.c || '#fff'));
+    this.vmArm.scale.y = me.wb > 0 ? 1.8 : 1;
+    this.punchT = Math.max(0, this.punchT - dt);
+    const bob = Math.sin(this.time * 9) * Math.min(1, this.mv || 0) * 0.02;
+    let x = 0.34, y = -0.3 + bob, z = -0.7;
+    if (this.punchT > 0 || me.act === 'punch') { z = -0.95; x = 0.12; y = -0.2; }
+    if (me.act === 'call') { x = 0.18; y = -0.05; z = -0.4; }
+    if (me.act === 'drink' || me.act === 'eat' || me.act === 'wear') { x = 0.02; y = -0.12 + Math.sin(this.time * 12) * 0.02; z = -0.35; }
+    if (me.act === 'drop') { y = -0.5; }
+    if (me.gr) { x = 0; y = -0.1; z = -1.0; }
+    vm.position.x += (x - vm.position.x) * Math.min(1, dt * 18);
+    vm.position.y += (y - vm.position.y) * Math.min(1, dt * 18);
+    vm.position.z += (z - vm.position.z) * Math.min(1, dt * 18);
   }
 
   updateCamera(dt) {
     const p = this.body.p;
     const me = this.me;
+    this.updateViewModel(dt);
+    if (this.fps && !(me && me.dead)) {
+      const cam = this.camera;
+      cam.rotation.order = 'YXZ';
+      cam.position.set(p.x + Math.sin(this.yaw) * 0.12, p.y + 1.62, p.z + Math.cos(this.yaw) * 0.12);
+      cam.rotation.set(this.fpPitch, this.yaw + Math.PI, me && me.db > 0 ? Math.sin(this.time * 1.3) * 0.12 : 0);
+      if (this.fx.shake > 0) { const k = this.fx.shake; cam.position.x += (Math.random() - 0.5) * k; cam.position.y += (Math.random() - 0.5) * k; }
+      this.sun.position.set(p.x + 30, 50, p.z + 20);
+      this.sun.target.position.set(p.x, 0, p.z);
+      return;
+    }
     const dist = me && me.wb > 0 ? 7.5 : 6;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
@@ -437,6 +490,9 @@ class Game {
     const buffs = [];
     if (me.wb > 0) buffs.push(`💧 น้ำสิงห์ x4 วิ่ง x5 กระโดด • ${Math.ceil(me.wb)}s`);
     if (me.db > 0) buffs.push(`🥴 เมา (อมตะ) • ${Math.ceil(me.db)}s`);
+    if (me.sd > 0) buffs.push(`😢 เศร้า... (รอด 30%) • ${me.sd.toFixed(1)}s`);
+    if (me.rg > 0) buffs.push(`😡 ร่างโมโห ต่อย 20 วิ่งไว • หน้ากากหล่นใน ${Math.ceil(me.rg)}s`);
+    if (me.rr > 0) buffs.push(`💚 รีเลือดไว • ${Math.ceil(me.rr)}s`);
     const bh = buffs.map(b => `<div>${b}</div>`).join('');
     if (bh !== this.lastBuffs) { $('buffs').innerHTML = bh; this.lastBuffs = bh; }
 
@@ -449,6 +505,7 @@ class Game {
     let center = '';
     if (me.dead) center = `💀 คุณตาย\nเกิดใหม่ใน ${me.rs.toFixed(1)}\n(สุ่มไอเทมใหม่)`;
     else if (me.gb) center = 'โดนจับ! 😱';
+    else if (me.sd > 0) center = '😢 เศร้า...';
     else if (this.time < this.centerUntil) center = this.centerMsg;
     if (center !== this.lastCenter) { $('center').textContent = center; this.lastCenter = center; }
 
@@ -463,6 +520,10 @@ class Game {
     if (this.hurtFlash > 0) {
       this.hurtFlash -= 1 / 60;
       this.renderer.domElement.style.filter = `brightness(1.2) sepia(${this.hurtFlash * 2}) saturate(${1 + this.hurtFlash * 6}) hue-rotate(-30deg)`;
+    } else if (me.sd > 0) {
+      this.renderer.domElement.style.filter = 'grayscale(0.85) brightness(0.8)';
+    } else if (me.rg > 0) {
+      this.renderer.domElement.style.filter = 'contrast(1.15) saturate(1.3) brightness(0.95)';
     } else if (me.db > 0) {
       this.renderer.domElement.style.filter = `hue-rotate(${Math.sin(this.time) * 40}deg) saturate(1.4)`;
     } else this.renderer.domElement.style.filter = '';
