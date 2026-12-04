@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>กระดานหมากรุก วาดลูกศร</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: friendly analysis board, quick to use with one thumb
+   IDEA: the streamer's board from the clip: cream and blue squares, orange arrows
+   PICTURE: the board itself, full width, with arrows and red squares drawn on it
+   COLOUR and TYPE: cream #eeeed2 / blue #4b73a8, orange #f5a524 arrow, red #e0533f square; Noto Sans Thai
+   LAYOUT: modest title, board, then a thumb-reach toolbar below */
+:root{color-scheme:light dark;--bg:light-dark(#f4f1e6,#14161c);--ink:light-dark(#1d1f24,#eceae2);--mut:light-dark(#5d6069,#a5a7ae);--card:light-dark(#fff,#1f222a);--line:light-dark(#d9d4c3,#30343e);--lt:#eeeed2;--dk:#4b73a8;--acc:#f5a524}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans Thai",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+main{max-width:560px;margin:0 auto;padding:14px max(3vw,10px) 28px}
+h1{font-size:22px;line-height:1.1;margin:4px 2px 4px}
+.sub{color:var(--mut);font-size:14px;margin:0 2px 12px}
+.wrap{position:relative;width:100%;aspect-ratio:1;border-radius:6px;overflow:hidden;box-shadow:0 10px 30px -12px #0007;touch-action:none;user-select:none;-webkit-user-select:none}
+#board{position:absolute;inset:0;display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr)}
+.sq{position:relative;display:grid;place-items:center;font-size:min(10.4vw,58px);line-height:1}
+.sq.l{background:var(--lt)}.sq.d{background:var(--dk)}
+.sq .hl{position:absolute;inset:0}
+.sq.last .hl{background:#5ab4ff88}
+.sq.sel .hl{background:#ffd84d99}
+.sq .dot{position:absolute;width:30%;height:30%;border-radius:50%;background:#0003}
+.sq .cap{position:absolute;inset:4%;border-radius:50%;border:5px solid #0003}
+.pc{position:relative;z-index:1;font-family:"Segoe UI Symbol","Noto Sans Symbols 2","DejaVu Sans",serif}
+.pc.w{color:#fff;-webkit-text-stroke:1.6px #111;paint-order:stroke fill}
+.pc.b{color:#111;-webkit-text-stroke:.6px #111}
+.co{position:absolute;font-size:10px;font-weight:700;z-index:1}
+.co.r{top:2px;left:3px}.co.f{bottom:1px;right:4px}
+.sq.l .co{color:var(--dk)}.sq.d .co{color:var(--lt)}
+#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.seg button{border:0;border-radius:0}
+.cols{display:flex;gap:6px;margin-left:auto}
+.cols button{width:44px;padding:0;display:grid;place-items:center}
+.cols i{width:22px;height:22px;border-radius:50%;display:block}
+.cols button[aria-pressed=true]{background:var(--card);border:3px solid var(--ink)}
+.help{margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;font-size:15px}
+.help b{color:var(--ink)}.help ul{margin:6px 0 0;padding-left:20px}.help li{margin:3px 0}
+.turn{font-size:14px;color:var(--mut);margin-left:2px}
+@media(max-width:420px){.cols{margin-left:0}}
+</style>
+</head>
+<body>
+<main>
+<h1>กระดานหมากรุก วาดลูกศรได้</h1>
+<p class="sub">ลากนิ้วระหว่างช่องเพื่อวาดลูกศร แตะช่องเพื่อทำช่องสี เหมือนในคลิป</p>
+
+<div class="wrap" id="wrap">
+  <div id="board"></div>
+  <svg id="ov" viewBox="0 0 8 8"></svg>
+</div>
+
+<div class="bar">
+  <div class="seg" role="group" aria-label="โหมด">
+    <button id="mMove" aria-pressed="true">♟ เดินหมาก</button>
+    <button id="mDraw" aria-pressed="false">➚ วาดลูกศร</button>
+  </div>
+  <div class="cols" role="group" aria-label="สี" id="cols"></div>
+</div>
+<div class="bar">
+  <button id="bUndo">ย้อนวาด</button>
+  <button id="bClear">ล้างลูกศร</button>
+  <button id="bBack">ย้อนตา</button>
+  <button id="bFlip">หมุนกระดาน</button>
+  <button id="bReset">เริ่มใหม่</button>
+  <span class="turn" id="turn"></span>
+</div>
+
+<div class="help">
+  <b>วิธีใช้บนมือถือ</b>
+  <ul>
+    <li>โหมด <b>วาดลูกศร</b>: ลากนิ้วจากช่องหนึ่งไปอีกช่อง = ลูกศร (ม้าจะได้ลูกศรหักมุมแบบตัว L) แตะช่องเดียว = ทำช่องสี</li>
+    <li>โหมด <b>เดินหมาก</b>: แตะตัวหมากแล้วแตะช่องปลายทาง หรือลากตัวหมากไปวางได้เลย</li>
+    <li>ไม่อยากสลับโหมด? ในโหมดเดินหมาก <b>กดค้างครึ่งวิ</b> แล้วลาก ก็วาดลูกศรได้เหมือนกัน</li>
+    <li>วาดลูกศรเดิมซ้ำ = ลบลูกศรนั้น เดินหมากแล้วลูกศรจะหายเอง (เหมือนในคลิป) บนคอมคลิกขวาลากได้ด้วย</li>
+  </ul>
+</div>
+</main>
+
+<script>
+{
+const G={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
+const COLS=[['#f5a524','ส้ม'],['#e0533f','แดง'],['#3fae5a','เขียว'],['#3b8fe0','ฟ้า']];
+const START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+let pos,hist,turn,flip=false,mode='move',col=COLS[0][0],sel=null,last=null;
+let arrows=[],marks={},drawLog=[];
+const board=document.getElementById('board'),ov=document.getElementById('ov'),wrap=document.getElementById('wrap');
+
+function parse(f){const p=[];for(const row of f.split('/')){for(const c of row){if(/\d/.test(c))for(let i=0;i<+c;i++)p.push(null);else p.push(c)}}return p}
+function reset(){pos=parse(START);hist=[];turn='w';sel=null;last=null;arrows=[];marks={};drawLog=[];render()}
+const isW=c=>c&&c===c.toUpperCase();
+const sqName=i=>'abcdefgh'[i%8]+(8-Math.floor(i/8));
+
+/* ---- basic pseudo-legal moves (no check detection) ---- */
+function moves(i){
+  const pc=pos[i];if(!pc)return[];const w=isW(pc),t=pc.toLowerCase(),r=Math.floor(i/8),c=i%8,out=[];
+  const at=(rr,cc)=>rr>=0&&rr<8&&cc>=0&&cc<8?rr*8+cc:-1;
+  const enemy=j=>pos[j]&&isW(pos[j])!==w;
+  const ray=(dirs,one)=>{for(const[dr,dc]of dirs){let rr=r+dr,cc=c+dc;while(true){const j=at(rr,cc);if(j<0)break;if(!pos[j])out.push(j);else{if(enemy(j))out.push(j);break}if(one)break;rr+=dr;cc+=dc}}};
+  const D=[[1,1],[1,-1],[-1,1],[-1,-1]],S=[[1,0],[-1,0],[0,1],[0,-1]];
+  if(t==='n')ray([[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]],true);
+  else if(t==='b')ray(D);else if(t==='r')ray(S);else if(t==='q')ray(D.concat(S));
+  else if(t==='k'){ray(D.concat(S),true);
+    const home=w?7:0;if(r===home&&c===4){
+      const rk=w?'R':'r';
+      if(pos[home*8+7]===rk&&!pos[home*8+5]&&!pos[home*8+6])out.push(home*8+6);
+      if(pos[home*8]===rk&&!pos[home*8+1]&&!pos[home*8+2]&&!pos[home*8+3])out.push(home*8+2);}}
+  else if(t==='p'){const d=w?-1:1,j=at(r+d,c);
+    if(j>=0&&!pos[j]){out.push(j);const j2=at(r+2*d,c);if((w?r===6:r===1)&&!pos[j2])out.push(j2)}
+    for(const dc of[-1,1]){const k=at(r+d,c+dc);if(k<0)continue;if(enemy(k))out.push(k);
+      else if(last&&last.ep===k)out.push(k)}}
+  return out;
+}
+function doMove(a,b){
+  if(!moves(a).includes(b))return false;
+  hist.push({pos:pos.slice(),turn,last});
+  const pc=pos[a],t=pc.toLowerCase();let ep=-1;
+  if(t==='p'&&last&&last.ep===b)pos[b+(isW(pc)?8:-8)]=null;
+  if(t==='p'&&Math.abs(a-b)===16)ep=(a+b)/2;
+  if(t==='k'&&Math.abs(a-b)===2){const rs=b>a?a+3:a-4,rd=b>a?a+1:a-1;pos[rd]=pos[rs];pos[rs]=null}
+  pos[b]=pc;pos[a]=null;
+  if(t==='p'&&(b<8||b>55))pos[b]=isW(pc)?'Q':'q';
+  turn=turn==='w'?'b':'w';last={a,b,ep};sel=null;arrows=[];marks={};drawLog=[];
+  render();return true;
+}
+
+/* ---- render ---- */
+function render(){
+  const tgt=sel!=null?moves(sel):[];let h='';
+  for(let v=0;v<64;v++){
+    const i=flip?63-v:v,r=Math.floor(i/8),c=i%8,pc=pos[i];
+    const cls=['sq',(r+c)%2?'d':'l'];
+    if(last&&(i===last.a||i===last.b))cls.push('last');if(i===sel)cls.push('sel');
+    h+=`<div class="${cls.join(' ')}" data-i="${i}"><span class="hl"${marks[i]?` style="background:${marks[i]}cc"`:''}></span>`;
+    if(v%8===0)h+=`<span class="co r">${8-r}</span>`;
+    if(v>=56)h+=`<span class="co f">${'abcdefgh'[c]}</span>`;
+    if(tgt.includes(i))h+=pc?'<span class="cap"></span>':'<span class="dot"></span>';
+    if(pc)h+=`<span class="pc ${isW(pc)?'w':'b'}">${G[pc.toLowerCase()]}︎</span>`;
+    h+='</div>';
+  }
+  board.innerHTML=h;drawArrows();
+  document.getElementById('turn').textContent=turn==='w'?'ตาขาวเดิน':'ตาดำเดิน';
+}
+const xy=i=>{const v=flip?63-i:i;return[v%8+.5,Math.floor(v/8)+.5]};
+function arrowPath(a,b){
+  const[x1,y1]=xy(a),[x2,y2]=xy(b),dx=x2-x1,dy=y2-y1;
+  const knight=(Math.abs(dx)===1&&Math.abs(dy)===2)||(Math.abs(dx)===2&&Math.abs(dy)===1);
+  const pts=[[x1,y1]];
+  if(knight)pts.push(Math.abs(dy)>Math.abs(dx)?[x1,y2]:[x2,y1]);
+  pts.push([x2,y2]);return pts;
+}
+function arrowSvg(a,b,color,op){
+  const pts=arrowPath(a,b),n=pts.length,[px,py]=pts[n-2],[ex,ey]=pts[n-1];
+  const L=Math.hypot(ex-px,ey-py),ux=(ex-px)/L,uy=(ey-py)/L,head=.42,hw=.27,sw=.17;
+  const tipX=ex-ux*.12,tipY=ey-uy*.12,bx=tipX-ux*head,by=tipY-uy*head;
+  const line=pts.slice(0,-1).map(p=>p.join(',')).concat([`${bx},${by}`]);
+  // pull the start in a bit from the centre of the first square
+  const[sx,sy]=pts[0],[nx,ny]=pts[1],sl=Math.hypot(nx-sx,ny-sy);
+  line[0]=`${sx+(nx-sx)/sl*.22},${sy+(ny-sy)/sl*.22}`;
+  return `<g opacity="${op}"><polyline points="${line.join(' ')}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linejoin="miter"/>`+
+    `<polygon points="${tipX},${tipY} ${bx-uy*hw},${by+ux*hw} ${bx+uy*hw},${by-ux*hw}" fill="${color}"/></g>`;
+}
+let preview=null;
+function drawArrows(){
+  let s=arrows.map(a=>arrowSvg(a.a,a.b,a.c,.85)).join('');
+  if(preview&&preview.a!==preview.b)s+=arrowSvg(preview.a,preview.b,col,.55);
+  ov.innerHTML=s;
+}
+
+/* ---- annotations ---- */
+function toggleArrow(a,b){
+  const k=arrows.findIndex(x=>x.a===a&&x.b===b);
+  drawLog.push({arrows:arrows.slice(),marks:{...marks}});
+  if(k>=0&&arrows[k].c===col)arrows.splice(k,1);else{if(k>=0)arrows.splice(k,1);arrows.push({a,b,c:col})}
+  drawArrows();
+}
+function toggleMark(i){
+  drawLog.push({arrows:arrows.slice(),marks:{...marks}});
+  if(marks[i]===col)delete marks[i];else marks[i]=col;render();
+}
+
+/* ---- pointer handling ---- */
+function sqAt(e){
+  const r=wrap.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*8),y=Math.floor((e.clientY-r.top)/r.height*8);
+  if(x<0||x>7||y<0||y>7)return null;const v=y*8+x;return flip?63-v:v;
+}
+let g=null,ghost=null;
+wrap.addEventListener('contextmenu',e=>e.preventDefault());
+wrap.addEventListener('pointerdown',e=>{
+  const i=sqAt(e);if(i==null)return;wrap.setPointerCapture(e.pointerId);
+  const draw=mode==='draw'||e.button===2;
+  g={i,draw,id:e.pointerId,x:e.clientX,y:e.clientY,drag:false,timer:null};
+  if(draw){preview={a:i,b:i};return}
+  if(!g.draw)g.timer=setTimeout(()=>{if(g&&!g.drag){g.draw=true;preview={a:g.i,b:g.i};if(navigator.vibrate)try{navigator.vibrate(15)}catch(_){}}},450);
+});
+wrap.addEventListener('pointermove',e=>{
+  if(!g||e.pointerId!==g.id)return;const i=sqAt(e);
+  if(g.draw){if(i!=null&&preview.b!==i){preview.b=i;drawArrows()}return}
+  if(!g.drag&&Math.hypot(e.clientX-g.x,e.clientY-g.y)>8){
+    clearTimeout(g.timer);
+    if(pos[g.i]&&(isW(pos[g.i])?'w':'b')===turn){g.drag=true;sel=g.i;render();
+      const el=board.querySelector(`[data-i="${g.i}"] .pc`);
+      if(el){ghost=el.cloneNode(true);const sz=wrap.clientWidth/8;
+        Object.assign(ghost.style,{position:'fixed',zIndex:9,pointerEvents:'none',fontSize:sz*1.1+'px',transform:'translate(-50%,-60%)'});
+        document.body.appendChild(ghost);el.style.opacity=.3}}
+    else g.drag='none';
+  }
+  if(ghost){ghost.style.left=e.clientX+'px';ghost.style.top=e.clientY+'px'}
+});
+function end(e){
+  if(!g||e.pointerId!==g.id)return;clearTimeout(g.timer);const i=sqAt(e);
+  if(ghost){ghost.remove();ghost=null}
+  if(g.draw){preview=null;if(i==null)drawArrows();else if(i===g.i)toggleMark(i);else toggleArrow(g.i,i)}
+  else if(g.drag===true){if(i==null||i===g.i||!doMove(g.i,i))render()}
+  else if(!g.drag&&i!=null)tap(i);
+  g=null;
+}
+wrap.addEventListener('pointerup',end);
+wrap.addEventListener('pointercancel',e=>{if(ghost){ghost.remove();ghost=null}g=null;preview=null;render()});
+function tap(i){
+  if(sel!=null&&sel!==i&&doMove(sel,i))return;
+  if(pos[i]&&(isW(pos[i])?'w':'b')===turn&&sel!==i)sel=i;
+  else{sel=null;if(Object.keys(marks).length||arrows.length){drawLog.push({arrows:arrows.slice(),marks:{...marks}});arrows=[];marks={}}}
+  render();
+}
+
+/* ---- toolbar ---- */
+const $=id=>document.getElementById(id);
+function setMode(m){mode=m;$('mMove').setAttribute('aria-pressed',m==='move');$('mDraw').setAttribute('aria-pressed',m==='draw');sel=null;render()}
+$('mMove').onclick=()=>setMode('move');$('mDraw').onclick=()=>setMode('draw');
+$('cols').innerHTML=COLS.map(([c,n],k)=>`<button data-c="${c}" aria-label="สี${n}" aria-pressed="${k===0}"><i style="background:${c}"></i></button>`).join('');
+$('cols').onclick=e=>{const b=e.target.closest('button');if(!b)return;col=b.dataset.c;
+  for(const x of $('cols').children)x.setAttribute('aria-pressed',x===b)};
+$('bUndo').onclick=()=>{const s=drawLog.pop();if(s){arrows=s.arrows;marks=s.marks;render()}};
+$('bClear').onclick=()=>{if(arrows.length||Object.keys(marks).length){drawLog.push({arrows:arrows.slice(),marks:{...marks}});arrows=[];marks={};render()}};
+$('bBack').onclick=()=>{const h=hist.pop();if(h){pos=h.pos;turn=h.turn;last=h.last;sel=null;arrows=[];marks={};drawLog=[];render()}};
+$('bFlip').onclick=()=>{flip=!flip;render()};
+$('bReset').onclick=reset;
+
+reset();
+}
+</script>
+</body>
+</html>
