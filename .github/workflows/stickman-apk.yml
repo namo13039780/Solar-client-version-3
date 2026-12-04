@@ -43,11 +43,45 @@ jobs:
         with:
           name: StickmanBrawl3D-apk
           path: StickmanBrawl3D.apk
-      - name: Publish APK as a release download
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build web game
+        working-directory: stickman-game
+        run: npm ci && npm run build
+      - name: Build Windows exe (portable, no install needed)
+        working-directory: stickman-game/desktop
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          cp -r ../dist app
+          npm ci
+          npm run dist
+          ls out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StickmanBrawl3D-windows
+          path: stickman-game/desktop/out/StickmanBrawl3D.exe
+
+  release:
+    needs: [apk, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish APK + Windows exe as release downloads
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete stickman-apk -y --cleanup-tag || true
-          gh release create stickman-apk StickmanBrawl3D.apk --prerelease \
-            --target "${{ github.sha }}" --title "Stickman Brawl 3D (APK)" \
-            --notes "ดาวน์โหลด StickmanBrawl3D.apk แล้วติดตั้งบนมือถือ Android"
+          ls -la
+          gh release delete stickman-apk -y --cleanup-tag -R "${{ github.repository }}" || true
+          gh release create stickman-apk StickmanBrawl3D.apk StickmanBrawl3D.exe --prerelease \
+            -R "${{ github.repository }}" --target "${{ github.sha }}" --title "Stickman Brawl 3D (Android + Windows)" \
+            --notes "Android: StickmanBrawl3D.apk • Windows: StickmanBrawl3D.exe (ดับเบิลคลิกเล่นได้เลย ไม่ต้องติดตั้ง)"

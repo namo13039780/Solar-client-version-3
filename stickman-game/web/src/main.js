@@ -12,6 +12,9 @@ const $ = (id) => document.getElementById(id);
 // iOS Safari: stop pinch-zoom / double-tap zoom from hijacking the game controls
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault());
+// PC = a mouse and no touch screen: mouse-look controls and no on-screen joystick
+const isPC = !matchMedia('(pointer: coarse)').matches && !('ontouchstart' in window);
+if (isPC) document.body.classList.add('pc');
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
 if (isIOS && !standalone) $('iosHint').classList.remove('hidden');
@@ -189,8 +192,10 @@ class Game {
     const stick = $('stick'), knob = $('knob');
     stick.style.pointerEvents = 'none';
     const R = 60;
+    if (isPC) this.initMouse(cv);
     cv.addEventListener('pointerdown', (e) => {
       unlockAudio();
+      if (isPC) return;
       if (e.clientX < innerWidth * 0.4 && this.joy.id === null && e.pointerType !== 'mouse') {
         this.joy.id = e.pointerId; this.joy.ox = e.clientX; this.joy.oy = e.clientY;
         stick.style.left = (e.clientX - 70) + 'px'; stick.style.top = (e.clientY - 70) + 'px'; stick.style.bottom = 'auto';
@@ -237,8 +242,31 @@ class Game {
       if (e.code === 'KeyF' || e.code === 'KeyJ') this.action('atk');
       if (e.code === 'KeyE' || e.code === 'KeyK') this.action('use');
       if (e.code === 'KeyV') { this.fps = !this.fps; localStorage.setItem('view', this.fps ? 'fp' : 'tp'); }
+      const n = '12345'.indexOf(e.key);
+      if (n >= 0 && this.vote) { this.myVote = n; this.net.send({ t: 'vote', m: n }); this.lastVoteKey = ''; }   // vote with 1-5
+      if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
     });
     addEventListener('keyup', (e) => { this.keys[e.code] = false; });
+  }
+
+  // PC: click to capture the mouse (pointer lock) then move to look, left click hit, right click item
+  initMouse(cv) {
+    const locked = () => document.pointerLockElement === cv;
+    cv.addEventListener('contextmenu', (e) => e.preventDefault());
+    cv.addEventListener('mousedown', (e) => {
+      unlockAudio();
+      if (!locked()) { cv.requestPointerLock?.(); return; }
+      if (e.button === 0) this.action('atk');
+      else if (e.button === 2) this.action('use');
+    });
+    document.addEventListener('mousemove', (e) => {
+      if (!locked()) return;
+      const sens = 0.0025;
+      this.yaw -= e.movementX * sens;
+      this.pitch = Math.max(-0.2, Math.min(1.2, this.pitch + e.movementY * sens));
+      this.fpPitch = Math.max(-1.3, Math.min(1.3, this.fpPitch - e.movementY * sens));
+    });
+    document.addEventListener('pointerlockchange', () => { $('pcHint').classList.toggle('locked', locked()); });
   }
 
   action(kind) {
@@ -508,7 +536,7 @@ class Game {
     MAPS.forEach((mp, i) => {
       const b = document.createElement('button');
       b.className = i === this.myVote ? 'mine' : '';
-      b.innerHTML = `<b>${mp.emoji} ${v[i]}</b>${mp.name}`;
+      b.innerHTML = `<b>${isPC ? `[${i + 1}] ` : ''}${mp.emoji} ${v[i]}</b>${mp.name}`;
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.myVote = i; this.net.send({ t: 'vote', m: i }); this.lastVoteKey = ''; });
       box.appendChild(b);
     });

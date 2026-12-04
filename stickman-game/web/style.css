@@ -67,3 +67,12 @@ details { margin-top: 10px; opacity: .9; }
 #voteBtns button { flex: 1 1 0; width: auto; margin: 0; padding: 3px 2px; font-size: 9px; line-height: 1.15; background: rgba(255,255,255,.15); border: 2px solid transparent; border-radius: 7px; overflow: hidden; }
 #voteBtns button.mine { border-color: #ffcc33; background: rgba(255,204,51,.3); }
 #voteBtns button b { display: block; font-size: 13px; }
+
+/* PC (mouse + keyboard) */
+#pcHint { display: none; }
+body.pc #stick, body.pc #bAtk, body.pc #bJump { display: none; }
+body.pc #pcHint { display: block; position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.55); padding: 6px 14px; border-radius: 10px; font-size: 13px; white-space: nowrap; pointer-events: none; }
+body.pc #pcHint.locked { opacity: .45; }
+body.pc #pcHint.locked b { display: none; }
+body.pc .rb.item { bottom: 40px; right: 10px; pointer-events: none; }
+@media (orientation: portrait) { body.pc #rotate { display: none; } }

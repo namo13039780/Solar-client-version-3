@@ -18,4 +18,5 @@ t = Image.open(tnt).convert('RGBA').resize((170, 170), Image.LANCZOS)
 im.alpha_composite(t, (300, 190))
 for folder, size in [('xxxhdpi', 192), ('xxhdpi', 144), ('xhdpi', 96), ('hdpi', 72), ('mdpi', 48)]:
     im.resize((size, size), Image.LANCZOS).save(f'{res}/mipmap-{folder}/ic_launcher.png')
+im.save(f'{res}/../../../../../desktop/icon.png')  # Windows app icon (512px)
 print('icons ok')

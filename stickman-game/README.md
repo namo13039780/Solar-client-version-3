@@ -38,6 +38,12 @@
 เปิด https://namo13039780.github.io/Solar-client-version-3/ ใน Safari แล้วกดแชร์ → "เพิ่มไปยังหน้าจอโฮม" จะเล่นเต็มจอเหมือนแอป
 เล่นห้องเดียวกับเพื่อนที่ใช้ APK บน Android ได้ (ใช้รหัสห้องเหมือนกัน)
 
+## PC (Windows)
+ดาวน์โหลด `StickmanBrawl3D.exe` จากหน้า Releases เดียวกับ APK แล้วดับเบิลคลิกเล่นได้เลย (ไม่ต้องติดตั้ง)
+ถ้า Windows ขึ้น "Windows protected your PC" ให้กด More info → Run anyway (แอปไม่ได้เซ็นชื่อ)
+คลิกที่จอเพื่อจับเมาส์ • WASD เดิน • เมาส์หันมอง • คลิกซ้ายตี • คลิกขวา/E ใช้ไอเทม • Space กระโดด • V มุมกล้อง • 1-5 โหวตแมพ • F11 เต็มจอ • Esc ปล่อยเมาส์
+Mac/Linux เล่นผ่านเว็บเวอร์ชันได้
+
 ## ไฟล์ APK
 GitHub Actions (`.github/workflows/stickman-apk.yml`) สร้าง APK ให้อัตโนมัติทุกครั้งที่แก้ไฟล์ในโฟลเดอร์นี้
 ดาวน์โหลดได้จากหน้า Releases (`stickman-apk`) หรือ Actions → stickman-apk → Artifacts
