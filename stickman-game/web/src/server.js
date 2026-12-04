@@ -334,6 +334,10 @@ export class Server {
     o.pos = randomSpawn(); o.v = { x: 0, y: 0, z: 0 };
     this.send(o.id, { t: 'tp', p: [o.pos.x, o.pos.y, o.pos.z] });
     this.send(o.id, { t: 'newItem', item: o.item });
+    if (o.item === 'nuke') {   // everyone hears the siren when somebody gets the nuke
+      this.fx({ k: 'nukeget', id: o.id });
+      this.feed(`☢️ ${o.name} ได้นิวเคลียร์!`);
+    }
   }
 
   // ---------- simulation ----------

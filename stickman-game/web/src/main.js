@@ -339,6 +339,10 @@ class Game {
         sfx.siren();
         this.showCenter(`☢️ ${pl ? pl.s.n : ''} กำลังทิ้งนิวเคลียร์!`, m.time);
         break;
+      case 'nukeget':
+        sfx.nukeSiren();
+        this.showCenter(m.id === this.localId ? '☢️ คุณได้นิวเคลียร์!' : `☢️ ${pl ? pl.s.n : ''} ได้นิวเคลียร์!`, 3);
+        break;
       case 'nukeboom': {
         // the bomb lands in front of the thrower so they get to watch the mushroom cloud
         const ry = pl ? pl.ry : 0;

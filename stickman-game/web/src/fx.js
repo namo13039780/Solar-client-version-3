@@ -2,28 +2,39 @@
 import * as THREE from 'three';
 import { itemTextures } from './stickman.js';
 import { groundAt } from './world.js';
-import { swordSound } from './config.js';
+import { swordSound, nukeSiren } from './config.js';
 
 // ---------- tiny synth (no audio files needed) ----------
 let actx = null;
 export function unlockAudio() {
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) { /* no audio */ }
-  if (actx && !swordBuf && !swordLoading) {   // decode the sword swing mp3 once
-    swordLoading = true;
-    fetch(swordSound).then(r => r.arrayBuffer())
-      .then(b => new Promise((ok, bad) => actx.decodeAudioData(b, ok, bad)))
-      .then(buf => { swordBuf = buf; }).catch(() => { swordLoading = false; });
-  }
+  if (actx) for (const k in clips) loadClip(k);
 }
-let swordBuf = null, swordLoading = false;
-function playSword(vol) {
-  if (actx && swordBuf) {
+// mp3 clips decoded once into WebAudio buffers (falls back to <audio> until decoded)
+const clips = { sword: { url: swordSound }, siren: { url: nukeSiren } };
+function loadClip(k) {
+  const c = clips[k];
+  if (c.buf || c.loading) return;
+  c.loading = true;
+  fetch(c.url).then(r => r.arrayBuffer())
+    .then(b => new Promise((ok, bad) => actx.decodeAudioData(b, ok, bad)))
+    .then(buf => { c.buf = buf; }).catch(() => { c.loading = false; });
+}
+function playClip(k, vol) {
+  const c = clips[k];
+  if (actx && c.buf) {
     const s = actx.createBufferSource(), g = actx.createGain();
-    s.buffer = swordBuf; g.gain.value = vol;
+    s.buffer = c.buf; g.gain.value = vol;
     s.connect(g).connect(actx.destination); s.start();
-  } else {
-    try { const a = new Audio(swordSound); a.volume = vol; a.play().catch(() => {}); } catch (e) { /* ignore */ }
+    return { stop: () => { try { s.stop(); } catch (e) { /* already stopped */ } } };
   }
+  try { const a = new Audio(c.url); a.volume = vol; a.play().catch(() => {}); return { stop: () => a.pause() }; } catch (e) { return { stop() {} }; }
+}
+function playSword(vol) { playClip('sword', vol); }
+let sirenPlaying = null;
+function playSiren() {           // one siren at a time; a new nuke restarts it
+  sirenPlaying?.stop();
+  sirenPlaying = playClip('siren', 0.8);
 }
 function tone(freq, dur, type = 'sine', vol = 0.2, when = 0, slide = 0) {
   if (!actx) return;
@@ -57,6 +68,7 @@ export const sfx = {
   nuke: () => { noise(3.5, 1, 300); tone(50, 3, 'sine', 0.6, 0, 20); },
   buzz: () => { tone(120, 0.6, 'sawtooth', 0.12); tone(122, 0.6, 'square', 0.06); },
   sword: (vol = 1) => playSword(vol),
+  nukeSiren: () => playSiren(),
   pop: () => tone(600, 0.1, 'sine', 0.15, 0, 1200),
 };
 

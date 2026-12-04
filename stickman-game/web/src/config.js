@@ -8,6 +8,7 @@ import nukeImg from '../assets/nuke.png';
 import clipperImg from '../assets/clipper.png';
 import swordImg from '../assets/sword.png';
 export { default as swordSound } from '../assets/sword-swing.mp3';
+export { default as nukeSiren } from '../assets/nuke-siren.mp3';   // first 20 s of the siren
 
 export const MAX_HP = 100;
 export const GRAVITY = 25;
