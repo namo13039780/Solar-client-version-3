@@ -1,0 +1,41 @@
+name: stickman-apk
+on:
+  push:
+    paths: ['stickman-game/**', '.github/workflows/stickman-apk.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build web game
+        working-directory: stickman-game
+        run: npm ci && npm run build
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build APK
+        working-directory: stickman-game/android
+        run: gradle assembleDebug --no-daemon
+      - run: cp stickman-game/android/app/build/outputs/apk/debug/app-debug.apk StickmanBrawl3D.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StickmanBrawl3D-apk
+          path: StickmanBrawl3D.apk
+      - name: Publish APK as a release download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete stickman-apk -y --cleanup-tag || true
+          gh release create stickman-apk StickmanBrawl3D.apk --prerelease \
+            --target "${{ github.sha }}" --title "Stickman Brawl 3D (APK)" \
+            --notes "ดาวน์โหลด StickmanBrawl3D.apk แล้วติดตั้งบนมือถือ Android"

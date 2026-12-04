@@ -1,0 +1,472 @@
+// Client: menu, input (touch + keyboard), local movement, rendering and HUD.
+import * as THREE from 'three';
+import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA } from './config.js';
+import { BOXES, TREES, stepBody } from './world.js';
+import { Stickman } from './stickman.js';
+import { Effects, sfx, unlockAudio } from './fx.js';
+import { HostNet, ClientNet } from './net.js';
+
+const $ = (id) => document.getElementById(id);
+
+// ---------------- menu ----------------
+let myColor = localStorage.getItem('color') || COLORS[0];
+$('name').value = localStorage.getItem('name') || '';
+for (const c of COLORS) {
+  const d = document.createElement('div');
+  d.style.background = c;
+  if (c === myColor) d.className = 'sel';
+  d.onclick = () => { myColor = c; for (const e of $('colors').children) e.className = ''; d.className = 'sel'; };
+  $('colors').appendChild(d);
+}
+function playerName() {
+  const n = $('name').value.trim() || 'Player' + Math.floor(Math.random() * 100);
+  localStorage.setItem('name', n); localStorage.setItem('color', myColor);
+  return n;
+}
+$('btnHost').onclick = () => start('host');
+$('btnJoin').onclick = () => {
+  const code = $('code').value.trim().toUpperCase();
+  if (code.length !== 5) { $('menuMsg').textContent = 'ใส่รหัสห้อง 5 ตัว'; return; }
+  start('join', code);
+};
+$('btnSolo').onclick = () => start('solo');
+$('bExit').onclick = () => { if (confirm('ออกจากเกม?')) location.reload(); };
+
+let game = null;
+function start(mode, code) {
+  unlockAudio();
+  const name = playerName();
+  $('menuMsg').textContent = '';
+  game = new Game(mode);
+  window.__game = game; // handy for debugging from devtools
+  const opts = { name, color: myColor, onMessage: (m) => game.onMessage(m), onStatus: (s, x) => game.onStatus(s, x) };
+  if (mode === 'join') game.net = new ClientNet({ ...opts, code });
+  else game.net = new HostNet({ ...opts, online: mode === 'host', bots: mode === 'solo' ? 3 : 0 });
+  if (mode !== 'join') game.localId = 'host';
+  $('menu').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  game.renderRoom();
+  try { document.documentElement.requestFullscreen?.().catch(() => {}); } catch (e) { /* ignore */ }
+}
+
+// ---------------- game ----------------
+class Game {
+  constructor(mode) {
+    this.mode = mode;
+    this.localId = null;
+    this.players = new Map();     // id -> { sm, s (latest snapshot), pos, ry }
+    this.me = null;               // my latest snapshot entry
+    this.body = { p: { x: 0, y: 0, z: 0 }, v: { x: 0, y: 0, z: 0 }, onGround: true, kb: 0 };
+    this.ry = 0; this.yaw = 0; this.pitch = 0.35;
+    this.sendT = 0; this.launchedAt = -9;
+    this.feed = [];
+    this.centerMsg = ''; this.centerUntil = 0;
+    this.clock = new THREE.Clock();
+    this.time = 0;
+    this.initScene();
+    this.initInput();
+    this.fx = new Effects(this.scene);
+    this.loop = this.loop.bind(this);
+    requestAnimationFrame(this.loop);
+  }
+
+  // ---------- scene ----------
+  initScene() {
+    const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    r.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    r.setSize(innerWidth, innerHeight);
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFShadowMap;
+    $('game').appendChild(r.domElement);
+    const s = this.scene = new THREE.Scene();
+    s.background = new THREE.Color(0x8fd3ff);
+    s.fog = new THREE.Fog(0x8fd3ff, 60, 130);
+    this.camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 300);
+    addEventListener('resize', () => {
+      r.setSize(innerWidth, innerHeight);
+      this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
+    });
+
+    s.add(new THREE.HemisphereLight(0xffffff, 0x557744, 1.6));
+    const sun = this.sun = new THREE.DirectionalLight(0xffffff, 1.8);
+    sun.position.set(30, 50, 20);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 120 });
+    s.add(sun); s.add(sun.target);
+
+    // ground: grass with a checker so movement is readable
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const x = c.getContext('2d');
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { x.fillStyle = (i + j) % 2 ? '#5fbf4a' : '#57b043'; x.fillRect(i * 32, j * 32, 32, 32); }
+    const gt = new THREE.CanvasTexture(c); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(ARENA / 4, ARENA / 4); gt.colorSpace = THREE.SRGBColorSpace;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(ARENA * 2 + 2, ARENA * 2 + 2), new THREE.MeshLambertMaterial({ map: gt }));
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; s.add(ground);
+    const outside = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: 0x3f8a33 }));
+    outside.rotation.x = -Math.PI / 2; outside.position.y = -0.02; s.add(outside);
+    // road across the middle (for the bus vibe)
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(ARENA * 2, 6), new THREE.MeshLambertMaterial({ color: 0x555a60 }));
+    road.rotation.x = -Math.PI / 2; road.position.set(0, 0.01, 22); road.receiveShadow = true; s.add(road);
+    for (let i = -ARENA + 2; i < ARENA; i += 6) {
+      const l = new THREE.Mesh(new THREE.PlaneGeometry(3, 0.3), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      l.rotation.x = -Math.PI / 2; l.position.set(i, 0.02, 22); s.add(l);
+    }
+    // fence
+    const fenceMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    for (const [w, d, px, pz] of [[ARENA * 2, 0.3, 0, ARENA + 0.6], [ARENA * 2, 0.3, 0, -ARENA - 0.6], [0.3, ARENA * 2, ARENA + 0.6, 0], [0.3, ARENA * 2, -ARENA - 0.6, 0]]) {
+      const f = new THREE.Mesh(new THREE.BoxGeometry(w, 1, d), fenceMat); f.position.set(px, 0.5, pz); s.add(f);
+    }
+    // boxes
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    const mats = {};
+    for (const b of BOXES) {
+      const m = mats[b.color] || (mats[b.color] = new THREE.MeshLambertMaterial({ color: b.color }));
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.scale.set(b.w, b.h, b.d); mesh.position.set(b.x, b.y + b.h / 2, b.z);
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      s.add(mesh);
+    }
+    const leaf = new THREE.MeshLambertMaterial({ color: 0x2f8f3a });
+    for (const [tx, tz] of TREES) {
+      const l = new THREE.Mesh(new THREE.IcosahedronGeometry(2.2, 0), leaf);
+      l.position.set(tx, 4.2, tz); l.castShadow = true; s.add(l);
+    }
+  }
+
+  // ---------- input ----------
+  initInput() {
+    this.joy = { id: null, x: 0, y: 0, ox: 0, oy: 0 };
+    this.look = { id: null, x: 0, y: 0 };
+    this.keys = {};
+    const cv = this.renderer.domElement;
+    const stick = $('stick'), knob = $('knob');
+    stick.style.pointerEvents = 'none';
+    const R = 60;
+    cv.addEventListener('pointerdown', (e) => {
+      unlockAudio();
+      if (e.clientX < innerWidth * 0.4 && this.joy.id === null && e.pointerType !== 'mouse') {
+        this.joy.id = e.pointerId; this.joy.ox = e.clientX; this.joy.oy = e.clientY;
+        stick.style.left = (e.clientX - 70) + 'px'; stick.style.top = (e.clientY - 70) + 'px'; stick.style.bottom = 'auto';
+      } else if (this.look.id === null) {
+        this.look.id = e.pointerId; this.look.x = e.clientX; this.look.y = e.clientY;
+      }
+      cv.setPointerCapture?.(e.pointerId);
+    });
+    cv.addEventListener('pointermove', (e) => {
+      if (e.pointerId === this.joy.id) {
+        let dx = e.clientX - this.joy.ox, dy = e.clientY - this.joy.oy;
+        const d = Math.hypot(dx, dy);
+        if (d > R) { dx *= R / d; dy *= R / d; }
+        this.joy.x = dx / R; this.joy.y = -dy / R;
+        knob.style.left = (45 + dx) + 'px'; knob.style.top = (45 + dy) + 'px';
+      } else if (e.pointerId === this.look.id) {
+        this.yaw -= (e.clientX - this.look.x) * 0.006;
+        this.pitch = Math.max(-0.2, Math.min(1.2, this.pitch + (e.clientY - this.look.y) * 0.004));
+        this.look.x = e.clientX; this.look.y = e.clientY;
+      }
+    });
+    const up = (e) => {
+      if (e.pointerId === this.joy.id) {
+        this.joy.id = null; this.joy.x = this.joy.y = 0;
+        knob.style.left = knob.style.top = '45px';
+        stick.style.left = ''; stick.style.top = ''; stick.style.bottom = '';
+      }
+      if (e.pointerId === this.look.id) this.look.id = null;
+    };
+    cv.addEventListener('pointerup', up);
+    cv.addEventListener('pointercancel', up);
+
+    const btn = (el, fn) => el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); unlockAudio(); fn(); });
+    btn($('bAtk'), () => this.action('atk'));
+    btn($('bItem'), () => this.action('use'));
+    btn($('bJump'), () => { this.jumpQueued = true; });
+
+    addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT') return;
+      this.keys[e.code] = true;
+      if (e.code === 'Space') this.jumpQueued = true;
+      if (e.code === 'KeyF' || e.code === 'KeyJ') this.action('atk');
+      if (e.code === 'KeyE' || e.code === 'KeyK') this.action('use');
+    });
+    addEventListener('keyup', (e) => { this.keys[e.code] = false; });
+  }
+
+  action(kind) {
+    if (!this.net || !this.me || this.me.dead) return;
+    // standing still -> face where the camera looks so you can aim
+    if (Math.hypot(this.inputX || 0, this.inputY || 0) < 0.1) this.ry = this.yaw;
+    this.sendState();
+    this.net.send({ t: kind });
+    if (kind === 'atk') sfx.punch();
+    if (kind === 'use' && this.me) {
+      const ready = this.me.cd <= 0;
+      if (ready && this.me.it === 'phone') sfx.ring();
+      if (ready && this.me.it === 'water') sfx.gulp();
+      if (ready && this.me.it === 'grapes') { sfx.pop(); setTimeout(sfx.hic, 700); }
+    }
+  }
+
+  sendState() {
+    const b = this.body;
+    this.net.send({ t: 'st', p: [+b.p.x.toFixed(3), +b.p.y.toFixed(3), +b.p.z.toFixed(3)], ry: this.ry, mv: this.mv || 0, g: b.onGround ? 1 : 0 });
+  }
+
+  // ---------- network ----------
+  onStatus(s, x) {
+    if (s === 'ready') {
+      if (this.mode === 'host') this.roomText = `ห้อง: <b>${x}</b> • ส่งรหัสให้เพื่อน`;
+      else if (this.mode === 'join') { this.roomText = `ห้อง: <b>${x}</b>`; this.localId = this.net.localId; }
+    } else if (s === 'error') {
+      this.showCenter('⚠️ ' + x, 5);
+      if (this.mode === 'join' && !this.localId) setTimeout(() => location.reload(), 3500);
+    } else this.roomText = s;
+    this.renderRoom();
+  }
+
+  renderRoom() {
+    const el = $('roomInfo');
+    let html = this.roomText || (this.mode === 'solo' ? '🤖 โหมดบอท' : '');
+    el.innerHTML = html;
+    if (this.mode !== 'join') {
+      const b = document.createElement('button');
+      b.textContent = '+🤖'; b.className = 'small';
+      b.style.cssText = 'width:auto;margin:0 0 0 8px;padding:2px 8px;font-size:13px;pointer-events:auto';
+      b.onclick = () => this.net.addBot();
+      el.appendChild(b);
+      el.style.pointerEvents = 'auto';
+    }
+  }
+
+  onMessage(m) {
+    switch (m.t) {
+      case 'snap': this.applySnap(m.ps); break;
+      case 'tp': {
+        const b = this.body; b.p.x = m.p[0]; b.p.y = m.p[1]; b.p.z = m.p[2];
+        b.v.x = b.v.y = b.v.z = 0; b.kb = 0;
+        break;
+      }
+      case 'launch': {
+        const b = this.body; b.v.x = m.v[0]; b.v.y = m.v[1]; b.v.z = m.v[2];
+        b.onGround = false; b.kb = 1.0; b.p.y += 0.05; this.launchedAt = this.time;
+        break;
+      }
+      case 'newItem': this.showCenter(`ได้ไอเทมใหม่: ${ITEMS[m.item].name}!`, 2.5); break;
+      case 'feed':
+        this.feed.unshift({ msg: m.msg, until: this.time + 5 });
+        this.feed.length = Math.min(this.feed.length, 5);
+        break;
+      case 'fx': this.onFx(m); break;
+    }
+  }
+
+  onFx(m) {
+    const cam = this.camera.position;
+    const pl = this.players.get(m.id);
+    const head = pl ? new THREE.Vector3(pl.pos.x, pl.pos.y + 2.2, pl.pos.z) : null;
+    switch (m.k) {
+      case 'tnt': this.fx.tnt(m.id, m.p, m.v); break;
+      case 'boom': this.fx.boom(m.id, m.p, cam); break;
+      case 'warn': this.fx.warn(m.id, m.p, m.d, m.time, m.len); break;
+      case 'bus': this.fx.bus(m.id, m.p, m.d, m.speed, m.len, cam); break;
+      case 'hit':
+        if (head) this.fx.floatText(head, '-' + m.n, '#ff5555');
+        if (m.id === this.localId) { sfx.hit(); this.hurtFlash = 0.3; }
+        break;
+      case 'immune': if (head) this.fx.floatText(head, 'อมตะ! 🥴', '#b6ff4d'); break;
+      case 'say': if (head) this.fx.floatText(head, m.s, '#ffffff'); break;
+      case 'grab': if (m.b === this.localId) this.showCenter('โดนจับ! 😱', 1.5); break;
+    }
+  }
+
+  applySnap(ps) {
+    const seen = new Set();
+    for (const s of ps) {
+      seen.add(s.id);
+      let pl = this.players.get(s.id);
+      if (!pl) {
+        pl = { sm: new Stickman(this.scene, s.c, s.n), pos: new THREE.Vector3(...s.p), ry: s.ry };
+        this.players.set(s.id, pl);
+      }
+      pl.s = s;
+      pl.sm.setItem(s.it);
+      if (s.id === this.localId) {
+        const was = this.me;
+        this.me = s;
+        if (was && !was.dead && s.dead) this.showCenter('', 0);
+      }
+    }
+    for (const [id, pl] of this.players) if (!seen.has(id)) { pl.sm.dispose(); this.players.delete(id); }
+    this.board = ps;
+  }
+
+  showCenter(msg, sec) { this.centerMsg = msg; this.centerUntil = this.time + sec; }
+
+  // ---------- per-frame ----------
+  loop() {
+    requestAnimationFrame(this.loop);
+    const dt = Math.min(0.05, this.clock.getDelta());
+    this.time += dt;
+    this.updateLocal(dt);
+    this.updatePlayers(dt);
+    this.fx.update(dt);
+    this.updateCamera(dt);
+    this.updateHud();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  updateLocal(dt) {
+    const me = this.me, b = this.body;
+    let ix = this.joy.x, iy = this.joy.y;
+    const k = this.keys;
+    if (k.KeyW || k.ArrowUp) iy += 1;
+    if (k.KeyS || k.ArrowDown) iy -= 1;
+    if (k.KeyA || k.ArrowLeft) ix -= 1;
+    if (k.KeyD || k.ArrowRight) ix += 1;
+    if (k.KeyQ) this.yaw += dt * 2.5;
+    if (k.KeyR) this.yaw -= dt * 2.5;
+    const il = Math.hypot(ix, iy);
+    if (il > 1) { ix /= il; iy /= il; }
+    this.inputX = ix; this.inputY = iy;
+    if (!me) return;
+
+    const grabbed = me.gb && this.time - this.launchedAt > 0.6;
+    if (me.dead) {
+      b.v.x = b.v.z = 0; this.mv = 0;
+    } else if (grabbed) {
+      const g = this.players.get(me.gb);
+      if (g) {
+        const fx = Math.sin(g.ry), fz = Math.cos(g.ry);
+        b.p.x = g.pos.x + fx * 1.6; b.p.y = g.pos.y + 2.2; b.p.z = g.pos.z + fz * 1.6;
+      }
+      b.v.x = b.v.y = b.v.z = 0; b.kb = 0; this.mv = 0;
+    } else {
+      const buffed = me.wb > 0, drunk = me.db > 0;
+      const speed = BASE_SPEED * (buffed ? ITEMS.water.speedMul : 1);
+      const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+      let mx = fx * iy - fz * ix, mz = fz * iy + fx * ix;
+      if (drunk && (mx || mz)) { // wobbly drunk walking
+        const a = Math.sin(this.time * 1.7) * 0.7, c = Math.cos(a), s = Math.sin(a);
+        [mx, mz] = [mx * c - mz * s, mx * s + mz * c];
+      }
+      if (b.kb > 0) {
+        b.kb -= dt;
+        b.v.x += (mx * speed - b.v.x) * dt * 0.8;
+        b.v.z += (mz * speed - b.v.z) * dt * 0.8;
+        if (b.onGround && b.kb < 0.7) b.kb = 0;
+      } else if (b.onGround) {
+        b.v.x = mx * speed; b.v.z = mz * speed;
+      } else {
+        b.v.x += (mx * speed - b.v.x) * Math.min(1, dt * 6);
+        b.v.z += (mz * speed - b.v.z) * Math.min(1, dt * 6);
+      }
+      if (this.jumpQueued && b.onGround) {
+        b.v.y = JUMP_V * (buffed ? Math.sqrt(ITEMS.water.jumpMul) : 1);
+        b.onGround = false;
+      }
+      if (mx || mz) {
+        const want = Math.atan2(mx, mz);
+        let d = want - this.ry; d = Math.atan2(Math.sin(d), Math.cos(d));
+        this.ry += d * Math.min(1, dt * 12);
+      }
+      stepBody(b, dt);
+      this.mv = Math.hypot(b.v.x, b.v.z) / BASE_SPEED;
+    }
+    this.jumpQueued = false;
+    this.sendT -= dt;
+    if (this.sendT <= 0) { this.sendT = 1 / 20; this.sendState(); }
+  }
+
+  updatePlayers(dt) {
+    for (const [id, pl] of this.players) {
+      const s = pl.s;
+      const isMe = id === this.localId;
+      if (isMe) {
+        pl.pos.set(this.body.p.x, this.body.p.y, this.body.p.z);
+        pl.ry = this.ry;
+      } else {
+        const tx = s.p[0], ty = s.p[1], tz = s.p[2];
+        const d = Math.hypot(tx - pl.pos.x, ty - pl.pos.y, tz - pl.pos.z);
+        if (d > 12) pl.pos.set(tx, ty, tz);
+        else pl.pos.lerp(new THREE.Vector3(tx, ty, tz), Math.min(1, dt * 14));
+        let dr = s.ry - pl.ry; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
+        pl.ry += dr * Math.min(1, dt * 12);
+      }
+      pl.sm.group.position.copy(pl.pos);
+      pl.sm.group.rotation.y = pl.ry;
+      const st = isMe ? { ...s, mv: this.mv, g: this.body.onGround } : s;
+      pl.sm.update(dt, st, !isMe);
+    }
+  }
+
+  updateCamera(dt) {
+    const p = this.body.p;
+    const me = this.me;
+    const dist = me && me.wb > 0 ? 7.5 : 6;
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const target = new THREE.Vector3(p.x, p.y + 1.6, p.z);
+    const want = new THREE.Vector3(p.x - fx * dist * cp, p.y + 1.6 + dist * sp, p.z - fz * dist * cp);
+    if (want.y < 0.3) want.y = 0.3;
+    // pull the camera in front of walls/boxes so the player stays visible
+    const dir = want.clone().sub(target), len = dir.length(); dir.divideScalar(len);
+    for (let d = 0.6; d < len; d += 0.25) {
+      const px = target.x + dir.x * d, py = target.y + dir.y * d, pz = target.z + dir.z * d;
+      if (BOXES.some(k => Math.abs(px - k.x) < k.w / 2 + 0.2 && Math.abs(pz - k.z) < k.d / 2 + 0.2 && py > k.y - 0.2 && py < k.y + k.h + 0.2)) {
+        want.copy(target).addScaledVector(dir, Math.max(0.6, d - 0.4));
+        break;
+      }
+    }
+    this.camera.position.lerp(want, Math.min(1, dt * 12));
+    this.camera.lookAt(target);
+    if (me && me.db > 0) this.camera.rotation.z += Math.sin(this.time * 1.3) * 0.12; // drunk camera
+    if (this.fx.shake > 0) {
+      const s = this.fx.shake;
+      this.camera.position.x += (Math.random() - 0.5) * s; this.camera.position.y += (Math.random() - 0.5) * s;
+    }
+    this.sun.position.set(p.x + 30, 50, p.z + 20);
+    this.sun.target.position.set(p.x, 0, p.z);
+  }
+
+  updateHud() {
+    const me = this.me;
+    if (!me) return;
+    $('hpBar').style.width = me.hp + '%';
+    $('hpBar').style.background = me.hp > 50 ? 'linear-gradient(#5f5,#2b2)' : me.hp > 25 ? 'linear-gradient(#fd5,#c90)' : 'linear-gradient(#f66,#c22)';
+    $('hpText').textContent = Math.ceil(me.hp);
+
+    const buffs = [];
+    if (me.wb > 0) buffs.push(`💧 น้ำสิงห์ x4 วิ่ง x5 กระโดด • ${Math.ceil(me.wb)}s`);
+    if (me.db > 0) buffs.push(`🥴 เมา (อมตะ) • ${Math.ceil(me.db)}s`);
+    const bh = buffs.map(b => `<div>${b}</div>`).join('');
+    if (bh !== this.lastBuffs) { $('buffs').innerHTML = bh; this.lastBuffs = bh; }
+
+    const it = ITEMS[me.it];
+    if (this.lastItem !== me.it) { $('itemImg').src = it.img; $('itemName').textContent = it.name; this.lastItem = me.it; }
+    $('itemCd').style.display = me.cd > 0 ? 'flex' : 'none';
+    $('itemCd').textContent = me.cd > 0 ? Math.ceil(me.cd) : '';
+    $('bAtk').textContent = me.gr ? '🤾' : me.wb > 0 ? '✊' : '👊';
+
+    let center = '';
+    if (me.dead) center = `💀 คุณตาย\nเกิดใหม่ใน ${me.rs.toFixed(1)}\n(สุ่มไอเทมใหม่)`;
+    else if (me.gb) center = 'โดนจับ! 😱';
+    else if (this.time < this.centerUntil) center = this.centerMsg;
+    if (center !== this.lastCenter) { $('center').textContent = center; this.lastCenter = center; }
+
+    const fh = this.feed.filter(f => f.until > this.time).map(f => `<div>${esc(f.msg)}</div>`).join('');
+    if (fh !== this.lastFeed) { $('feed').innerHTML = fh; this.lastFeed = fh; }
+
+    if (this.board) {
+      const bh2 = [...this.board].sort((a, b) => b.k - a.k).map(p =>
+        `<div style="color:${p.c}"><span>${p.id === this.localId ? '▶ ' : ''}${esc(p.n)}</span><span>${p.k}/${p.d}</span></div>`).join('');
+      if (bh2 !== this.lastBoard) { $('board').innerHTML = '<div><b>ผู้เล่น</b><b>ฆ่า/ตาย</b></div>' + bh2; this.lastBoard = bh2; }
+    }
+    if (this.hurtFlash > 0) {
+      this.hurtFlash -= 1 / 60;
+      this.renderer.domElement.style.filter = `brightness(1.2) sepia(${this.hurtFlash * 2}) saturate(${1 + this.hurtFlash * 6}) hue-rotate(-30deg)`;
+    } else if (me.db > 0) {
+      this.renderer.domElement.style.filter = `hue-rotate(${Math.sin(this.time) * 40}deg) saturate(1.4)`;
+    } else this.renderer.domElement.style.filter = '';
+  }
+}
+
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }

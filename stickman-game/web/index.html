@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Stickman Brawl 3D</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="game"></div>
+
+<!-- main menu -->
+<div id="menu" class="screen">
+  <div class="panel">
+    <h1>STICKMAN BRAWL <span>3D</span></h1>
+    <p class="sub">สู้กับเพื่อน • ตายแล้วได้ของใหม่</p>
+    <label>ชื่อของคุณ <input id="name" maxlength="12" placeholder="Player"></label>
+    <div class="colors" id="colors"></div>
+    <button id="btnHost" class="big">🏠 สร้างห้อง</button>
+    <div class="row">
+      <input id="code" maxlength="5" placeholder="รหัสห้อง" autocapitalize="characters">
+      <button id="btnJoin">🔗 เข้าร่วม</button>
+    </div>
+    <button id="btnSolo">🤖 เล่นกับบอท</button>
+    <p id="menuMsg" class="msg"></p>
+    <details>
+      <summary>ไอเทม</summary>
+      <ul class="items">
+        <li><b>TNT</b> วางลงพื้น ระเบิดรอบตัว 20 ดาเมจ • คูลดาวน์ 5 วิ</li>
+        <li><b>OPPO A5 Pro</b> โทรเรียกรถโรงเรียน ชน 100 ดาเมจ • คูลดาวน์ 10 วิ</li>
+        <li><b>น้ำสิงห์</b> วิ่งเร็ว x4 กระโดด x5 มือยาว จับคนโยน 30 ดาเมจ • บัฟ 1 นาที • คูลดาวน์ 2 นาที</li>
+        <li><b>องุ่นเขียว</b> เมา! อมตะ 20 วิ • คูลดาวน์ 50 วิ</li>
+      </ul>
+    </details>
+  </div>
+</div>
+
+<!-- in-game HUD -->
+<div id="hud" class="hidden">
+  <div id="topLeft">
+    <div id="hpWrap"><div id="hpBar"></div><span id="hpText">100</span></div>
+    <div id="buffs"></div>
+  </div>
+  <div id="roomInfo"></div>
+  <div id="board"></div>
+  <div id="feed"></div>
+  <div id="center"></div>
+  <div id="stick"><div id="knob"></div></div>
+  <div id="btns">
+    <button id="bItem" class="rb item"><img id="itemImg" alt=""><div id="itemCd"></div><span id="itemName"></span></button>
+    <button id="bAtk" class="rb atk">👊</button>
+    <button id="bJump" class="rb jump">⤒</button>
+  </div>
+  <button id="bExit" class="small">✕</button>
+</div>
+<script src="game.js"></script>
+</body>
+</html>

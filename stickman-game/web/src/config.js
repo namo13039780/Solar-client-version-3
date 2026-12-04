@@ -1,0 +1,58 @@
+// Shared game constants (used by the host's authoritative logic and by every client).
+import tntImg from '../assets/tnt.png';
+import phoneImg from '../assets/phone.png';
+import waterImg from '../assets/water.png';
+import grapesImg from '../assets/grapes.png';
+
+export const MAX_HP = 100;
+export const GRAVITY = 25;
+export const BASE_SPEED = 6;
+export const JUMP_V = 9;                 // ~1.6 m jump
+export const RADIUS = 0.4;
+export const HEIGHT = 1.8;
+export const ARENA = 44;                 // half size of the play area
+export const RESPAWN_TIME = 3;
+
+export const PUNCH = { damage: 10, range: 1.9, cooldown: 0.45, knock: 6 };
+
+export const ITEMS = {
+  tnt: {
+    name: 'TNT', img: tntImg, cooldown: 5,
+    damage: 20, radius: 4,
+    desc: 'วางลงพื้น ระเบิด 20 ดาเมจ',
+  },
+  phone: {
+    name: 'OPPO A5 Pro', img: phoneImg, cooldown: 10,
+    damage: 100, callTime: 2, distance: 12, busSpeed: 32, busLen: 80,
+    desc: 'โทรเรียกรถโรงเรียน 100 ดาเมจ',
+  },
+  water: {
+    name: 'น้ำสิงห์', img: waterImg, cooldown: 120,
+    drinkTime: 1.2, buff: 60, speedMul: 4, jumpMul: 5, throwDamage: 30, grabRange: 7,
+    desc: 'วิ่ง x4 กระโดด x5 มือยาว จับโยน 30',
+  },
+  grapes: {
+    name: 'องุ่นเขียว', img: grapesImg, cooldown: 50,
+    eatTime: 1, buff: 20,
+    desc: 'เมา อมตะ 20 วิ',
+  },
+};
+export const ITEM_KEYS = Object.keys(ITEMS);
+export const FIRST_ITEM = 'tnt';
+
+export const COLORS = ['#ff4d4d', '#3d8bff', '#33cc66', '#ffcc00', '#c056ff', '#ff8a00', '#00d5d5', '#ffffff'];
+
+export const PEER_PREFIX = 'stkbrawl3d-';
+// ?peerhost=...&peerport=... lets you use your own PeerJS server instead of the free cloud one
+const q = new URLSearchParams(location.search);
+export const PEER_OPTIONS = {
+  debug: 1,
+  ...(q.get('peerhost') ? { host: q.get('peerhost'), port: +(q.get('peerport') || 9000), path: '/', secure: q.get('peersecure') === '1' } : {}),
+  config: {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:global.stun.twilio.com:3478' },
+    ],
+  },
+};

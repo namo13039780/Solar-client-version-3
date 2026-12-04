@@ -1,0 +1,360 @@
+// Authoritative game logic. Runs only on the host's phone (or in solo mode).
+// Clients own their movement; the host owns HP, items, cooldowns, deaths and hazards.
+import { ITEMS, ITEM_KEYS, FIRST_ITEM, MAX_HP, PUNCH, RESPAWN_TIME, BASE_SPEED, JUMP_V, HEIGHT } from './config.js';
+import { stepBody, randomSpawn, groundAt } from './world.js';
+
+const now = () => performance.now() / 1000;
+const BOT_NAMES = ['บอทสมชาย', 'บอทมานี', 'บอทปิติ', 'บอทชูใจ', 'บอทวีระ'];
+let nextEnt = 1;
+
+export class Server {
+  constructor(send) {
+    this.send = send;          // send(toId | null, msg)  null = everyone
+    this.players = new Map();
+    this.tnts = [];
+    this.buses = [];
+    this.pending = [];         // delayed actions {at, fn}
+    this.snapTimer = 0;
+  }
+
+  // ---------- players ----------
+  addPlayer(id, name, color, bot = false) {
+    const sp = randomSpawn();
+    const p = {
+      id, name: String(name || 'Player').slice(0, 12), color, bot,
+      pos: sp, v: { x: 0, y: 0, z: 0 }, onGround: true, ry: 0, mv: 0,
+      hp: MAX_HP, dead: false, respawnAt: 0,
+      item: FIRST_ITEM, cd: {}, punchAt: 0,
+      act: '', actUntil: 0, waterUntil: 0, drunkUntil: 0,
+      grabbedBy: 0, grabbing: 0, grabAt: 0,
+      kills: 0, deaths: 0,
+      ai: { next: 0, dir: 0, jumpAt: 0 },
+    };
+    this.players.set(id, p);
+    this.send(id, { t: 'tp', p: [sp.x, sp.y, sp.z] });
+    this.feed(`${p.name} เข้าร่วม`);
+    return p;
+  }
+
+  addBot() {
+    const id = 'bot' + nextEnt++;
+    const n = [...this.players.values()].filter(p => p.bot).length;
+    this.addPlayer(id, BOT_NAMES[n % BOT_NAMES.length], ['#ff8a00', '#c056ff', '#00d5d5', '#33cc66', '#ffcc00'][n % 5], true);
+  }
+
+  removePlayer(id) {
+    const p = this.players.get(id);
+    if (!p) return;
+    this.release(p);
+    for (const o of this.players.values()) if (o.grabbing === id) { o.grabbing = 0; }
+    this.players.delete(id);
+    this.feed(`${p.name} ออกจากห้อง`);
+  }
+
+  feed(msg) { this.send(null, { t: 'feed', msg }); }
+  fx(msg) { msg.t = 'fx'; this.send(null, msg); }
+
+  // ---------- messages from clients ----------
+  onMessage(id, m) {
+    const p = this.players.get(id);
+    if (!p || !m) return;
+    switch (m.t) {
+      case 'st':
+        if (Array.isArray(m.p) && m.p.length === 3 && m.p.every(Number.isFinite)) {
+          if (!p.grabbedBy) p.pos = { x: m.p[0], y: m.p[1], z: m.p[2] };
+          p.ry = +m.ry || 0; p.mv = +m.mv || 0; p.onGround = !!m.g;
+        }
+        break;
+      case 'atk': this.attack(p); break;
+      case 'use': this.useItem(p); break;
+    }
+  }
+
+  fwd(p) { return { x: Math.sin(p.ry), z: Math.cos(p.ry) }; }
+
+  canAct(p) { return !p.dead && !p.grabbedBy && now() >= p.actUntil; }
+
+  // punch, or with the water buff: grab / throw
+  attack(p) {
+    const t = now();
+    if (p.dead || p.grabbedBy || t < p.punchAt) return;
+    p.punchAt = t + PUNCH.cooldown;
+    if (p.grabbing) { this.throwHeld(p); return; }
+    const f = this.fwd(p);
+    const buffed = t < p.waterUntil;
+    if (buffed) {
+      const target = this.findTarget(p, f, ITEMS.water.grabRange, 0.4);
+      if (target) {
+        p.grabbing = target.id; p.grabAt = t;
+        target.grabbedBy = p.id;
+        this.release(target);
+        this.setAct(p, 'grab', 0.4);
+        this.fx({ k: 'grab', a: p.id, b: target.id });
+        return;
+      }
+    }
+    this.setAct(p, 'punch', 0.25);
+    const target = this.findTarget(p, f, buffed ? 4 : PUNCH.range, 0.3);
+    if (target) this.damage(target, PUNCH.damage, p, '👊', { x: f.x * PUNCH.knock, y: 4, z: f.z * PUNCH.knock });
+  }
+
+  findTarget(p, f, range, minDot) {
+    let best = null, bd = Infinity;
+    for (const o of this.players.values()) {
+      if (o === p || o.dead || o.grabbedBy || now() < o.drunkUntil) continue;
+      const dx = o.pos.x - p.pos.x, dz = o.pos.z - p.pos.z, dy = o.pos.y - p.pos.y;
+      const d = Math.hypot(dx, dz);
+      if (d > range || Math.abs(dy) > 2.2) continue;
+      const dot = d < 0.01 ? 1 : (dx * f.x + dz * f.z) / d;
+      if (dot < minDot) continue;
+      if (d < bd) { bd = d; best = o; }
+    }
+    return best;
+  }
+
+  throwHeld(p) {
+    const o = this.players.get(p.grabbing);
+    p.grabbing = 0;
+    if (!o) return;
+    o.grabbedBy = 0;
+    const f = this.fwd(p);
+    this.setAct(p, 'throw', 0.35);
+    // start it from the hand so it flies out in front
+    o.pos = { x: p.pos.x + f.x * 2, y: p.pos.y + 2.5, z: p.pos.z + f.z * 2 };
+    this.send(o.id, { t: 'tp', p: [o.pos.x, o.pos.y, o.pos.z] });
+    this.damage(o, ITEMS.water.throwDamage, p, '🤾', { x: f.x * 20, y: 11, z: f.z * 20 }, true);
+  }
+
+  release(p) { // p lets go of whoever it holds
+    if (!p.grabbing) return;
+    const o = this.players.get(p.grabbing);
+    if (o) o.grabbedBy = 0;
+    p.grabbing = 0;
+  }
+
+  setAct(p, act, dur) { p.act = act; p.actUntil = now() + dur; }
+
+  useItem(p) {
+    const t = now();
+    if (!this.canAct(p) || p.grabbing) return;
+    const it = ITEMS[p.item];
+    if ((p.cd[p.item] || 0) > t) return;
+    p.cd[p.item] = t + it.cooldown;
+    const f = this.fwd(p);
+    switch (p.item) {
+      case 'tnt': {
+        this.setAct(p, 'drop', 0.3);
+        const e = { id: nextEnt++, owner: p.id, p: { x: p.pos.x + f.x * 0.9, y: p.pos.y + 1.1, z: p.pos.z + f.z * 0.9 }, v: { x: f.x * 3, y: 2.5, z: f.z * 3 }, onGround: false };
+        this.tnts.push(e);
+        this.fx({ k: 'tnt', id: e.id, p: [e.p.x, e.p.y, e.p.z], v: [e.v.x, e.v.y, e.v.z] });
+        break;
+      }
+      case 'phone': {
+        this.setAct(p, 'call', it.callTime);
+        const target = { x: p.pos.x + f.x * it.distance, z: p.pos.z + f.z * it.distance };
+        const dir = { x: f.z, z: -f.x };   // bus crosses in front of the caller
+        const id = nextEnt++;
+        this.fx({ k: 'warn', id, p: [target.x, target.z], d: [dir.x, dir.z], time: it.callTime, len: it.busLen });
+        this.later(it.callTime, () => {
+          const start = { x: target.x - dir.x * it.busLen / 2, z: target.z - dir.z * it.busLen / 2 };
+          this.buses.push({ id, owner: p.id, start, dir, t: 0, hit: new Set() });
+          this.fx({ k: 'bus', id, p: [start.x, start.z], d: [dir.x, dir.z], speed: it.busSpeed, len: it.busLen });
+        });
+        break;
+      }
+      case 'water':
+        this.setAct(p, 'drink', it.drinkTime);
+        p.waterUntil = t + it.drinkTime + it.buff;
+        this.fx({ k: 'say', id: p.id, s: '💧 สดชื่น!' });
+        break;
+      case 'grapes':
+        this.setAct(p, 'eat', it.eatTime);
+        p.drunkUntil = t + it.buff;
+        this.release(p);
+        this.fx({ k: 'say', id: p.id, s: '🥴 เมาองุ่น!' });
+        break;
+    }
+  }
+
+  later(sec, fn) { this.pending.push({ at: now() + sec, fn }); }
+
+  damage(o, amount, from, icon, knock, ignoreImmune = false) {
+    if (o.dead) return;
+    if (now() < o.drunkUntil && !ignoreImmune) {
+      this.fx({ k: 'immune', id: o.id });
+      return;
+    }
+    if (now() < o.drunkUntil) amount = 0; // thrown while drunk: flies but no damage
+    o.hp = Math.max(0, o.hp - amount);
+    if (amount) this.fx({ k: 'hit', id: o.id, n: amount });
+    if (knock) this.launch(o, knock);
+    if (o.hp <= 0) this.kill(o, from, icon);
+  }
+
+  launch(o, v) {
+    if (o.bot) { o.v = { ...v }; o.onGround = false; o.pos.y += 0.05; }
+    else this.send(o.id, { t: 'launch', v: [v.x, v.y, v.z] });
+  }
+
+  kill(o, from, icon) {
+    o.dead = true; o.deaths++;
+    o.respawnAt = now() + RESPAWN_TIME;
+    this.release(o);
+    if (o.grabbedBy) { const g = this.players.get(o.grabbedBy); if (g) g.grabbing = 0; o.grabbedBy = 0; }
+    o.waterUntil = 0; o.drunkUntil = 0; o.act = '';
+    if (from && from !== o) from.kills++;
+    this.feed(from && from !== o ? `${from.name} ${icon} ${o.name}` : `${o.name} ตาย`);
+  }
+
+  respawn(o) {
+    const choices = ITEM_KEYS.filter(k => k !== o.item);
+    o.item = choices[Math.floor(Math.random() * choices.length)];
+    o.cd = {}; o.hp = MAX_HP; o.dead = false;
+    o.pos = randomSpawn(); o.v = { x: 0, y: 0, z: 0 };
+    this.send(o.id, { t: 'tp', p: [o.pos.x, o.pos.y, o.pos.z] });
+    this.send(o.id, { t: 'newItem', item: o.item });
+  }
+
+  // ---------- simulation ----------
+  tick(dt) {
+    const t = now();
+    for (let i = this.pending.length - 1; i >= 0; i--) {
+      if (this.pending[i].at <= t) { const a = this.pending.splice(i, 1)[0]; a.fn(); }
+    }
+    for (const p of this.players.values()) {
+      if (p.dead && t >= p.respawnAt) this.respawn(p);
+      if (p.act && t >= p.actUntil) p.act = '';
+      // auto-throw if held too long, or drop if the buff ran out
+      if (p.grabbing && (t - p.grabAt > 4 || t > p.waterUntil)) this.throwHeld(p);
+      if (p.grabbedBy) {
+        const g = this.players.get(p.grabbedBy);
+        if (!g || g.dead) p.grabbedBy = 0;
+        else {
+          const f = this.fwd(g);
+          p.pos = { x: g.pos.x + f.x * 1.6, y: g.pos.y + 2.2, z: g.pos.z + f.z * 1.6 };
+        }
+      }
+      if (p.bot) this.botThink(p, dt, t);
+    }
+    this.tickTnt(dt);
+    this.tickBus(dt);
+
+    this.snapTimer -= dt;
+    if (this.snapTimer <= 0) { this.snapTimer = 1 / 15; this.broadcastSnap(t); }
+  }
+
+  tickTnt(dt) {
+    for (let i = this.tnts.length - 1; i >= 0; i--) {
+      const e = this.tnts[i];
+      e.v.y -= 25 * dt;
+      e.p.x += e.v.x * dt; e.p.y += e.v.y * dt; e.p.z += e.v.z * dt;
+      const g = groundAt(e.p.x, e.p.z, e.p.y + 0.6);
+      if (e.p.y <= g && e.v.y < 0) {
+        e.p.y = g;
+        this.tnts.splice(i, 1);
+        this.explode(e);
+      }
+    }
+  }
+
+  explode(e) {
+    const it = ITEMS.tnt;
+    this.fx({ k: 'boom', id: e.id, p: [e.p.x, e.p.y, e.p.z] });
+    const owner = this.players.get(e.owner);
+    for (const o of this.players.values()) {
+      if (o.id === e.owner || o.dead) continue;
+      const dx = o.pos.x - e.p.x, dy = o.pos.y + 0.9 - e.p.y, dz = o.pos.z - e.p.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > it.radius) continue;
+      const h = Math.hypot(dx, dz) || 1;
+      this.damage(o, it.damage, owner, '🧨', { x: dx / h * 9, y: 8, z: dz / h * 9 });
+    }
+  }
+
+  tickBus(dt) {
+    const it = ITEMS.phone;
+    for (let i = this.buses.length - 1; i >= 0; i--) {
+      const b = this.buses[i];
+      b.t += dt;
+      const s = b.t * it.busSpeed;
+      if (s > it.busLen + 6) { this.buses.splice(i, 1); continue; }
+      const cx = b.start.x + b.dir.x * s, cz = b.start.z + b.dir.z * s;
+      const owner = this.players.get(b.owner);
+      for (const o of this.players.values()) {
+        if (o.id === b.owner || o.dead || b.hit.has(o.id)) continue;
+        const rx = o.pos.x - cx, rz = o.pos.z - cz;
+        const along = rx * b.dir.x + rz * b.dir.z;
+        const side = rx * -b.dir.z + rz * b.dir.x;
+        if (Math.abs(along) < 5 && Math.abs(side) < 1.8 && o.pos.y < 3.3) {
+          b.hit.add(o.id);
+          this.damage(o, it.damage, owner, '🚌', { x: b.dir.x * 22 + Math.sign(side || 1) * -b.dir.z * 6, y: 12, z: b.dir.z * 22 + Math.sign(side || 1) * b.dir.x * 6 });
+        }
+      }
+    }
+  }
+
+  // ---------- bots ----------
+  botThink(p, dt, t) {
+    if (p.dead || p.grabbedBy) { p.mv = 0; return; }
+    const ai = p.ai;
+    let target = null, bd = Infinity;
+    for (const o of this.players.values()) {
+      if (o === p || o.dead) continue;
+      const d = Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z);
+      if (d < bd) { bd = d; target = o; }
+    }
+    const buffed = t < p.waterUntil;
+    let mx = 0, mz = 0;
+    if (target && t >= p.actUntil) {
+      const dx = target.pos.x - p.pos.x, dz = target.pos.z - p.pos.z;
+      const want = Math.atan2(dx, dz);
+      if (t > ai.next) { ai.next = t + 1 + Math.random() * 2; ai.dir = (Math.random() - 0.5) * 1.2; }
+      const ry = bd > 3 ? want + ai.dir * Math.min(1, bd / 15) : want;
+      p.ry = ry;
+      if (bd > 1.4) { mx = Math.sin(ry); mz = Math.cos(ry); }
+      const ready = (p.cd[p.item] || 0) <= t;
+      const immune = t < target.drunkUntil;
+      if (p.grabbing && t - p.grabAt > 0.8) this.attack(p);
+      else if (!immune && bd < (buffed ? 6 : 1.8) && Math.random() < dt * 3) this.attack(p);
+      if (ready && Math.random() < dt * 1.5) {
+        if (p.item === 'tnt' && bd < 3.5) this.useItem(p);
+        else if (p.item === 'phone' && bd > 8 && bd < 16) { p.ry = want; this.useItem(p); }
+        else if (p.item === 'water') this.useItem(p);
+        else if (p.item === 'grapes' && p.hp < 60) this.useItem(p);
+      }
+    }
+    const sp = BASE_SPEED * 0.8 * (buffed ? ITEMS.water.speedMul * 0.6 : 1);
+    if (p.onGround) {
+      p.v.x = mx * sp; p.v.z = mz * sp;
+      const bx = p.pos.x + mx * 0.8, bz = p.pos.z + mz * 0.8;
+      if ((mx || mz) && groundAt(bx, bz, Infinity, 0.3) > p.pos.y + 0.4 && t > ai.jumpAt) {
+        p.v.y = JUMP_V; ai.jumpAt = t + 0.6;
+      }
+    } else {
+      p.v.x += (mx * sp - p.v.x) * Math.min(1, dt * 2);
+      p.v.z += (mz * sp - p.v.z) * Math.min(1, dt * 2);
+    }
+    const b = { p: p.pos, v: p.v, onGround: p.onGround };
+    stepBody(b, dt);
+    p.onGround = b.onGround;
+    p.mv = Math.hypot(p.v.x, p.v.z) / BASE_SPEED;
+  }
+
+  broadcastSnap(t) {
+    const ps = [];
+    for (const p of this.players.values()) {
+      ps.push({
+        id: p.id, n: p.name, c: p.color,
+        p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)],
+        ry: +p.ry.toFixed(2), mv: +p.mv.toFixed(2), g: p.onGround ? 1 : 0,
+        hp: p.hp, dead: p.dead ? 1 : 0, rs: p.dead ? Math.max(0, p.respawnAt - t) : 0,
+        it: p.item, cd: Math.max(0, (p.cd[p.item] || 0) - t),
+        act: p.act, at: Math.max(0, p.actUntil - t),
+        wb: Math.max(0, p.waterUntil - t), db: Math.max(0, p.drunkUntil - t),
+        gb: p.grabbedBy || 0, gr: p.grabbing || 0, k: p.kills, d: p.deaths,
+      });
+    }
+    this.send(null, { t: 'snap', ps });
+  }
+}
+export { HEIGHT };
