@@ -9,7 +9,7 @@ app.whenReady().then(() => {
     backgroundColor: '#121a3a',
     title: 'Stickman Brawl 3D',
     icon: path.join(__dirname, 'app', 'icon.png'),
-    webPreferences: { contextIsolation: true, backgroundThrottling: false },
+    webPreferences: { contextIsolation: true, backgroundThrottling: false, devTools: false },   // no devtools = no console cheats
   });
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
   // F11 toggles full screen

@@ -1,6 +1,7 @@
 // Authoritative game logic. Runs only on the host's phone (or in solo mode).
 // Clients own their movement; the host owns HP, items, cooldowns, deaths and hazards.
 import { ITEMS, ITEM_KEYS, FIRST_ITEM, MAX_HP, PUNCH, RESPAWN_TIME, BASE_SPEED, JUMP_V, HEIGHT, MAP_TIME, VOTE_TIME } from './config.js';
+import { AntiCheat } from './anticheat.js';
 import { stepBody, randomSpawn, groundAt, inShade, TREES, SHELTERS, MAPS, setMap, mapIndex } from './world.js';
 
 const now = () => performance.now() / 1000;
@@ -19,6 +20,28 @@ export class Server {
     this.mapEnd = now() + MAP_TIME;
     this.voting = false;
     this.votes = new Map();     // playerId -> map index
+    this.ac = new AntiCheat((p, reason, pts) => this.violation(p, reason, pts));
+    this.onKick = null;         // set by the network layer: (playerId, reason) => void
+  }
+
+  // ---------- anti-cheat ----------
+  violation(p, reason, pts) {
+    if (p.bot || p.id === 'host' || !this.players.has(p.id)) return;
+    p.ac.score += pts;
+    this.send(p.id, { t: 'cheat', reason });
+    if (this.ac.shouldKick(p)) this.kick(p, reason);
+  }
+
+  kick(p, reason) {
+    this.feed(`🚫 ${p.name} ถูกเตะออก (ใช้โปร: ${reason})`);
+    this.onKick?.(p.id, reason, p.name);
+    this.removePlayer(p.id, true);
+  }
+
+  // the host moved this player itself: tell the client and relax the movement checks briefly
+  teleport(p, grace = 2.5) {
+    this.send(p.id, { t: 'tp', p: [p.pos.x, p.pos.y, p.pos.z] });
+    this.ac.grace(p, now(), grace);
   }
 
   // ---------- map rotation ----------
@@ -47,7 +70,7 @@ export class Server {
     for (const p of this.players.values()) {
       this.release(p); p.grabbedBy = 0; p.nuke = null;
       p.pos = randomSpawn(); p.v = { x: 0, y: 0, z: 0 };
-      this.send(p.id, { t: 'tp', p: [p.pos.x, p.pos.y, p.pos.z] });
+      this.teleport(p);
     }
   }
 
@@ -67,6 +90,7 @@ export class Server {
       ai: { next: 0, dir: 0, jumpAt: 0 },
     };
     this.players.set(id, p);
+    this.ac.reset(p, now());
     this.send(id, { t: 'tp', p: [sp.x, sp.y, sp.z] });
     this.feed(`${p.name} เข้าร่วม`);
     return p;
@@ -78,13 +102,13 @@ export class Server {
     this.addPlayer(id, BOT_NAMES[n % BOT_NAMES.length], ['#ff8a00', '#c056ff', '#00d5d5', '#33cc66', '#ffcc00'][n % 5], true);
   }
 
-  removePlayer(id) {
+  removePlayer(id, quiet = false) {
     const p = this.players.get(id);
     if (!p) return;
     this.release(p);
     for (const o of this.players.values()) if (o.grabbing === id) { o.grabbing = 0; }
     this.players.delete(id);
-    this.feed(`${p.name} ออกจากห้อง`);
+    if (!quiet) this.feed(`${p.name} ออกจากห้อง`);
   }
 
   feed(msg) { this.send(null, { t: 'feed', msg }); }
@@ -93,14 +117,28 @@ export class Server {
   // ---------- messages from clients ----------
   onMessage(id, m) {
     const p = this.players.get(id);
-    if (!p || !m) return;
+    if (!p || !m || typeof m !== 'object') return;
+    const t = now();
+    if (!p.bot && !this.ac.rate(p, t)) return;          // flood protection
     switch (m.t) {
-      case 'st':
-        if (Array.isArray(m.p) && m.p.length === 3 && m.p.every(Number.isFinite)) {
-          if (!p.grabbedBy) p.pos = { x: m.p[0], y: m.p[1], z: m.p[2] };
-          p.ry = +m.ry || 0; p.mv = +m.mv || 0; p.onGround = !!m.g;
+      case 'st': {
+        if (!Array.isArray(m.p) || m.p.length !== 3 || !m.p.every(Number.isFinite)) return;
+        const ry = Number(m.ry);
+        if (Number.isFinite(ry)) p.ry = ry;
+        p.mv = Math.max(0, Math.min(8, Number(m.mv) || 0)); p.onGround = !!m.g;
+        if (p.grabbedBy || p.dead) return;               // the host positions these players itself
+        const q = { x: m.p[0], y: m.p[1], z: m.p[2] };
+        const ok = id === 'host' ? q : this.ac.checkMove(p, q, t, {
+          rage: t < p.rageUntil, water: t < p.waterUntil, nuke: !!p.nuke || p.act === 'nuke', dead: p.dead,
+        });
+        if (ok) p.pos = ok;
+        else if (t - (p.ac.lastFix || 0) > 0.3) {         // pull the cheater back to the last good spot
+          p.ac.lastFix = t;
+          p.pos = { ...p.ac.last };
+          this.send(id, { t: 'tp', p: [p.pos.x, p.pos.y, p.pos.z] });
         }
         break;
+      }
       case 'atk': this.attack(p); break;
       case 'use': this.useItem(p); break;
       case 'vote':
@@ -172,7 +210,7 @@ export class Server {
     this.setAct(p, 'throw', 0.35);
     // start it from the hand so it flies out in front
     o.pos = { x: p.pos.x + f.x * 2, y: p.pos.y + 2.5, z: p.pos.z + f.z * 2 };
-    this.send(o.id, { t: 'tp', p: [o.pos.x, o.pos.y, o.pos.z] });
+    this.teleport(o, 3);
     this.damage(o, ITEMS.water.throwDamage, p, '🤾', { x: f.x * 20, y: 11, z: f.z * 20 }, true);
   }
 
@@ -307,7 +345,7 @@ export class Server {
 
   launch(o, v) {
     if (o.bot) { o.v = { ...v }; o.onGround = false; o.pos.y += 0.05; }
-    else this.send(o.id, { t: 'launch', v: [v.x, v.y, v.z] });
+    else { this.send(o.id, { t: 'launch', v: [v.x, v.y, v.z] }); this.ac.grace(o, now(), 3); }
   }
 
   kill(o, from, icon, msg) {
@@ -332,7 +370,7 @@ export class Server {
     o.item = this.rollItem(o.item);
     o.cd = {}; o.hp = MAX_HP; o.dead = false;
     o.pos = randomSpawn(); o.v = { x: 0, y: 0, z: 0 };
-    this.send(o.id, { t: 'tp', p: [o.pos.x, o.pos.y, o.pos.z] });
+    this.teleport(o);
     this.send(o.id, { t: 'newItem', item: o.item });
     if (o.item === 'nuke') {   // everyone hears the siren when somebody gets the nuke
       this.fx({ k: 'nukeget', id: o.id });
@@ -348,6 +386,8 @@ export class Server {
     }
     for (const p of this.players.values()) {
       if (p.dead && t >= p.respawnAt) this.respawn(p);
+      this.ac.decay(p, dt);
+      if (p.grabbedBy || p.nuke) this.ac.grace(p, t, 2);
       if (p.act && t >= p.actUntil) p.act = '';
       if (!p.dead && t < p.regenUntil) p.hp = Math.min(MAX_HP, p.hp + ITEMS.mask.regenPerSec * dt);
       if (p.item === 'clipper' && !p.dead && !p.grabbedBy && (p.cd.clipper || 0) <= t) {

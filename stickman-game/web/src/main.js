@@ -49,7 +49,8 @@ function start(mode, code) {
   const name = playerName();
   $('menuMsg').textContent = '';
   game = new Game(mode);
-  window.__game = game; // handy for debugging from devtools
+  // debug hook for automated tests only (local file + ?debug=1); never exposed in the apps
+  if (location.protocol === 'file:' && new URLSearchParams(location.search).has('debug')) window.__game = game;
   const opts = { name, color: myColor, onMessage: (m) => game.onMessage(m), onStatus: (s, x) => game.onStatus(s, x) };
   if (mode === 'join') game.net = new ClientNet({ ...opts, code });
   else game.net = new HostNet({ ...opts, online: mode === 'host', bots: mode === 'solo' ? 3 : 0 });
@@ -334,6 +335,12 @@ class Game {
         b.onGround = false; b.kb = 1.0; b.p.y += 0.05; this.launchedAt = this.time;
         break;
       }
+      case 'cheat': this.showCenter('⚠️ ตรวจพบการเคลื่อนที่ผิดปกติ', 1.5); break;
+      case 'kicked':
+        this.showCenter(`🚫 คุณถูกเตะออกจากห้อง\n(${m.reason})`, 30);
+        this.net.close();
+        setTimeout(() => location.reload(), 5000);
+        break;
       case 'newItem': this.showCenter(`ได้ไอเทมใหม่: ${ITEMS[m.item].name}!`, 2.5); break;
       case 'feed':
         this.feed.unshift({ msg: m.msg, until: this.time + 5 });

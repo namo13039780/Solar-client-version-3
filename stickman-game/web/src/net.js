@@ -2,7 +2,10 @@
 // talks to it through the same { send(msg) } / onMessage(msg) interface.
 import { Peer } from 'peerjs';
 import { Server } from './server.js';
-import { PEER_PREFIX, PEER_OPTIONS } from './config.js';
+import { PEER_PREFIX, PEER_OPTIONS, COLORS } from './config.js';
+
+// player-chosen text is untrusted: no control characters or markup, max 12 chars
+const cleanName = (n) => String(n ?? '').replace(/[\u0000-\u001f\u007f<>&"'`]/g, '').trim().slice(0, 12) || 'Player';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const makeCode = () => Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
@@ -15,6 +18,13 @@ export class HostNet {
     this.localId = 'host';
     this.conns = new Map();
     this.server = new Server((to, msg) => this.route(to, msg));
+    this.banned = new Set();        // kicked peer ids and names stay out of this room
+    this.server.onKick = (id, reason, name) => {
+      this.banned.add(id); this.banned.add('name:' + String(name).toLowerCase());
+      const c = this.conns.get(id);
+      this.conns.delete(id);
+      if (c) { try { c.send({ t: 'kicked', reason }); } catch (e) { /* closed */ } setTimeout(() => c.close(), 600); }
+    };
     this.code = '';
     this.server.addPlayer(this.localId, name, color);
     for (let i = 0; i < bots; i++) this.server.addBot();
@@ -37,10 +47,14 @@ export class HostNet {
     peer.on('connection', (conn) => {
       conn.on('data', (m) => {
         if (m && m.t === 'hello' && !this.conns.has(conn.peer)) {
+          const name = cleanName(m.name);
+          if (this.banned.has(conn.peer) || this.banned.has('name:' + name.toLowerCase())) {
+            conn.send({ t: 'kicked', reason: 'ถูกแบนจากห้องนี้' }); setTimeout(() => conn.close(), 500); return;
+          }
           if (this.conns.size >= 7) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 500); return; }
           this.conns.set(conn.peer, conn);
           conn.send({ t: 'welcome', id: conn.peer, code: this.code });
-          this.server.addPlayer(conn.peer, m.name, m.color);
+          this.server.addPlayer(conn.peer, name, COLORS.includes(m.color) ? m.color : COLORS[0]);
         } else if (this.conns.has(conn.peer)) {
           this.server.onMessage(conn.peer, m);
         }
