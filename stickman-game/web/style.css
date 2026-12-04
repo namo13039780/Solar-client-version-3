@@ -59,3 +59,11 @@ details { margin-top: 10px; opacity: .9; }
   .rb.item { width: 74px; height: 74px; bottom: 98px; right: 8px; }
   #feed { font-size: 11px; }
 }
+
+#mapInfo { position: absolute; top: 44px; left: 50%; transform: translateX(-50%); font-size: 12px; font-weight: 700; text-shadow: 0 1px 3px #000; pointer-events: none; white-space: nowrap; }
+#vote { position: absolute; top: 62px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.55); border-radius: 10px; padding: 4px 6px; text-align: center; width: min(520px, 60vw); }
+#voteTitle { font-weight: 800; font-size: 12px; margin-bottom: 3px; }
+#voteBtns { display: flex; gap: 3px; }
+#voteBtns button { flex: 1 1 0; width: auto; margin: 0; padding: 3px 2px; font-size: 9px; line-height: 1.15; background: rgba(255,255,255,.15); border: 2px solid transparent; border-radius: 7px; overflow: hidden; }
+#voteBtns button.mine { border-color: #ffcc33; background: rgba(255,204,51,.3); }
+#voteBtns button b { display: block; font-size: 13px; }

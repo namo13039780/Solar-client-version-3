@@ -1,7 +1,7 @@
 // Authoritative game logic. Runs only on the host's phone (or in solo mode).
 // Clients own their movement; the host owns HP, items, cooldowns, deaths and hazards.
-import { ITEMS, ITEM_KEYS, FIRST_ITEM, MAX_HP, PUNCH, RESPAWN_TIME, BASE_SPEED, JUMP_V, HEIGHT } from './config.js';
-import { stepBody, randomSpawn, groundAt, inShade, TREES, SHELTERS } from './world.js';
+import { ITEMS, ITEM_KEYS, FIRST_ITEM, MAX_HP, PUNCH, RESPAWN_TIME, BASE_SPEED, JUMP_V, HEIGHT, MAP_TIME, VOTE_TIME } from './config.js';
+import { stepBody, randomSpawn, groundAt, inShade, TREES, SHELTERS, MAPS, setMap, mapIndex } from './world.js';
 
 const now = () => performance.now() / 1000;
 const BOT_NAMES = ['บอทสมชาย', 'บอทมานี', 'บอทปิติ', 'บอทชูใจ', 'บอทวีระ'];
@@ -15,6 +15,40 @@ export class Server {
     this.buses = [];
     this.pending = [];         // delayed actions {at, fn}
     this.snapTimer = 0;
+    setMap(0);
+    this.mapEnd = now() + MAP_TIME;
+    this.voting = false;
+    this.votes = new Map();     // playerId -> map index
+  }
+
+  // ---------- map rotation ----------
+  voteCounts() {
+    const c = MAPS.map(() => 0);
+    for (const [id, m] of this.votes) if (this.players.has(id)) c[m]++;
+    return c;
+  }
+
+  changeMap() {
+    const c = this.voteCounts(), best = Math.max(...c);
+    let pick;
+    if (best === 0) {                       // nobody voted: random other map
+      const others = MAPS.map((_, i) => i).filter(i => i !== mapIndex);
+      pick = others[Math.floor(Math.random() * others.length)];
+    } else {                                // most votes wins, ties broken at random
+      const top = c.map((n, i) => (n === best ? i : -1)).filter(i => i >= 0);
+      pick = top[Math.floor(Math.random() * top.length)];
+    }
+    setMap(pick);
+    this.voting = false; this.votes.clear();
+    this.mapEnd = now() + MAP_TIME;
+    this.tnts = []; this.buses = [];
+    this.fx({ k: 'map', i: pick });
+    this.feed(`🗺️ เปลี่ยนแมพ: ${MAPS[pick].emoji} ${MAPS[pick].name}`);
+    for (const p of this.players.values()) {
+      this.release(p); p.grabbedBy = 0; p.nuke = null;
+      p.pos = randomSpawn(); p.v = { x: 0, y: 0, z: 0 };
+      this.send(p.id, { t: 'tp', p: [p.pos.x, p.pos.y, p.pos.z] });
+    }
   }
 
   // ---------- players ----------
@@ -69,6 +103,9 @@ export class Server {
         break;
       case 'atk': this.attack(p); break;
       case 'use': this.useItem(p); break;
+      case 'vote':
+        if (this.voting && Number.isInteger(m.m) && m.m >= 0 && m.m < MAPS.length) this.votes.set(id, m.m);
+        break;
     }
   }
 
@@ -98,7 +135,15 @@ export class Server {
         return;
       }
     }
-    this.setAct(p, 'punch', 0.25);
+    const sword = p.item === 'sword', sw = ITEMS.sword;
+    this.setAct(p, sword ? 'swing' : 'punch', sword ? 0.3 : 0.25);
+    if (sword) this.fx({ k: 'swing', id: p.id });
+    if (sword) {   // diamond sword: no skill, just a big knockback hit
+      const target = this.findTarget(p, f, sw.range, 0.2);
+      const dmg = t < p.rageUntil ? Math.max(sw.damage, ITEMS.mask.punchDamage) : sw.damage;
+      if (target) this.damage(target, dmg, p, '🗡️', { x: f.x * sw.knock, y: sw.knockUp, z: f.z * sw.knock });
+      return;
+    }
     const target = this.findTarget(p, f, buffed ? 4 : PUNCH.range, 0.3);
     const dmg = t < p.rageUntil ? ITEMS.mask.punchDamage : PUNCH.damage;
     if (target) this.damage(target, dmg, p, t < p.rageUntil ? '😡' : '👊', { x: f.x * PUNCH.knock, y: 4, z: f.z * PUNCH.knock });
@@ -141,6 +186,7 @@ export class Server {
   setAct(p, act, dur) { p.act = act; p.actUntil = now() + dur; }
 
   useItem(p) {
+    if (p.item === 'sword') { this.attack(p); return; }   // the item button swings too
     const t = now();
     if (!this.canAct(p) || p.grabbing) return;
     const it = ITEMS[p.item];
@@ -335,6 +381,13 @@ export class Server {
     this.tickTnt(dt);
     this.tickBus(dt);
 
+    if (!this.voting && t >= this.mapEnd - VOTE_TIME) {
+      this.voting = true; this.votes.clear();
+      this.feed('🗳️ โหวตแมพถัดไปได้แล้ว! (30 วิ)');
+      for (const p of this.players.values()) if (p.bot) this.votes.set(p.id, Math.floor(Math.random() * MAPS.length));
+    }
+    if (t >= this.mapEnd) this.changeMap();
+
     this.snapTimer -= dt;
     if (this.snapTimer <= 0) { this.snapTimer = 1 / 15; this.broadcastSnap(t); }
   }
@@ -461,7 +514,10 @@ export class Server {
         gb: p.grabbedBy || 0, gr: p.grabbing || 0, k: p.kills, d: p.deaths,
       });
     }
-    this.send(null, { t: 'snap', ps });
+    this.send(null, {
+      t: 'snap', ps, mi: mapIndex, mt: Math.max(0, this.mapEnd - t),
+      vote: this.voting ? this.voteCounts() : null,
+    });
   }
 }
 export { HEIGHT };

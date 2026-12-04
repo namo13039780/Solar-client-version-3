@@ -2,11 +2,28 @@
 import * as THREE from 'three';
 import { itemTextures } from './stickman.js';
 import { groundAt } from './world.js';
+import { swordSound } from './config.js';
 
 // ---------- tiny synth (no audio files needed) ----------
 let actx = null;
 export function unlockAudio() {
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) { /* no audio */ }
+  if (actx && !swordBuf && !swordLoading) {   // decode the sword swing mp3 once
+    swordLoading = true;
+    fetch(swordSound).then(r => r.arrayBuffer())
+      .then(b => new Promise((ok, bad) => actx.decodeAudioData(b, ok, bad)))
+      .then(buf => { swordBuf = buf; }).catch(() => { swordLoading = false; });
+  }
+}
+let swordBuf = null, swordLoading = false;
+function playSword(vol) {
+  if (actx && swordBuf) {
+    const s = actx.createBufferSource(), g = actx.createGain();
+    s.buffer = swordBuf; g.gain.value = vol;
+    s.connect(g).connect(actx.destination); s.start();
+  } else {
+    try { const a = new Audio(swordSound); a.volume = vol; a.play().catch(() => {}); } catch (e) { /* ignore */ }
+  }
 }
 function tone(freq, dur, type = 'sine', vol = 0.2, when = 0, slide = 0) {
   if (!actx) return;
@@ -39,6 +56,7 @@ export const sfx = {
   siren: () => { for (let i = 0; i < 3; i++) { tone(500, 0.45, 'sawtooth', 0.08, i * 0.9, 900); tone(900, 0.45, 'sawtooth', 0.08, i * 0.9 + 0.45, 500); } },
   nuke: () => { noise(3.5, 1, 300); tone(50, 3, 'sine', 0.6, 0, 20); },
   buzz: () => { tone(120, 0.6, 'sawtooth', 0.12); tone(122, 0.6, 'square', 0.06); },
+  sword: (vol = 1) => playSword(vol),
   pop: () => tone(600, 0.1, 'sine', 0.15, 0, 1200),
 };
 

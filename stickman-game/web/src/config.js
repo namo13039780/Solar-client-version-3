@@ -6,6 +6,8 @@ import grapesImg from '../assets/grapes.png';
 import maskImg from '../assets/mask.png';
 import nukeImg from '../assets/nuke.png';
 import clipperImg from '../assets/clipper.png';
+import swordImg from '../assets/sword.png';
+export { default as swordSound } from '../assets/sword-swing.mp3';
 
 export const MAX_HP = 100;
 export const GRAVITY = 25;
@@ -15,6 +17,8 @@ export const RADIUS = 0.4;
 export const HEIGHT = 1.8;
 export const ARENA = 44;                 // half size of the play area
 export const RESPAWN_TIME = 3;
+export const MAP_TIME = 600;              // each map lasts 10 minutes
+export const VOTE_TIME = 30;              // voting for the next map opens in the last 30 s
 
 export const PUNCH = { damage: 10, range: 1.9, cooldown: 0.45, knock: 6 };
 
@@ -49,6 +53,11 @@ export const ITEMS = {
     name: 'ที่โกนหัว', img: clipperImg, cooldown: 2,
     range: 1.7, shameTime: 30, sunDamagePerSec: 4,
     desc: 'เข้าใกล้คนอื่นเพื่อโกนหัว เขาต้องหลบแดด',
+  },
+  sword: {
+    name: 'ดาบเพชร', img: swordImg, cooldown: 0,
+    damage: 15, range: 2.4, knock: 18, knockUp: 8,
+    desc: 'ตี 15 ดาเมจ ศัตรูกระเด็นไกล',
   },
   nuke: {
     name: 'นิวเคลียร์', img: nukeImg, cooldown: 80, chance: 0.05,

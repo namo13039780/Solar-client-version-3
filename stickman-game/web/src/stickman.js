@@ -7,6 +7,7 @@ export const itemTextures = {};
 for (const [k, it] of Object.entries(ITEMS)) {
   const tex = loader.load(it.img);
   tex.colorSpace = THREE.SRGBColorSpace;
+  if (k === 'sword') { tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; } // crisp pixel art
   itemTextures[k] = tex;
 }
 
@@ -137,7 +138,7 @@ export class Stickman {
     this.item = kind;
     this.itemSprite.material.map = kind ? itemTextures[kind] : null;
     this.itemSprite.material.needsUpdate = true;
-    const s = kind === 'nuke' ? 1.5 : kind === 'tnt' ? 0.5 : kind === 'grapes' ? 0.5 : 0.6;
+    const s = kind === 'sword' ? 0.8 : kind === 'nuke' ? 1.5 : kind === 'tnt' ? 0.5 : kind === 'grapes' ? 0.5 : 0.6;
     this.itemSprite.scale.set(s, s, 1);
   }
 
@@ -213,7 +214,9 @@ export class Stickman {
 
     // actions
     const act = s.act;
+    let swingK = -1;
     if (act === 'punch') { ar = -Math.PI / 2; aer = 0; arz = 0; }
+    else if (act === 'swing') { swingK = 1 - Math.min(1, (s.at || 0) / 0.3); ar = -2.8 + swingK * 2.6; aer = 0; arz = -0.2; }
     else if (act === 'call') { ar = -2.6; aer = -2.4; arz = 0.5; }                // phone at ear
     else if (act === 'drink' || act === 'eat') { ar = -2.4; aer = -2.2 + Math.sin(t * 12) * 0.2; arz = 0.3; }
     else if (act === 'drop') { ar = -0.8; aer = 0; }
@@ -247,6 +250,7 @@ export class Stickman {
       const ry = this.group.rotation.y;
       this.itemSprite.position.set(this.group.position.x - Math.sin(ry) * 1.0, this.group.position.y + 0.55, this.group.position.z - Math.cos(ry) * 1.0);
     }
+    this.itemSprite.material.rotation = this.item === 'sword' ? (swingK >= 0 ? 0.6 - swingK * 2.2 : 0.3) : 0;
     this.itemSprite.visible = !!this.item && !s.gr && !(this.item === 'mask' && s.mk > 0);
 
     let extra = '';

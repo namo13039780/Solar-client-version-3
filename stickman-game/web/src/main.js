@@ -1,7 +1,7 @@
 // Client: menu, input (touch + keyboard), local movement, rendering and HUD.
 import * as THREE from 'three';
-import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA } from './config.js';
-import { BOXES, TREES, stepBody } from './world.js';
+import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA, VOTE_TIME } from './config.js';
+import { BOXES, TREES, DECOR, MAPS, setMap, mapIndex, stepBody } from './world.js';
 import { nukeHeight } from './server.js';
 import { Stickman, itemTextures } from './stickman.js';
 import { Effects, sfx, unlockAudio } from './fx.js';
@@ -117,41 +117,66 @@ class Game {
     Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 120 });
     s.add(sun); s.add(sun.target);
 
-    // ground: grass with a checker so movement is readable
+    this.mapIndex = -1;
+    this.buildMap(mapIndex);
+  }
+
+  // ---------- map (rebuilt whenever the host switches maps) ----------
+  buildMap(i) {
+    if (i === this.mapIndex) return;
+    setMap(i);
+    this.mapIndex = i;
+    const m = MAPS[i], s = this.scene;
+    if (this.mapGroup) {
+      s.remove(this.mapGroup);
+      this.mapGroup.traverse(o => { o.geometry?.dispose(); const mt = o.material; if (mt) { mt.map?.dispose(); mt.dispose(); } });
+    }
+    const g = this.mapGroup = new THREE.Group();
+    s.add(g);
+    s.background = new THREE.Color(m.sky);
+    s.fog = new THREE.Fog(m.sky, m.fog || 60, (m.fog || 60) + 70);
+    const flat = (w, d, mat, x, y, z) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat); p.rotation.x = -Math.PI / 2; p.position.set(x, y, z); p.receiveShadow = true; g.add(p); return p; };
+
+    // checkered ground so movement is readable
     const c = document.createElement('canvas'); c.width = c.height = 256;
     const x = c.getContext('2d');
-    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { x.fillStyle = (i + j) % 2 ? '#5fbf4a' : '#57b043'; x.fillRect(i * 32, j * 32, 32, 32); }
+    for (let a = 0; a < 8; a++) for (let b = 0; b < 8; b++) { x.fillStyle = m.ground[(a + b) % 2]; x.fillRect(a * 32, b * 32, 32, 32); }
     const gt = new THREE.CanvasTexture(c); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(ARENA / 4, ARENA / 4); gt.colorSpace = THREE.SRGBColorSpace;
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(ARENA * 2 + 2, ARENA * 2 + 2), new THREE.MeshLambertMaterial({ map: gt }));
-    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; s.add(ground);
-    const outside = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: 0x3f8a33 }));
-    outside.rotation.x = -Math.PI / 2; outside.position.y = -0.02; s.add(outside);
-    // road across the middle (for the bus vibe)
-    const road = new THREE.Mesh(new THREE.PlaneGeometry(ARENA * 2, 6), new THREE.MeshLambertMaterial({ color: 0x555a60 }));
-    road.rotation.x = -Math.PI / 2; road.position.set(0, 0.01, 22); road.receiveShadow = true; s.add(road);
-    for (let i = -ARENA + 2; i < ARENA; i += 6) {
-      const l = new THREE.Mesh(new THREE.PlaneGeometry(3, 0.3), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-      l.rotation.x = -Math.PI / 2; l.position.set(i, 0.02, 22); s.add(l);
-    }
-    // fence
-    const fenceMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    flat(ARENA * 2 + 2, ARENA * 2 + 2, new THREE.MeshLambertMaterial({ map: gt }), 0, 0, 0);
+    flat(400, 400, new THREE.MeshLambertMaterial({ color: m.outside }), 0, -0.02, 0);
+    DECOR.forEach((d, k) => flat(d.w, d.d, d.glow ? new THREE.MeshBasicMaterial({ color: d.color }) : new THREE.MeshLambertMaterial({ color: d.color }), d.x, 0.01 + k * 0.002, d.z));
+
+    const fenceMat = new THREE.MeshLambertMaterial({ color: i === 4 ? 0x2b2222 : 0xffffff });
     for (const [w, d, px, pz] of [[ARENA * 2, 0.3, 0, ARENA + 0.6], [ARENA * 2, 0.3, 0, -ARENA - 0.6], [0.3, ARENA * 2, ARENA + 0.6, 0], [0.3, ARENA * 2, -ARENA - 0.6, 0]]) {
-      const f = new THREE.Mesh(new THREE.BoxGeometry(w, 1, d), fenceMat); f.position.set(px, 0.5, pz); s.add(f);
+      const f = new THREE.Mesh(new THREE.BoxGeometry(w, 1, d), fenceMat); f.position.set(px, 0.5, pz); g.add(f);
     }
-    // boxes
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const mats = {};
+    const geo = new THREE.BoxGeometry(1, 1, 1), mats = {};
     for (const b of BOXES) {
-      const m = mats[b.color] || (mats[b.color] = new THREE.MeshLambertMaterial({ color: b.color }));
-      const mesh = new THREE.Mesh(geo, m);
+      const mt = mats[b.color] || (mats[b.color] = new THREE.MeshLambertMaterial({ color: b.color }));
+      const mesh = new THREE.Mesh(geo, mt);
       mesh.scale.set(b.w, b.h, b.d); mesh.position.set(b.x, b.y + b.h / 2, b.z);
       mesh.castShadow = true; mesh.receiveShadow = true;
-      s.add(mesh);
+      g.add(mesh);
     }
-    const leaf = new THREE.MeshLambertMaterial({ color: 0x2f8f3a });
+    // tree tops in the map's style
     for (const [tx, tz] of TREES) {
-      const l = new THREE.Mesh(new THREE.IcosahedronGeometry(2.2, 0), leaf);
-      l.position.set(tx, 4.2, tz); l.castShadow = true; s.add(l);
+      const t = new THREE.Group(); t.position.set(tx, 0, tz); g.add(t);
+      if (m.leaves === 'round') {
+        const l = new THREE.Mesh(new THREE.IcosahedronGeometry(2.2, 0), new THREE.MeshLambertMaterial({ color: 0x2f8f3a })); l.position.y = 4.2; t.add(l);
+      } else if (m.leaves === 'palm') {
+        const lm = new THREE.MeshLambertMaterial({ color: 0x3fa34d });
+        for (let k = 0; k < 6; k++) {
+          const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.1, 2.6), lm);
+          const a = k / 6 * Math.PI * 2; leaf.position.set(Math.sin(a) * 1.2, 3.3, Math.cos(a) * 1.2); leaf.rotation.y = a; leaf.rotation.x = 0.35; t.add(leaf);
+        }
+      } else if (m.leaves === 'pine') {
+        const lm = new THREE.MeshLambertMaterial({ color: 0x1f5e3a }), sm = new THREE.MeshLambertMaterial({ color: 0xffffff });
+        [[2.4, 2.6], [1.8, 3.8], [1.2, 4.9]].forEach(([r, y], k) => { const cn = new THREE.Mesh(new THREE.ConeGeometry(r, 1.8, 8), lm); cn.position.y = y; t.add(cn); if (k === 2) { const cap = new THREE.Mesh(new THREE.ConeGeometry(0.6, 0.6, 8), sm); cap.position.y = 5.7; t.add(cap); } });
+      } else {   // dead, burnt branches
+        const bm = new THREE.MeshLambertMaterial({ color: 0x2b2222 });
+        for (const [rz, ry] of [[0.7, 0], [-0.8, 1.2], [0.6, 2.4]]) { const br = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.8, 0.2), bm); br.position.y = 3.4; br.rotation.set(0, ry, rz); t.add(br); }
+      }
+      t.traverse(o => { if (o.isMesh) o.castShadow = true; });
     }
   }
 
@@ -222,7 +247,8 @@ class Game {
     if (Math.hypot(this.inputX || 0, this.inputY || 0) < 0.1) this.ry = this.yaw;
     this.sendState();
     this.net.send({ t: kind });
-    if (kind === 'atk') { sfx.punch(); this.punchT = 0.25; }
+    const swordSwing = this.me.it === 'sword';
+    if (kind === 'atk' || swordSwing) { if (swordSwing) sfx.sword(1); else sfx.punch(); this.punchT = 0.25; }
     if (kind === 'use' && this.me) {
       const ready = this.me.cd <= 0;
       if (ready && this.me.it === 'phone') sfx.ring();
@@ -265,7 +291,11 @@ class Game {
 
   onMessage(m) {
     switch (m.t) {
-      case 'snap': this.applySnap(m.ps); break;
+      case 'snap':
+        if (m.mi !== undefined) this.buildMap(m.mi);
+        this.mapTime = m.mt; this.vote = m.vote;
+        this.applySnap(m.ps);
+        break;
       case 'tp': {
         const b = this.body; b.p.x = m.p[0]; b.p.y = m.p[1]; b.p.z = m.p[2];
         b.v.x = b.v.y = b.v.z = 0; b.kb = 0;
@@ -291,6 +321,10 @@ class Game {
     const head = pl ? new THREE.Vector3(pl.pos.x, pl.pos.y + 2.2, pl.pos.z) : null;
     switch (m.k) {
       case 'tnt': this.fx.tnt(m.id, m.p, m.v); break;
+      case 'map': this.buildMap(m.i); this.myVote = -1; this.showCenter(`🗺️ ${MAPS[m.i].emoji} ${MAPS[m.i].name}`, 3); break;
+      case 'swing':
+        if (m.id !== this.localId && pl) sfx.sword(Math.max(0.1, 1 - cam.distanceTo(pl.pos) / 30));
+        break;
       case 'boom': this.fx.boom(m.id, m.p, cam); break;
       case 'warn': this.fx.warn(m.id, m.p, m.d, m.time, m.len); break;
       case 'bus': this.fx.bus(m.id, m.p, m.d, m.speed, m.len, cam); break;
@@ -452,21 +486,47 @@ class Game {
     }
   }
 
+  updateMapHud() {
+    const m = MAPS[this.mapIndex];
+    const t = Math.max(0, Math.ceil(this.mapTime || 0));
+    const txt = m ? `${m.emoji} ${m.name} • เปลี่ยนแมพใน ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` : '';
+    if (txt !== this.lastMapTxt) { $('mapInfo').textContent = txt; this.lastMapTxt = txt; }
+    const v = this.vote;
+    $('vote').classList.toggle('hidden', !v);
+    if (!v) { this.myVote = -1; return; }
+    const title = `🗳️ โหวตแมพถัดไป • ${Math.max(0, Math.ceil((this.mapTime || 0)))} วิ`;
+    if (title !== this.lastVoteTitle) { $('voteTitle').textContent = title; this.lastVoteTitle = title; }
+    const key = v.join(',') + '|' + this.myVote;
+    if (key === this.lastVoteKey) return;
+    this.lastVoteKey = key;
+    const box = $('voteBtns');
+    box.innerHTML = '';
+    MAPS.forEach((mp, i) => {
+      const b = document.createElement('button');
+      b.className = i === this.myVote ? 'mine' : '';
+      b.innerHTML = `<b>${mp.emoji} ${v[i]}</b>${mp.name}`;
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.myVote = i; this.net.send({ t: 'vote', m: i }); this.lastVoteKey = ''; });
+      box.appendChild(b);
+    });
+  }
+
   updateViewModel(dt) {
     const me = this.me, vm = this.viewModel;
     vm.visible = this.fps && !!me && !me.dead;
     if (!vm.visible) return;
     if (this.vmItemKind !== me.it) { this.vmItem.material.map = itemTextures[me.it]; this.vmItem.material.needsUpdate = true; this.vmItemKind = me.it; }
     this.vmItem.visible = !(me.it === 'mask' && me.mk > 0) && !me.gr;
+    this.vmItem.material.rotation = me.it === 'sword' ? (this.punchT > 0 ? -0.6 + (0.25 - this.punchT) * 8 : 0.5) : 0;
     this.vmArmMat.color.set(me.rg > 0 ? 0x111111 : (this.players.get(this.localId)?.s.c || '#fff'));
     this.vmArm.scale.y = me.wb > 0 ? 1.8 : 1;
     const big = me.it === 'nuke';
-    this.vmItem.scale.setScalar(big ? 0.45 : 0.19);
+    this.vmItem.scale.setScalar(big ? 0.45 : me.it === 'sword' ? 0.3 : 0.19);
     this.vmItem.position.set(big ? -0.12 : -0.03, big ? -0.02 : 0.08, -0.02);
     this.punchT = Math.max(0, this.punchT - dt);
     const bob = Math.sin(this.time * 9) * Math.min(1, this.mv || 0) * 0.02;
     let x = 0.34, y = -0.3 + bob, z = -0.7;
-    if (this.punchT > 0 || me.act === 'punch') { z = -0.95; x = 0.12; y = -0.2; }
+    if (me.it === 'sword' && this.punchT > 0) { const k = 1 - this.punchT / 0.25; x = 0.35 - k * 0.5; y = -0.05 - k * 0.3; z = -0.75; }
+    else if (this.punchT > 0 || me.act === 'punch') { z = -0.95; x = 0.12; y = -0.2; }
     if (me.act === 'call') { x = 0.18; y = -0.05; z = -0.4; }
     if (me.act === 'drink' || me.act === 'eat' || me.act === 'wear') { x = 0.02; y = -0.12 + Math.sin(this.time * 12) * 0.02; z = -0.35; }
     if (me.act === 'drop') { y = -0.5; }
@@ -539,7 +599,8 @@ class Game {
     if (this.lastItem !== me.it) { $('itemImg').src = it.img; $('itemName').textContent = it.name; this.lastItem = me.it; }
     $('itemCd').style.display = me.cd > 0 ? 'flex' : 'none';
     $('itemCd').textContent = me.cd > 0 ? Math.ceil(me.cd) : '';
-    $('bAtk').textContent = me.gr ? '🤾' : me.wb > 0 ? '✊' : '👊';
+    $('bAtk').textContent = me.gr ? '🤾' : me.wb > 0 ? '✊' : me.it === 'sword' ? '🗡️' : '👊';
+    this.updateMapHud();
 
     let center = '';
     if (me.dead) center = `💀 คุณตาย\nเกิดใหม่ใน ${me.rs.toFixed(1)}\n(สุ่มไอเทมใหม่)`;

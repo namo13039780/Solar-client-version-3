@@ -66,3 +66,5 @@ remove("phone_original.jpg", "phone.png", light=225, sat=14)
 remove("mask_original.png", "mask.png", light=225, sat=16)
 remove("nuke_original.png", "nuke.png")
 remove("clipper_original.png", "clipper.png", crop=(10, 10, 329, 513), light=232, sat=12, rowfill=True)
+# sword.png: the source is already transparent pixel art, only upscaled (nearest) by hand:
+#   Image.open('assets-src/sword_original.png').convert('RGBA') -> crop to bbox -> resize 256 NEAREST
