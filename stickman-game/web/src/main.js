@@ -529,7 +529,7 @@ class Game {
     if (me.db > 0) buffs.push(`🥴 เมา (อมตะ) • ${Math.ceil(me.db)}s`);
     if (me.sd > 0) buffs.push(`😢 เศร้า... (รอด 30%) • ${me.sd.toFixed(1)}s`);
     if (me.rg > 0) buffs.push(`😡 ร่างโมโห ต่อย 20 วิ่งไว • หน้ากากหล่นใน ${Math.ceil(me.rg)}s`);
-    if (me.it === 'nuke' && !me.dead) buffs.push('☢️ ถือนิวเคลียร์ • ไม่มีใครทำอะไรได้');
+    if (me.it === 'nuke' && !me.dead) buffs.push('☢️ ถือนิวเคลียร์ • ระวังโดนตี!');
     if (me.sh > 0) buffs.push(me.sun ? `🥵 โดนโกนหัว อายแดด! -4/วิ หาที่ร่ม • ${Math.ceil(me.sh)}s` : `😳 โดนโกนหัว • อยู่ในร่ม ปลอดภัย • ${Math.ceil(me.sh)}s`);
     if (me.rr > 0) buffs.push(`💚 รีเลือดไว • ${Math.ceil(me.rr)}s`);
     const bh = buffs.map(b => `<div>${b}</div>`).join('');

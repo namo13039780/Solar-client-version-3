@@ -74,8 +74,8 @@ export class Server {
 
   fwd(p) { return { x: Math.sin(p.ry), z: Math.cos(p.ry) }; }
 
-  // nobody can touch you while drunk or while you hold the nuke
-  immune(o) { return now() < o.drunkUntil || (o.item === 'nuke' && !o.dead); }
+  // nobody can touch you while drunk (grapes)
+  immune(o) { return now() < o.drunkUntil; }
 
   canAct(p) { return !p.dead && !p.grabbedBy && now() >= p.actUntil; }
 

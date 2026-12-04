@@ -53,7 +53,7 @@ export const ITEMS = {
   nuke: {
     name: 'นิวเคลียร์', img: nukeImg, cooldown: 80, chance: 0.05,
     riseTime: 1.4, hangTime: 0.5, fallTime: 0.6, height: 30, flash: 2,
-    desc: 'อมตะตอนถือ • กดแล้วทุกคนตาย',
+    desc: 'กดแล้วทุกคนตาย',
   },
 };
 export const ITEM_KEYS = Object.keys(ITEMS);
