@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  pages: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -24,6 +25,9 @@ jobs:
           git init -q && git checkout -q -b gh-pages && git add -A
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Deploy Stickman Brawl 3D web"
           git push -f -q "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" gh-pages
+          # turn on GitHub Pages for gh-pages if it is still off (may need the owner to do it in Settings)
+          gh api -X POST "repos/${{ github.repository }}/pages" -f build_type=legacy -f 'source[branch]=gh-pages' -f 'source[path]=/' \
+            || echo "::warning::Could not enable GitHub Pages automatically - enable it in Settings > Pages (branch gh-pages)"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
