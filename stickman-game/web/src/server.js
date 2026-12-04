@@ -142,8 +142,13 @@ export class Server {
       case 'atk': this.attack(p); break;
       case 'use': this.useItem(p); break;
       case 'vote':
-        if (this.voting && Number.isInteger(m.m) && m.m >= 0 && m.m < MAPS.length) this.votes.set(id, m.m);
+        if (Number.isInteger(m.m) && m.m >= 0 && m.m < MAPS.length) { if (this.voting) this.votes.set(id, m.m); }
+        else this.violation(p, 'ส่งคำสั่งปลอม', 3);
         break;
+      default:
+        // items, HP, kills and cooldowns can only be changed by the host. A client sending any
+        // other command (e.g. "give me the nuke", "set hp") is trying to cheat.
+        this.violation(p, 'พยายามเสกของ/ส่งคำสั่งปลอม', 4);
     }
   }
 
