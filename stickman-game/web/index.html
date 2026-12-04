@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Stickman Brawl 3D</title>
+<!-- iPhone / iPad: "Add to Home Screen" runs full screen like an app -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Stickman 3D">
+<meta name="theme-color" content="#121a3a">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -24,6 +33,7 @@
     </div>
     <button id="btnSolo">🤖 เล่นกับบอท</button>
     <p id="menuMsg" class="msg"></p>
+    <p id="iosHint" class="hint hidden">📱 iPhone: กดปุ่มแชร์ <b>⬆︎</b> แล้วเลือก <b>"เพิ่มไปยังหน้าจอโฮม"</b> จะเล่นได้เต็มจอเหมือนแอป</p>
     <details>
       <summary>ไอเทม</summary>
       <ul class="items">
@@ -57,6 +67,7 @@
   </div>
   <button id="bExit" class="small">✕</button>
   <button id="bView" class="small">👁</button>
+  <div id="rotate">🔄<br>หมุนมือถือเป็นแนวนอน</div>
 </div>
 <script src="game.js"></script>
 </body>

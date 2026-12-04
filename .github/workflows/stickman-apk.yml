@@ -16,6 +16,14 @@ jobs:
       - name: Build web game
         working-directory: stickman-game
         run: npm ci && npm run build
+      - name: Publish web version (iPhone / any browser) to the gh-pages branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp -r stickman-game/dist /tmp/site && cd /tmp/site && touch .nojekyll
+          git init -q && git checkout -q -b gh-pages && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Deploy Stickman Brawl 3D web"
+          git push -f -q "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" gh-pages
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

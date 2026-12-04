@@ -9,6 +9,13 @@ import { HostNet, ClientNet } from './net.js';
 
 const $ = (id) => document.getElementById(id);
 
+// iOS Safari: stop pinch-zoom / double-tap zoom from hijacking the game controls
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault());
+document.addEventListener('dblclick', (e) => e.preventDefault());
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+if (isIOS && !standalone) $('iosHint').classList.remove('hidden');
+
 // ---------------- menu ----------------
 let myColor = localStorage.getItem('color') || COLORS[0];
 $('name').value = localStorage.getItem('name') || '';

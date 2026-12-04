@@ -9,11 +9,14 @@ await esbuild.build({
   bundle: true,
   minify: true,
   format: 'iife',
-  target: ['chrome80'],
+  target: ['chrome80', 'safari14'],
   outfile: 'dist/game.js',
   loader: { '.png': 'dataurl' },
   logLevel: 'info',
 });
 copyFileSync('web/index.html', 'dist/index.html');
 copyFileSync('web/style.css', 'dist/style.css');
+copyFileSync('web/manifest.json', 'dist/manifest.json');
+// launcher icon doubles as the iPhone home-screen icon
+copyFileSync('android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png', 'dist/icon.png');
 console.log('built dist/');
