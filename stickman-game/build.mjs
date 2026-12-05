@@ -11,7 +11,7 @@ await esbuild.build({
   format: 'iife',
   target: ['chrome80', 'safari14'],
   outfile: 'dist/game.js',
-  loader: { '.png': 'dataurl', '.mp3': 'dataurl' },
+  loader: { '.png': 'dataurl', '.mp3': 'dataurl', '.bin': 'binary' },
   logLevel: 'info',
 });
 copyFileSync('web/index.html', 'dist/index.html');

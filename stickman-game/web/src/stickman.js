@@ -1,6 +1,8 @@
-// 3D stickman model with procedural animation, held item, name tag and HP bar.
+// 3D stickman: a line-and-ball body driven by a motion-captured skeleton (see anim.js),
+// with item poses layered on top, held item, name tag and HP bar.
 import * as THREE from 'three';
-import { ITEMS, MAX_HP } from './config.js';
+import { ITEMS, MAX_HP, BASE_SPEED } from './config.js';
+import { ANIM, makeSkeleton } from './anim.js';
 
 const loader = new THREE.TextureLoader();
 export const itemTextures = {};
@@ -9,31 +11,6 @@ for (const [k, it] of Object.entries(ITEMS)) {
   tex.colorSpace = THREE.SRGBColorSpace;
   if (k === 'sword') { tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; } // crisp pixel art
   itemTextures[k] = tex;
-}
-
-const R = 0.065; // limb thickness
-const cylGeo = new THREE.CylinderGeometry(R, R, 1, 8);
-const jointGeo = new THREE.SphereGeometry(R * 1.15, 8, 6);
-
-function segment(len, mat) {
-  const g = new THREE.Group();
-  const m = new THREE.Mesh(cylGeo, mat);
-  m.scale.y = len; m.position.y = -len / 2; m.castShadow = true;
-  g.add(m);
-  const j = new THREE.Mesh(jointGeo, mat); j.position.y = -len; g.add(j);
-  return g;
-}
-
-// two-bone limb: pivot -> upper segment -> joint -> lower segment -> end
-function limb(len, mat) {
-  const pivot = new THREE.Group();
-  const upper = segment(len, mat);
-  pivot.add(upper);
-  const joint = new THREE.Group(); joint.position.y = -len; upper.add(joint);
-  const lower = segment(len, mat);
-  joint.add(lower);
-  const end = new THREE.Object3D(); end.position.y = -len; lower.add(end);
-  return { pivot, upper, joint, lower, end, len };
 }
 
 // six deliberately uncool haircuts given by the clipper
@@ -75,16 +52,87 @@ function makeHair(style) {
   return g;
 }
 
+
+const R = 0.065; // limb thickness
+const cylGeo = new THREE.CylinderGeometry(R, R, 1, 8);
+const jointGeo = new THREE.SphereGeometry(R * 1.15, 8, 6);
+const SCALE = 0.95;                           // mocap actor is ~1.9 m tall; our players are 1.8 m
+
+// bone -> child links drawn as sticks
+const LINKS = [
+  ['hips', 'spine_001'], ['spine_001', 'spine_002'], ['spine_002', 'spine_003'], ['spine_003', 'neck'], ['neck', 'head'],
+  ['spine_003', 'shoulder_L'], ['shoulder_L', 'upper_arm_L'], ['upper_arm_L', 'forearm_L'], ['forearm_L', 'hand_L'],
+  ['spine_003', 'shoulder_R'], ['shoulder_R', 'upper_arm_R'], ['upper_arm_R', 'forearm_R'], ['forearm_R', 'hand_R'],
+  ['hips', 'thigh_L'], ['thigh_L', 'shin_L'], ['shin_L', 'foot_L'], ['foot_L', 'toe_L'],
+  ['hips', 'thigh_R'], ['thigh_R', 'shin_R'], ['shin_R', 'foot_R'], ['foot_R', 'toe_R'],
+];
+const LIMBS = { armL: ['upper_arm_L', 'forearm_L'], armR: ['upper_arm_R', 'forearm_R'], legL: ['thigh_L', 'shin_L'], legR: ['thigh_R', 'shin_R'] };
+
+// ground locomotion clips and the speed (m/s) each one is made for
+const LOCO = [['Idle_Loop', 0], ['Walk_Loop', 1.2], ['Jog_Fwd_Loop', 3.0], ['Sprint_Loop', 5.5]];
+const BASES = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Jump_Loop', 'Death01'];
+// one-shot clips: play from `from` to `to` (seconds of the clip) at `speed`
+const SHOTS = {
+  punch1: { clip: 'Punch_Jab', from: 0.1, to: 0.65, speed: 1.4 },     // fist fully out ~0.1 s after the press
+  punch2: { clip: 'Punch_Cross', from: 0.15, to: 0.8, speed: 1.5 },
+  swing: { clip: 'Sword_Attack', from: 0.38, to: 1.0, speed: 1.5 },   // the slash, without the long wind-up
+  hit1: { clip: 'Hit_Chest', from: 0, to: 0.33, speed: 1 },
+  hit2: { clip: 'Hit_Head', from: 0, to: 0.42, speed: 1 },
+  land: { clip: 'Jump_Land', from: 0.08, to: 0.75, speed: 1.5 },
+  throw: { clip: 'Spell_Simple_Shoot', from: 0, to: 0.5, speed: 1.2 },
+};
+
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
+const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _pq = new THREE.Quaternion();
+const _wq = new THREE.Quaternion(), _d = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
+const _d1 = new THREE.Vector3(), _d2 = new THREE.Vector3();
+
+// limb direction (body space) from the classic stick-figure angles: swing forward/back (x),
+// out to the side (z) and elbow/knee bend
+function limbDirs(x, z, bend, out1, out2) {
+  _e.set(x, 0, z); _q.setFromEuler(_e);
+  out1.copy(DOWN).applyQuaternion(_q);
+  _q.multiply(_q2.setFromAxisAngle(X, bend));
+  out2.copy(DOWN).applyQuaternion(_q);
+}
+
 export class Stickman {
   constructor(scene, color, name) {
     this.scene = scene;
     this.mat = new THREE.MeshLambertMaterial({ color, emissive: 0x000000 });
     const g = this.group = new THREE.Group();
     this.body = new THREE.Group(); g.add(this.body);
+    this.rig = new THREE.Group(); this.rig.scale.setScalar(SCALE); this.body.add(this.rig);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), this.mat);
-    head.position.y = 1.62; head.castShadow = true; this.body.add(head);
-    this.head = head;
+    const sk = makeSkeleton();
+    this.bones = sk.bones;
+    this.rig.add(sk.root);
+    this.seg = {};
+    for (const [a, b] of LINKS) {
+      const t = this.bones[b].userData.rest;
+      const m = new THREE.Mesh(cylGeo, this.mat);
+      m.quaternion.setFromUnitVectors(Y, _v.copy(t).normalize());
+      m.position.copy(t).multiplyScalar(0.5); m.scale.y = t.length(); m.castShadow = true;
+      this.bones[a].add(m);
+      this.seg[b] = { m, t };
+      const j = new THREE.Mesh(jointGeo, this.mat); this.bones[b].add(j);
+    }
+    for (const h of ['hand_L', 'hand_R']) {
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), this.mat);
+      hand.position.y = 0.05; this.bones[h].add(hand);
+    }
+
+    // head: a frame aligned with the body in the rest pose that follows the head bone
+    sk.root.updateMatrixWorld(true);
+    const hb = this.bones.head;
+    const restQ = hb.getWorldQuaternion(new THREE.Quaternion()).premultiply(this.rig.getWorldQuaternion(_q).invert());
+    const head = this.head = new THREE.Group();
+    head.quaternion.copy(restQ).invert();
+    head.position.set(0, 0.14, 0.02).applyQuaternion(head.quaternion);
+    head.scale.setScalar(1 / SCALE);
+    hb.add(head);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), this.mat);
+    ball.castShadow = true; head.add(ball);
     // face so you can tell which way they're looking
     const eyeMat = this.eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
     for (const s of [-1, 1]) {
@@ -95,17 +143,18 @@ export class Stickman {
     this.maskMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), new THREE.MeshBasicMaterial({ map: itemTextures.mask, transparent: true, alphaTest: 0.1 }));
     this.maskMesh.position.set(0, 0.05, 0.235); this.maskMesh.visible = false;
     head.add(this.maskMesh);
-    const torso = segment(0.55, this.mat); torso.position.y = 1.4; this.body.add(torso);
 
-    this.armL = limb(0.32, this.mat); this.armL.pivot.position.set(0.12, 1.37, 0);
-    this.armR = limb(0.32, this.mat); this.armR.pivot.position.set(-0.12, 1.37, 0);
-    this.legL = limb(0.42, this.mat); this.legL.pivot.position.set(0.09, 0.85, 0);
-    this.legR = limb(0.42, this.mat); this.legR.pivot.position.set(-0.09, 0.85, 0);
-    for (const l of [this.armL, this.armR, this.legL, this.legR]) this.body.add(l.pivot);
-    for (const h of [this.armL, this.armR]) {
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), this.mat);
-      h.end.add(hand);
-    }
+    // animation layers
+    this.mixer = new THREE.AnimationMixer(sk.root);
+    this.actions = {};
+    this.base = {}; for (const n of BASES) this.base[n] = n === 'Idle_Loop' ? 1 : 0;
+    this.clock = {};                   // free-running clip times (idle, jump, death)
+    this.phase = 0;                    // shared gait phase (0..1) keeps walk/jog/sprint feet in step
+    this.shot = null; this.shotFlip = false;
+    this.limb = {}; for (const k in LIMBS) this.limb[k] = { w: 0, d1: new THREE.Vector3(0, -1, 0), d2: new THREE.Vector3(0, -1, 0) };
+    this.bodyQ = new THREE.Quaternion();
+    this.armK = 1;
+    this.lastAct = ''; this.lastAt = 0; this.lastHp = MAX_HP; this.air = 0; this.wasDead = false;
 
     // held item: a sprite placed at the hand every frame (so stretched arms don't distort it)
     this.itemSprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.1 }));
@@ -128,9 +177,19 @@ export class Stickman {
     this.aura.scale.set(0.7, 1.1, 0.7); this.aura.position.y = 0.95; this.aura.visible = false;
     g.add(this.aura);
 
-    this.phase = 0; this.time = 0;
+    this.time = 0;
     this.name = name; this.color = color;
     scene.add(g);
+  }
+
+  action(name) {
+    let a = this.actions[name];
+    if (!a) {
+      const c = ANIM.clips[name];
+      a = this.actions[name] = { U: this.mixer.clipAction(c.upper), L: this.mixer.clipAction(c.lower), dur: c.dur };
+      for (const x of [a.U, a.L]) { x.setEffectiveWeight(0); x.play(); }
+    }
+    return a;
   }
 
   setItem(kind) {
@@ -168,88 +227,177 @@ export class Stickman {
     if (this.hair) this.head.add(this.hair);
   }
 
-  // s: { mv, g, act, at, wb, db, dead, gr, gb, hp }
+  play(shot) { this.shot = { ...SHOTS[shot], t: SHOTS[shot].from }; }
+
+  // turn a bone so its length axis points along `dir` (body space), blended by w
+  aim(bone, dir, w) {
+    bone.parent.getWorldQuaternion(_pq);
+    _wq.copy(_pq).multiply(bone.quaternion);
+    _v.copy(Y).applyQuaternion(_wq);
+    _v2.copy(dir).applyQuaternion(this.bodyQ);
+    _wq.premultiply(_d.setFromUnitVectors(_v, _v2));
+    bone.quaternion.slerp(_q.copy(_pq).invert().multiply(_wq), w);
+  }
+
+  // rotate a bone about a body-space axis
+  turn(bone, axis, angle) {
+    bone.parent.getWorldQuaternion(_pq);
+    _wq.copy(_pq).multiply(bone.quaternion);
+    _wq.premultiply(_d.setFromAxisAngle(_v.copy(axis).applyQuaternion(this.bodyQ), angle));
+    bone.quaternion.copy(_q.copy(_pq).invert().multiply(_wq));
+  }
+
+  // s: { mv, g, act, at, wb, db, dead, gr, gb, hp, ... }
   update(dt, s, showTag = true) {
     this.time += dt;
-    this.setHair(s.dead ? -1 : (s.hs ?? -1));
     const t = this.time;
-    const L = this.legL, Rg = this.legR, A = this.armL, B = this.armR;
-    const lerp = (o, k, v) => { o[k] += (v - o[k]) * Math.min(1, dt * 14); };
+    this.setHair(s.dead ? -1 : (s.hs ?? -1));
+    const k = (rate) => Math.min(1, dt * rate);
 
-    const buffed = s.wb > 0, drunk = s.db > 0;
-    const armScale = buffed ? 2.6 : 1;
-    A.pivot.scale.y += (armScale - A.pivot.scale.y) * Math.min(1, dt * 6);
-    B.pivot.scale.y = A.pivot.scale.y;
+    const buffed = s.wb > 0, drunk = s.db > 0, rage = s.rg > 0, sad = s.sd > 0;
     this.aura.visible = buffed || drunk;
     this.aura.material.color.set(drunk ? 0xb6ff4d : 0x55ccff);
     this.aura.material.opacity = 0.12 + 0.08 * Math.sin(t * 8);
-    const rage = s.rg > 0, sad = s.sd > 0;
     this.mat.color.set(rage ? 0x111111 : this.color);
     if (rage) this.mat.emissive.setRGB(0, 0, 0);
     else this.mat.emissive.setRGB(drunk ? 0.15 + 0.1 * Math.sin(t * 10) : 0, drunk ? 0.25 : 0, 0);
     this.eyeMat.color.set(rage ? 0xff2020 : 0x111111);
     if (rage && !drunk && !buffed) this.aura.visible = false;
     this.maskMesh.visible = s.mk > 0 && !s.dead;
-    this.head.rotation.x = sad ? 0.5 : 0;
-
     this.group.visible = true;
+
+    // ---- events: new action, took damage, landed, died
+    const act = s.dead ? '' : (s.act || '');
+    const at = s.at || 0;
+    const fresh = act && (act !== this.lastAct || at > this.lastAt + 0.05);
+    this.lastAct = act; this.lastAt = at;
+    if (fresh) {
+      if (act === 'punch') { this.shotFlip = !this.shotFlip; this.play(this.shotFlip ? 'punch1' : 'punch2'); }
+      else if (act === 'swing') this.play('swing');
+      else if (act === 'throw') this.play('throw');
+    }
+    if (!s.dead && s.hp < this.lastHp - 0.5 && !fresh && !(this.shot && /punch|swing|throw/.test(this.shot.clip))) this.play(Math.random() < 0.5 ? 'hit1' : 'hit2');
+    this.lastHp = s.hp;
+    if (!s.dead && s.g && this.air > 0.35 && !this.shot) this.play('land');
+    this.air = s.g ? 0 : this.air + dt;
+    if (s.dead && !this.wasDead) { this.clock.Death01 = 0; this.shot = null; }
+    if (!s.dead && this.wasDead) { for (const n of BASES) this.base[n] = 0; this.base.Idle_Loop = 1; }
+    this.wasDead = s.dead;
+
+    // ---- base layer: idle / walk / jog / sprint by speed, jump in the air, death
+    const v = Math.max(0, (s.mv || 0) * BASE_SPEED) * (sad ? 0.6 : 1);
+    const want = {};
+    for (const n of BASES) want[n] = 0;
+    if (s.dead) want.Death01 = 1;
+    else if (!s.g && !s.gb) want.Jump_Loop = 1;
+    else if (v < 0.15) want.Idle_Loop = 1;
+    else {
+      let i = 1;
+      while (i < LOCO.length - 1 && v > LOCO[i][1]) i++;
+      const [a, va] = LOCO[i - 1], [b, vb] = LOCO[i];
+      const f = Math.min(1, Math.max(0, (v - va) / (vb - va)));
+      want[a] = 1 - f; want[b] = f;
+    }
+    let sum = 0;
+    for (const n of BASES) { this.base[n] += (want[n] - this.base[n]) * k(s.dead ? 20 : 9); sum += this.base[n]; }
+    for (const n of BASES) this.base[n] /= sum || 1;
+
+    // gait phase: cycles per second of the blended clips, scaled to the real ground speed
+    let rate = 0, mw = 0;
+    for (let i = 1; i < LOCO.length; i++) {
+      const [n, nat] = LOCO[i], w = this.base[n];
+      if (w > 0.001) { rate += w * (Math.min(1.7, Math.max(0.6, v / nat)) / ANIM.clips[n].dur); mw += w; }
+    }
+    if (mw > 0) this.phase = (this.phase + dt * rate / mw) % 1;
+    for (const n of ['Idle_Loop', 'Jump_Loop']) this.clock[n] = ((this.clock[n] || 0) + dt) % ANIM.clips[n].dur;
+    this.clock.Death01 = Math.min(ANIM.clips.Death01.dur, (this.clock.Death01 || 0) + dt * 1.3);
+
+    // ---- one-shot layer (punch, sword, hit, landing) over the base, legs only when standing still
+    let wU = 0, wL = 0, sh = this.shot;
+    if (sh) {
+      sh.t += dt * sh.speed;
+      if (sh.t >= sh.to || s.dead) { this.action(sh.clip).U.setEffectiveWeight(0); this.action(sh.clip).L.setEffectiveWeight(0); this.shot = sh = null; }
+      else {
+        const env = Math.min(1, (sh.t - sh.from) / (0.06 * sh.speed), (sh.to - sh.t) / (0.15 * sh.speed));
+        wU = Math.max(0, env);
+        wL = wU * Math.max(0, 1 - v / 1.2) * (s.g ? 1 : 0) * (sh.clip === 'Jump_Land' ? 1 : 0.85);
+        if (sh.clip === 'Jump_Land') wU *= Math.max(0, 1 - v / 3);
+      }
+    }
+    for (const n of BASES) {
+      const w = this.base[n];
+      if (w < 0.001 && !this.actions[n]) continue;
+      const a = this.action(n);
+      a.U.time = a.L.time = LOCO.some((l) => l[0] === n && n !== 'Idle_Loop') ? this.phase * a.dur : this.clock[n] || 0;
+      a.U.setEffectiveWeight(w * (1 - wU)); a.L.setEffectiveWeight(w * (1 - wL));
+    }
+    if (sh) {
+      const a = this.action(sh.clip);
+      a.U.time = a.L.time = Math.min(sh.t, a.dur);
+      a.U.setEffectiveWeight(wU); a.L.setEffectiveWeight(wL);
+    }
+    this.mixer.update(0);
+
+    // long arms from the water buff (bones translate, sticks stretch)
+    this.armK += ((buffed ? 2.6 : 1) - this.armK) * k(6);
+    for (const n of ['forearm_L', 'hand_L', 'forearm_R', 'hand_R']) {
+      this.bones[n].position.copy(this.bones[n].userData.rest).multiplyScalar(this.armK);
+      const sg = this.seg[n]; sg.m.position.copy(sg.t).multiplyScalar(0.5 * this.armK); sg.m.scale.y = sg.t.length() * this.armK;
+    }
+
     if (s.dead) {
-      this.body.rotation.x += (-Math.PI / 2 - this.body.rotation.x) * Math.min(1, dt * 8);
-      this.body.position.y = 0.15;
       this.itemSprite.visible = false;
+      this.body.rotation.set(0, 0, 0);
       this.drawTag(0, '💀');
       this.tag.visible = showTag;
       return;
     }
-    this.body.rotation.x = 0; this.body.position.y = 0;
 
-    // walking / idle / airborne
-    const speed = Math.min(s.mv, 4);
-    this.phase += dt * (4 + speed * 5) * (speed > 0.05 ? 1 : 0);
-    const sw = speed > 0.05 ? Math.min(1, speed) * 0.8 : 0;
-    let la = Math.sin(this.phase) * sw, ra = -la;
-    let lk = Math.max(0, -Math.sin(this.phase)) * sw * 1.2, rk = Math.max(0, Math.sin(this.phase)) * sw * 1.2;
-    let al = -la * 0.8, ar = -ra * 0.8, ael = -0.3, aer = -0.3, alz = 0.15, arz = -0.15;
-    if (!s.g) { la = -0.5; ra = 0.3; lk = 0.9; rk = 0.4; al = -2.5; ar = -2.5; alz = 0.4; arz = -0.4; }
-
-    // actions
-    const act = s.act;
-    let swingK = -1;
-    if (act === 'punch') { ar = -Math.PI / 2; aer = 0; arz = 0; }
-    else if (act === 'swing') { swingK = 1 - Math.min(1, (s.at || 0) / 0.3); ar = -2.8 + swingK * 2.6; aer = 0; arz = -0.2; }
-    else if (act === 'call') { ar = -2.6; aer = -2.4; arz = 0.5; }                // phone at ear
-    else if (act === 'drink' || act === 'eat') { ar = -2.4; aer = -2.2 + Math.sin(t * 12) * 0.2; arz = 0.3; }
-    else if (act === 'drop') { ar = -0.8; aer = 0; }
-    else if (act === 'wear') { ar = -2.7; al = -2.7; aer = -1.6; ael = -1.6; arz = 0.4; alz = -0.4; }
-    else if (act === 'shave') { ar = -1.5 + Math.sin(t * 40) * 0.15; aer = -0.6; arz = 0.2; }
-    else if (act === 'nuke') { ar = -3.0; al = -3.0; aer = 0; ael = 0; arz = 0.25; alz = -0.25; la = -0.3; ra = 0.3; }
+    // ---- item poses on top of the mocap (arm/leg directions in body space)
+    const pose = {};
     const dragging = this.item === 'nuke' && act !== 'nuke' && !s.gb;
-    if (dragging && !act) { ar = 0.7; aer = 0; arz = 0; }   // dragging the bomb behind
-    if (s.sun && !act) { al = -2.9; ael = -1.2; alz = 0.6; } // shielding head from the sun
-    if (sad && !act) { al = 0.1; ar = 0.1; ael = 0; aer = 0; alz = 0.05; arz = -0.05; }
-    else if (act === 'throw') { ar = -2.9; al = -2.9; aer = 0; ael = 0; }
-    if (s.gr) { ar = -Math.PI / 2 - 0.3; al = -Math.PI / 2 - 0.3; aer = 0; ael = 0; arz = 0.1; alz = -0.1; }
-    if (s.gb) { al = -2.8; ar = -2.8; la = 0.6; ra = -0.6; lk = 0.3; rk = 0.3; }
+    if (act === 'call') pose.armR = [-2.6, 0.5, -2.4];
+    else if (act === 'drink' || act === 'eat') pose.armR = [-2.4, 0.3, -2.2 + Math.sin(t * 12) * 0.2];
+    else if (act === 'drop') pose.armR = [-0.8, -0.15, 0];
+    else if (act === 'wear') { pose.armR = [-2.7, 0.4, -1.6]; pose.armL = [-2.7, -0.4, -1.6]; }
+    else if (act === 'shave') pose.armR = [-1.5 + Math.sin(t * 40) * 0.15, 0.2, -0.6];
+    else if (act === 'nuke') { pose.armR = [-3.0, 0.25, 0]; pose.armL = [-3.0, -0.25, 0]; pose.legL = [-0.3, 0.05, 0.5]; pose.legR = [0.3, -0.05, 0.3]; }
+    if (dragging && !act) pose.armR = [0.7, -0.1, 0];
+    if (s.sun && !act) pose.armL = { a: [0.55, 0.75, 0.25], b: [-0.95, 0.1, 0.3] };   // hand over the forehead
+    if (sad && !act) { pose.armL = [0.05, 0.08, 0]; pose.armR = [0.05, -0.08, 0]; }
+    if (s.gr) { pose.armR = [-Math.PI / 2 - 0.3, 0.1, 0]; pose.armL = [-Math.PI / 2 - 0.3, -0.1, 0]; }
+    if (s.gb) { pose.armL = [-2.8, 0.3, 0]; pose.armR = [-2.8, -0.3, 0]; pose.legL = [0.6, 0.1, 0.3]; pose.legR = [-0.6, -0.1, 0.3]; }
 
-    lerp(L.pivot.rotation, 'x', la); lerp(Rg.pivot.rotation, 'x', ra);
-    lerp(L.joint.rotation, 'x', lk); lerp(Rg.joint.rotation, 'x', rk);
-    lerp(A.pivot.rotation, 'x', al); lerp(B.pivot.rotation, 'x', ar);
-    lerp(A.joint.rotation, 'x', ael); lerp(B.joint.rotation, 'x', aer);
-    lerp(A.pivot.rotation, 'z', alz); lerp(B.pivot.rotation, 'z', arz);
+    this.body.getWorldQuaternion(this.bodyQ);
+    for (const name in LIMBS) {
+      const L = this.limb[name], p = pose[name];
+      if (p) {
+        if (p.a) { _d1.fromArray(p.a).normalize(); _d2.fromArray(p.b).normalize(); } else limbDirs(p[0], p[1], p[2], _d1, _d2);
+        if (L.w < 0.02) { L.d1.copy(_d1); L.d2.copy(_d2); }
+        L.d1.lerp(_d1, k(16)).normalize(); L.d2.lerp(_d2, k(16)).normalize();
+        L.w += (1 - L.w) * k(14);
+      } else L.w += (0 - L.w) * k(10);
+      if (L.w > 0.005) {
+        const [up, lo] = LIMBS[name];
+        this.aim(this.bones[up], L.d1, L.w);
+        this.aim(this.bones[lo], L.d2, L.w);
+      }
+    }
+    if (sad) { this.turn(this.bones.neck, X, 0.2); this.turn(this.bones.head, X, 0.25); }
 
-    // drunk sway / grabbed wiggle
+    // drunk sway / grabbed wiggle / leaning into the nuke
     this.body.rotation.z = drunk ? Math.sin(t * 2.5) * 0.25 : s.gb ? Math.sin(t * 20) * 0.2 : 0;
-    this.body.position.y = speed > 0.05 && s.g ? Math.abs(Math.sin(this.phase)) * 0.06 : 0;
-    this.body.rotation.x = dragging ? 0.25 : 0;   // lean forward while hauling it
+    this.body.rotation.x = dragging ? 0.25 : 0;
 
     // held item follows the right hand
     this.group.updateMatrixWorld(true);
-    B.end.getWorldPosition(this.itemSprite.position);
+    this.bones.hand_R.localToWorld(this.itemSprite.position.set(0, 0.09, 0));
     if (act === 'nuke') this.itemSprite.position.set(this.group.position.x, this.group.position.y + 2.7, this.group.position.z);
     else if (dragging) {
       const ry = this.group.rotation.y;
       this.itemSprite.position.set(this.group.position.x - Math.sin(ry) * 1.0, this.group.position.y + 0.55, this.group.position.z - Math.cos(ry) * 1.0);
     }
+    const swingK = act === 'swing' ? 1 - Math.min(1, at / 0.3) : -1;
     this.itemSprite.material.rotation = this.item === 'sword' ? (swingK >= 0 ? 0.6 - swingK * 2.2 : 0.3) : 0;
     this.itemSprite.visible = !!this.item && !s.gr && !(this.item === 'mask' && s.mk > 0);
 
@@ -261,10 +409,10 @@ export class Stickman {
     if (this.item === 'nuke') extra = '☢️';
     this.drawTag(s.hp, extra);
     this.tag.visible = showTag;
-    this.tag.position.y = 2.3;
   }
 
   dispose() {
+    this.mixer.stopAllAction();
     this.scene.remove(this.group);
     this.scene.remove(this.itemSprite);
   }
