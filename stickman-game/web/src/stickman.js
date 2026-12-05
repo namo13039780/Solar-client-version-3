@@ -55,17 +55,20 @@ function makeHair(style) {
 
 const R = 0.065; // limb thickness
 const cylGeo = new THREE.CylinderGeometry(R, R, 1, 8);
-const jointGeo = new THREE.SphereGeometry(R * 1.15, 8, 6);
+const jointGeo = new THREE.SphereGeometry(R, 10, 8);   // same radius as the sticks: smooth joints, no lumps
 const SCALE = 0.95;                           // mocap actor is ~1.9 m tall; our players are 1.8 m
 
 // bone -> child links drawn as sticks
 const LINKS = [
-  ['hips', 'spine_001'], ['spine_001', 'spine_002'], ['spine_002', 'spine_003'], ['spine_003', 'neck'], ['neck', 'head'],
-  ['spine_003', 'shoulder_L'], ['shoulder_L', 'upper_arm_L'], ['upper_arm_L', 'forearm_L'], ['forearm_L', 'hand_L'],
-  ['spine_003', 'shoulder_R'], ['shoulder_R', 'upper_arm_R'], ['upper_arm_R', 'forearm_R'], ['forearm_R', 'hand_R'],
-  ['hips', 'thigh_L'], ['thigh_L', 'shin_L'], ['shin_L', 'foot_L'], ['foot_L', 'toe_L'],
-  ['hips', 'thigh_R'], ['thigh_R', 'shin_R'], ['shin_R', 'foot_R'], ['foot_R', 'toe_R'],
+  ['upper_arm_L', 'forearm_L'], ['forearm_L', 'hand_L'], ['upper_arm_R', 'forearm_R'], ['forearm_R', 'hand_R'],
+  ['thigh_L', 'shin_L'], ['shin_L', 'foot_L'], ['foot_L', 'toe_L'],
+  ['thigh_R', 'shin_R'], ['shin_R', 'foot_R'], ['foot_R', 'toe_R'],
 ];
+// straight sticks between two bones, re-placed every frame: one clean line for the back
+// (the mocap spine has 5 small bones) plus collar and hip lines out to the limbs
+const LINES = [['hips', 'neck', 1.25], ['neck', 'upper_arm_L', 1], ['neck', 'upper_arm_R', 1],
+  ['hips', 'thigh_L', 1], ['hips', 'thigh_R', 1], ['neck', 'head', 1]];
+const JOINTS = ['upper_arm_L', 'upper_arm_R', 'thigh_L', 'thigh_R', 'neck', 'hips'];
 const LIMBS = { armL: ['upper_arm_L', 'forearm_L'], armR: ['upper_arm_R', 'forearm_R'], legL: ['thigh_L', 'shin_L'], legR: ['thigh_R', 'shin_R'] };
 
 // ground locomotion clips and the speed (m/s) each one is made for
@@ -117,6 +120,13 @@ export class Stickman {
       this.seg[b] = { m, t };
       const j = new THREE.Mesh(jointGeo, this.mat); this.bones[b].add(j);
     }
+    for (const b of JOINTS) this.bones[b].add(new THREE.Mesh(jointGeo, this.mat));
+    this.lines = LINES.map(([a, b, w]) => {
+      const m = new THREE.Mesh(cylGeo, this.mat);
+      m.castShadow = true; m.scale.x = m.scale.z = w;
+      this.rig.add(m);
+      return { m, a: this.bones[a], b: this.bones[b] };
+    });
     for (const h of ['hand_L', 'hand_R']) {
       const hand = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), this.mat);
       hand.position.y = 0.05; this.bones[h].add(hand);
@@ -228,6 +238,20 @@ export class Stickman {
   }
 
   play(shot) { this.shot = { ...SHOTS[shot], t: SHOTS[shot].from }; }
+
+  // put the straight body sticks between their bones (rig space)
+  placeLines() {
+    this.group.updateMatrixWorld(true);
+    for (const l of this.lines) {
+      this.rig.worldToLocal(l.a.getWorldPosition(_v));
+      this.rig.worldToLocal(l.b.getWorldPosition(_v2));
+      l.m.position.addVectors(_v, _v2).multiplyScalar(0.5);
+      _v2.sub(_v);
+      const len = _v2.length();
+      l.m.scale.y = len;
+      if (len > 1e-5) l.m.quaternion.setFromUnitVectors(Y, _v2.multiplyScalar(1 / len));
+    }
+  }
 
   // turn a bone so its length axis points along `dir` (body space), blended by w
   aim(bone, dir, w) {
@@ -346,6 +370,7 @@ export class Stickman {
     }
 
     if (s.dead) {
+      this.placeLines();
       this.itemSprite.visible = false;
       this.body.rotation.set(0, 0, 0);
       this.drawTag(0, '💀');
@@ -390,7 +415,7 @@ export class Stickman {
     this.body.rotation.x = dragging ? 0.25 : 0;
 
     // held item follows the right hand
-    this.group.updateMatrixWorld(true);
+    this.placeLines();
     this.bones.hand_R.localToWorld(this.itemSprite.position.set(0, 0.09, 0));
     if (act === 'nuke') this.itemSprite.position.set(this.group.position.x, this.group.position.y + 2.7, this.group.position.z);
     else if (dragging) {
