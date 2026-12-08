@@ -107,3 +107,13 @@ body.pc .rb.car { pointer-events: none; }
 
 /* King Chess: pawns can only walk and jump */
 body.pawn .rb.atk, body.pawn .rb.item, body.pawn .rb.scope, body.pawn .rb.crouch, body.pawn .rb.car { display: none; }
+
+/* game logo on the menu: beside the panel in landscape, above it in portrait */
+.screen .logo { display: block; border-radius: 16px; box-shadow: 0 10px 40px rgba(0,0,0,.5); margin: auto 0 auto auto; max-height: min(86vh, 460px); max-width: 42vw; flex: none; }
+.screen .logo + .panel { margin: auto auto auto 18px; }
+@media (orientation: portrait) {
+  #menu { flex-direction: column; }
+  .screen .logo { max-width: min(70vw, 300px); max-height: none; margin: 16px auto 0; }
+  .screen .logo + .panel { margin: 14px auto 16px; }
+}
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

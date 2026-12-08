@@ -23,6 +23,7 @@ writeFileSync('dist/index.html', readFileSync('web/index.html', 'utf8')
   .replace('href="style.css"', `href="style.css?v=${VERSION}"`).replace('src="game.js"', `src="game.js?v=${VERSION}"`));
 copyFileSync('web/style.css', 'dist/style.css');
 copyFileSync('web/manifest.json', 'dist/manifest.json');
+copyFileSync('web/assets/logo.jpg', 'dist/logo.jpg');   // menu logo (assets-src/logo.jpg)
 // launcher icon doubles as the iPhone home-screen icon
 copyFileSync('android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png', 'dist/icon.png');
 console.log('built dist/ version', VERSION);
