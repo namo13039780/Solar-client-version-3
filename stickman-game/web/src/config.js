@@ -91,7 +91,9 @@ export const TRACTOR = {
   enterRange: 3.6,          // how close you must stand to get in
   dropHeight: 45,
   crushDamage: 100, crushRadius: 2.4,
-  runDamage: 35, runSpeed: 3.5,   // running somebody over
+  // ploughing: whoever is in front of the moving tractor takes 5 again and again, is stunned
+  // and gets shoved along in front of it
+  plowDamage: 5, plowEvery: 0.2, plowSpeed: 1.5, stun: 1.2,
   seat: [0, 1.15, -0.62],   // where the driver's feet go (cab floor), tractor space (after scale)
   stepUp: 0.8,              // big wheels climb low steps
   half: [1.2, 2.45], height: 2.7,   // body box for people bumping into it (after scale)

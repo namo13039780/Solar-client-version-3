@@ -319,13 +319,13 @@ class Game {
 
   nearTractor() {
     const t = this.trS, me = this.me;
-    if (!t || t.d || t.f || !me || me.dead || me.gb || me.gr) return false;
+    if (!t || t.d || t.f || !me || me.dead || me.gb || me.gr || me.sn > 0) return false;
     const b = this.body.p;
     return Math.hypot(b.x - t.p[0], b.z - t.p[2]) < TRACTOR.enterRange - 0.3 && Math.abs(b.y - t.p[1]) < 2.3;
   }
 
   action(kind) {
-    if (!this.net || !this.me || this.me.dead || this.driving) return;
+    if (!this.net || !this.me || this.me.dead || this.driving || this.me.sn > 0) return;
     // standing still -> face where the camera looks so you can aim
     if (Math.hypot(this.inputX || 0, this.inputY || 0) < 0.1) this.ry = this.yaw;
     this.sendState();
@@ -578,6 +578,7 @@ class Game {
     if (k.KeyR) this.yaw -= dt * 2.5;
     const il = Math.hypot(ix, iy);
     if (il > 1) { ix /= il; iy /= il; }
+    if (me && me.sn > 0 && !this.driving) { ix = iy = 0; this.jumpQueued = false; }   // stunned: no control
     this.inputX = ix; this.inputY = iy;
     if (!me) return;
     if (!this.hasRifle() && (this.scoped || this.crouch)) { this.scoped = false; this.crouch = false; }
@@ -877,6 +878,7 @@ class Game {
     let center = '';
     if (me.dead) center = `💀 คุณตาย\nเกิดใหม่ใน ${me.rs.toFixed(1)}\n(สุ่มไอเทมใหม่)`;
     else if (me.gb) center = 'โดนจับ! 😱';
+    else if (me.sn > 0) center = '😵 โดนรถไถไถ! ติดสตั้น';
     else if (me.sd > 0) center = '😢 เศร้า...';
     else if (this.time < this.centerUntil) center = this.centerMsg;
     if (center !== this.lastCenter) { $('center').textContent = center; this.lastCenter = center; }

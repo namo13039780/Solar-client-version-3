@@ -46,7 +46,7 @@ export class Server {
 
   enterTractor(p) {
     const tr = this.tractor;
-    if (!tr || tr.driver || tr.falling || tr.spin || p.dead || p.grabbedBy || p.grabbing || p.nuke || p.act === 'nuke') return;
+    if (!tr || tr.driver || tr.falling || tr.spin || p.dead || now() < p.stunUntil || p.grabbedBy || p.grabbing || p.nuke || p.act === 'nuke') return;
     if (Math.hypot(p.pos.x - tr.p.x, p.pos.z - tr.p.z) > TRACTOR.enterRange || Math.abs(p.pos.y - tr.p.y) > 2.5) return;
     tr.driver = p.id; p.drv = true; p.cr = p.sc = false;
     tr.v = { x: 0, y: 0, z: 0 };
@@ -96,18 +96,24 @@ export class Server {
         if (tr.spin) { tr.spin = null; tr.rx = 0; tr.rz = 0; tr.v.x *= 0.3; tr.v.z *= 0.3; }
       }
     }
-    // running people over
+    // ploughing: whoever is just in front of (or behind, when reversing) the moving tractor
     const sp = Math.hypot(vx, vz);
-    if (sp > TRACTOR.runSpeed && Number.isFinite(sp)) {
-      const fx = vx / sp, fz = vz / sp;
+    if (sp > TRACTOR.plowSpeed && Number.isFinite(sp) && !tr.spin && !tr.falling) {
+      const c = Math.cos(tr.ry), s = Math.sin(tr.ry);
+      const dir = Math.sign(vx * s + vz * c) || 1;   // +1 forwards, -1 reversing
+      const [hw, hl] = TRACTOR.half;
       for (const o of this.players.values()) {
         if (o.dead || o.drv || o.id === tr.driver || (tr.hits.get(o.id) || 0) > t) continue;
+        if (Math.abs(o.pos.y - tr.p.y) > 2) continue;
         const dx = o.pos.x - tr.p.x, dz = o.pos.z - tr.p.z;
-        if (Math.hypot(dx, dz) > TRACTOR.radius + 0.5 || Math.abs(o.pos.y - tr.p.y) > 2) continue;
-        if (dx * fx + dz * fz < 0) continue;   // only what is in front of where it is going
-        tr.hits.set(o.id, t + 1);
-        this.damage(o, TRACTOR.runDamage, d || null, '🚜', { x: fx * 14, y: 7, z: fz * 14 });
-        if (o.dead && !d) this.feed(`${o.name} โดนรถไถชน 🚜`);
+        const lx = dx * c - dz * s, lz = (dx * s + dz * c) * dir;   // tractor space, +lz = the way it goes
+        if (Math.abs(lx) > hw + 0.6 || lz < hl - 0.6 || lz > hl + 1.4) continue;
+        tr.hits.set(o.id, t + TRACTOR.plowEvery);
+        o.stunUntil = t + TRACTOR.stun;
+        // shove them along a bit faster than the tractor so they stay in front of the blade
+        const k = 1.25 + 4 / Math.max(sp, 1);
+        this.damage(o, TRACTOR.plowDamage, d || null, '🚜', { x: vx * k + (lx > 0 ? 1 : -1) * (c * 0.8), y: 2.5, z: vz * k - (lx > 0 ? 1 : -1) * (s * 0.8) });
+        if (o.dead && !d) this.feed(`${o.name} โดนรถไถไถ 🚜`);
       }
     }
   }
@@ -288,12 +294,12 @@ export class Server {
   // nobody can touch you while drunk (grapes)
   immune(o) { return now() < o.drunkUntil; }
 
-  canAct(p) { return !p.dead && !p.grabbedBy && now() >= p.actUntil; }
+  canAct(p) { return !p.dead && !p.grabbedBy && now() >= p.actUntil && !(now() < p.stunUntil); }
 
   // punch, or with the water buff: grab / throw
   attack(p) {
     const t = now();
-    if (p.dead || p.grabbedBy || p.drv || t < p.punchAt) return;
+    if (p.dead || p.grabbedBy || p.drv || t < p.punchAt || t < p.stunUntil) return;   // stunned: can't hit
     p.punchAt = t + PUNCH.cooldown;
     if (p.grabbing) { this.throwHeld(p); return; }
     const f = this.fwd(p);
@@ -532,7 +538,7 @@ export class Server {
 
   respawn(o) {
     o.item = this.rollItem(o.item);
-    o.cd = {}; o.hp = MAX_HP; o.dead = false; o.drv = false;
+    o.cd = {}; o.hp = MAX_HP; o.dead = false; o.drv = false; o.stunUntil = 0;
     o.pos = randomSpawn(); o.v = { x: 0, y: 0, z: 0 };
     this.teleport(o);
     this.send(o.id, { t: 'newItem', item: o.item });
@@ -679,7 +685,7 @@ export class Server {
       for (const [x, z] of [...TREES, ...SHELTERS]) { const d = Math.hypot(x - p.pos.x, z - p.pos.z); if (d < sd) { sd = d; sx = x; sz = z; } }
       p.ry = Math.atan2(sx - p.pos.x, sz - p.pos.z);
       mx = Math.sin(p.ry); mz = Math.cos(p.ry);
-    } else if (target && t >= p.actUntil) {
+    } else if (target && t >= p.actUntil && !(t < p.stunUntil)) {   // stunned bots just stagger
       const dx = target.pos.x - p.pos.x, dz = target.pos.z - p.pos.z;
       const want = Math.atan2(dx, dz);
       if (t > ai.next) { ai.next = t + 1 + Math.random() * 2; ai.dir = (Math.random() - 0.5) * 1.2; }
@@ -707,7 +713,9 @@ export class Server {
       }
     }
     const sp = BASE_SPEED * 0.8 * (buffed ? ITEMS.water.speedMul * 0.6 : 1) * (t < p.rageUntil ? ITEMS.mask.speedMul : 1) * (t < p.sadUntil ? 0.4 : 1);
-    if (p.onGround) {
+    if (t < p.stunUntil) {            // stunned: no control, just slide to a stop
+      const f = Math.max(0, 1 - dt * (p.onGround ? 4 : 0.5)); p.v.x *= f; p.v.z *= f;
+    } else if (p.onGround) {
       p.v.x = mx * sp; p.v.z = mz * sp;
       const bx = p.pos.x + mx * 0.8, bz = p.pos.z + mz * 0.8;
       if ((mx || mz) && groundAt(bx, bz, p.pos.y + 1.6, 0.3) > p.pos.y + 0.4 && t > ai.jumpAt) {
@@ -740,7 +748,7 @@ export class Server {
         rg: Math.max(0, p.rageUntil - t), rr: Math.max(0, p.regenUntil - t),
         hs: p.hair, sh: Math.max(0, p.shameUntil - t), sun: p.inSun && t < p.shameUntil ? 1 : 0,
         gb: p.grabbedBy || 0, gr: p.grabbing || 0, k: p.kills, d: p.deaths,
-        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, dv: p.drv ? 1 : 0, wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
+        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, dv: p.drv ? 1 : 0, sn: +Math.max(0, (p.stunUntil || 0) - t).toFixed(2), wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
       });
     }
     this.send(null, {

@@ -465,7 +465,7 @@ export class Stickman {
     this.holdRifle(dt, s, act, at);
 
     // drunk sway / grabbed wiggle / leaning into the nuke
-    this.body.rotation.z = drunk ? Math.sin(t * 2.5) * 0.25 : s.gb ? Math.sin(t * 20) * 0.2 : 0;
+    this.body.rotation.z = drunk ? Math.sin(t * 2.5) * 0.25 : s.gb ? Math.sin(t * 20) * 0.2 : s.sn > 0 ? Math.sin(t * 14) * 0.3 : 0;   // stunned: dizzy wobble
     this.body.rotation.x = dragging ? 0.25 : 0;
 
     // held item follows the right hand
@@ -486,6 +486,7 @@ export class Stickman {
     if (act === 'call') extra = '📞';
     if (s.sh > 0) extra = s.sun ? '🥵' : '😳';
     if (this.item === 'nuke') extra = '☢️';
+    if (s.sn > 0) extra = '💫';
     this.drawTag(s.hp, extra);
     this.tag.visible = showTag && camo < 0.7;
   }
