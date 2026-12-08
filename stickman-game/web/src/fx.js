@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { itemTextures } from './stickman.js';
 import { groundAt } from './world.js';
-import { swordSound, nukeSiren, rifleShot, rifleReload, tractorEngine, ENGINE_LOOP } from './config.js';
+import { swordSound, nukeSiren, rifleShot, rifleReload, tractorEngine, teleportSound, ENGINE_LOOP } from './config.js';
 
 // ---------- tiny synth (no audio files needed) ----------
 let actx = null;
@@ -11,7 +11,7 @@ export function unlockAudio() {
   if (actx) for (const k in clips) loadClip(k);
 }
 // mp3 clips decoded once into WebAudio buffers (falls back to <audio> until decoded)
-const clips = { sword: { url: swordSound }, siren: { url: nukeSiren }, shot: { url: rifleShot }, reload: { url: rifleReload }, engine: { url: tractorEngine } };
+const clips = { sword: { url: swordSound }, siren: { url: nukeSiren }, shot: { url: rifleShot }, reload: { url: rifleReload }, engine: { url: tractorEngine }, teleport: { url: teleportSound } };
 function loadClip(k) {
   const c = clips[k];
   if (c.buf || c.loading) return;
@@ -90,6 +90,7 @@ export const sfx = {
   sword: (vol = 1) => playSword(vol),
   rifleShot: (vol = 1) => playClip('shot', vol),
   rifleReload: (vol = 1) => playClip('reload', vol),
+  teleport: (vol = 1) => playClip('teleport', vol),
   nukeSiren: () => playSiren(),
   pop: () => tone(600, 0.1, 'sine', 0.15, 0, 1200),
 };
@@ -183,6 +184,17 @@ export class Effects {
     const d = camPos.distanceTo(pos);
     this.shake = Math.max(this.shake, Math.max(0, 1 - d / 25) * 0.6);
     sfx.boom(Math.max(0.2, 1 - d / 40));
+  }
+
+  // King Chess: a puff of smoke where somebody turns into a pawn (or back)
+  puff(p, color = 0xffffff) {
+    const pos = new THREE.Vector3(...p);
+    for (let i = 0; i < 14; i++) {
+      const m = new THREE.Mesh(this.particleGeo, new THREE.MeshBasicMaterial({ color, transparent: true }));
+      m.position.set(pos.x, pos.y + 0.3 + Math.random() * 1.4, pos.z);
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.6, Math.random() - 0.5).normalize().multiplyScalar(2 + Math.random() * 2);
+      this.add(m, 0.7, (o, k, dt) => { o.position.addScaledVector(v, dt); o.scale.setScalar(1.6 + k * 3); o.material.opacity = 1 - k; });
+    }
   }
 
   // the tractor hits the ground: dust ring, heavy thud, camera shake nearby

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { ITEMS, MAX_HP, BASE_SPEED } from './config.js';
 import { ANIM, makeSkeleton } from './anim.js';
 import { makeRifle } from './rifle.js';
+import { makePawn } from './pawn.js';
 
 const loader = new THREE.TextureLoader();
 export const itemTextures = {};
@@ -324,8 +325,9 @@ export class Stickman {
     const k = (rate) => Math.min(1, dt * rate);
 
     const buffed = s.wb > 0, drunk = s.db > 0, rage = s.rg > 0, sad = s.sd > 0;
-    this.aura.visible = buffed || drunk;
-    this.aura.material.color.set(drunk ? 0xb6ff4d : 0x55ccff);
+    const king = s.kg > 0 && !s.dead;
+    this.aura.visible = buffed || drunk || king;
+    this.aura.material.color.set(king ? 0xffd34d : drunk ? 0xb6ff4d : 0x55ccff);
     this.aura.material.opacity = 0.12 + 0.08 * Math.sin(t * 8);
     this.mat.color.set(rage ? 0x111111 : this.color);
     if (rage) this.mat.emissive.setRGB(0, 0, 0);
@@ -336,7 +338,7 @@ export class Stickman {
     if (camo > 0) this.mat.color.lerp(_c.set(s.camoColor || '#888'), camo);
     this.eyeMat.visible = camo < 0.7;
     if (this.rifle?.userData.mat) this.rifle.userData.mat.color.setRGB(1, 1, 1).lerp(_c.set(s.camoColor || '#888'), camo * 0.85);
-    if (rage && !drunk && !buffed) this.aura.visible = false;
+    if (rage && !drunk && !buffed && !king) this.aura.visible = false;
     this.maskMesh.visible = s.mk > 0 && !s.dead;
     this.group.visible = true;
 
@@ -422,6 +424,23 @@ export class Stickman {
       const sg = this.seg[n]; sg.m.position.copy(sg.t).multiplyScalar(0.5 * this.armK); sg.m.scale.y = sg.t.length() * this.armK;
     }
 
+    // King Chess: shown as a chess pawn that hops when it walks
+    const pawn = s.pw > 0 && !s.dead;
+    if (pawn && !this.pawn) { this.pawn = makePawn(); this.group.add(this.pawn); }
+    if (this.pawn) this.pawn.visible = pawn;
+    this.body.visible = !pawn;
+    if (pawn) {
+      const moving = (s.mv || 0) > 0.05 && s.g;
+      this.hop = moving ? (this.hop || 0) + dt * 9 : 0;
+      this.pawn.position.y = moving ? Math.abs(Math.sin(this.hop)) * 0.28 : 0;
+      this.pawn.rotation.z = moving ? Math.sin(this.hop) * 0.08 : 0;
+      this.itemSprite.visible = false;
+      this.aura.visible = false;
+      this.drawTag(s.hp, '♟️');
+      this.tag.visible = showTag;
+      return;
+    }
+
     if (s.dead) {
       this.placeLines();
       this.itemSprite.visible = false;
@@ -439,6 +458,7 @@ export class Stickman {
     else if (act === 'drop') pose.armR = [-0.8, -0.15, 0];
     else if (act === 'wear') { pose.armR = [-2.7, 0.4, -1.6]; pose.armL = [-2.7, -0.4, -1.6]; }
     else if (act === 'shave') pose.armR = [-1.5 + Math.sin(t * 40) * 0.15, 0.2, -0.6];
+    else if (act === 'king') pose.armR = [-2.9, 0.2, -0.3];   // holds the King up high
     else if (act === 'nuke') { pose.armR = [-3.0, 0.25, 0]; pose.armL = [-3.0, -0.25, 0]; pose.legL = [-0.3, 0.05, 0.5]; pose.legR = [0.3, -0.05, 0.3]; }
     if (dragging && !act) pose.armR = [0.7, -0.1, 0];
     if (s.sun && !act) pose.armL = { a: [0.55, 0.75, 0.25], b: [-0.95, 0.1, 0.3] };   // hand over the forehead
@@ -487,6 +507,7 @@ export class Stickman {
     if (s.sh > 0) extra = s.sun ? '🥵' : '😳';
     if (this.item === 'nuke') extra = '☢️';
     if (s.sn > 0) extra = '💫';
+    if (s.kg > 0) extra = '♚';
     this.drawTag(s.hp, extra);
     this.tag.visible = showTag && camo < 0.7;
   }

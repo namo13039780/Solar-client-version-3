@@ -104,3 +104,6 @@ body.nearCar .rb.car, body.drive .rb.car { display: block; }
 body.drive .rb.atk, body.drive .rb.item, body.drive .rb.jump, body.drive .rb.scope, body.drive .rb.crouch { display: none; }
 body.drive .rb.car { right: 10px; bottom: 105px; width: 88px; height: 88px; }
 body.pc .rb.car { pointer-events: none; }
+
+/* King Chess: pawns can only walk and jump */
+body.pawn .rb.atk, body.pawn .rb.item, body.pawn .rb.scope, body.pawn .rb.crouch, body.pawn .rb.car { display: none; }

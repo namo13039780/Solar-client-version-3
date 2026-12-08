@@ -319,13 +319,13 @@ class Game {
 
   nearTractor() {
     const t = this.trS, me = this.me;
-    if (!t || t.d || t.f || !me || me.dead || me.gb || me.gr || me.sn > 0) return false;
+    if (!t || t.d || t.f || !me || me.dead || me.gb || me.gr || me.sn > 0 || me.pw > 0) return false;
     const b = this.body.p;
     return Math.hypot(b.x - t.p[0], b.z - t.p[2]) < TRACTOR.enterRange - 0.3 && Math.abs(b.y - t.p[1]) < 2.3;
   }
 
   action(kind) {
-    if (!this.net || !this.me || this.me.dead || this.driving || this.me.sn > 0) return;
+    if (!this.net || !this.me || this.me.dead || this.driving || this.me.sn > 0 || this.me.pw > 0) return;   // pawns: walk and jump only
     // standing still -> face where the camera looks so you can aim
     if (Math.hypot(this.inputX || 0, this.inputY || 0) < 0.1) this.ry = this.yaw;
     this.sendState();
@@ -350,7 +350,7 @@ class Game {
   }
 
   // ---------- Rifle ----------
-  hasRifle() { return !!this.me && this.me.it === 'rifle' && !this.me.dead && !this.me.gb && !this.driving; }
+  hasRifle() { return !!this.me && this.me.it === 'rifle' && !this.me.dead && !this.me.gb && !this.driving && !(this.me.pw > 0); }
   toggleScope() { if (this.hasRifle()) { this.scoped = !this.scoped; unlockAudio(); this.sendState(); } }
   toggleCrouch() { if (this.hasRifle()) { this.crouch = !this.crouch; this.sendState(); } }
 
@@ -479,6 +479,17 @@ class Game {
         break;
       case 'boom': this.fx.boom(m.id, m.p, cam); break;
       case 'tractorLand': this.fx.thud(m.p, cam); break;
+      case 'chess': {
+        sfx.teleport();
+        for (const id of m.ids) { const o = this.players.get(id); if (o) this.fx.puff([o.pos.x, o.pos.y, o.pos.z]); }
+        if (pl) this.fx.puff([pl.pos.x, pl.pos.y, pl.pos.z], 0xffd34d);
+        if (m.ids.includes(this.localId)) {
+          if (this.nukeAnim) { this.body.p.y = this.nukeAnim.y0; this.nukeAnim = null; }   // the nuke is called off
+          this.scoped = false; this.crouch = false;
+          this.showCenter(`♟️ ${pl ? pl.s.n : ''} ใช้ King Chess!\nคุณกลายเป็นเบี้ย ${m.time} วิ (เดิน/กระโดดได้อย่างเดียว)`, 3);
+        } else if (m.id === this.localId) this.showCenter(`♚ ทุกคนกลายเป็นเบี้ย!\nต่อยเบี้ยแรงขึ้น +${ITEMS.king.punchBonus}`, 3);
+        break;
+      }
       case 'tractorHit': this.fx.crash(m.p, cam); break;
       case 'shot': {
         // tracer from the shooter's muzzle (or eye) to where the bullet stopped
@@ -754,7 +765,7 @@ class Game {
 
   updateViewModel(dt) {
     const me = this.me, vm = this.viewModel;
-    vm.visible = this.fps && !!me && !me.dead && !this.scoped && !this.driving;
+    vm.visible = this.fps && !!me && !me.dead && !this.scoped && !this.driving && !(me.pw > 0);
     this.recoil = Math.max(0, this.recoil - dt * 5);
     if (!vm.visible) return;
     const rifle = me.it === 'rifle';
@@ -848,6 +859,8 @@ class Game {
     if (me.it === 'nuke' && !me.dead) buffs.push('☢️ ถือนิวเคลียร์ • ระวังโดนตี!');
     if (me.sh > 0) buffs.push(me.sun ? `🥵 โดนโกนหัว อายแดด! -4/วิ หาที่ร่ม • ${Math.ceil(me.sh)}s` : `😳 โดนโกนหัว • อยู่ในร่ม ปลอดภัย • ${Math.ceil(me.sh)}s`);
     if (me.rr > 0) buffs.push(`💚 รีเลือดไว • ${Math.ceil(me.rr)}s`);
+    if (me.pw > 0) buffs.push(`♟️ เป็นเบี้ย • เดิน/กระโดดได้อย่างเดียว • ${Math.ceil(me.pw)}s`);
+    if (me.kg > 0) buffs.push(`♚ King • ต่อยเบี้ยแรงขึ้น +${ITEMS.king.punchBonus} • ${Math.ceil(me.kg)}s`);
     if (this.driving) buffs.push(`🚜 กำลังขับรถไถ • ${isPC ? 'กด G' : 'กดปุ่ม 🚜'} เพื่อลง`);
     if (this.hasRifle()) {
       const camo = this.players.get(this.localId)?.camo || 0;
@@ -866,6 +879,7 @@ class Game {
     document.body.classList.toggle('rifle', rifle);
     const near = !this.driving && this.nearTractor();
     document.body.classList.toggle('drive', this.driving);
+    document.body.classList.toggle('pawn', me.pw > 0 && !me.dead);
     document.body.classList.toggle('nearCar', near);
     const carTxt = this.driving ? 'ลงรถ' : isPC ? 'G ขึ้นรถ' : 'ขึ้นรถ';
     if (carTxt !== this.lastCarTxt) { $('bCar').querySelector('span').textContent = carTxt; this.lastCarTxt = carTxt; }

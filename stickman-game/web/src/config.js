@@ -8,11 +8,13 @@ import nukeImg from '../assets/nuke.png';
 import clipperImg from '../assets/clipper.png';
 import swordImg from '../assets/sword.png';
 import rifleImg from '../assets/rifle.png';
+import kingImg from '../assets/king.png';
 export { default as swordSound } from '../assets/sword-swing.mp3';
 export { default as nukeSiren } from '../assets/nuke-siren.mp3';   // first 20 s of the siren
 export { default as rifleShot } from '../assets/rifle-shot.mp3';
 export { default as rifleReload } from '../assets/rifle-reload.mp3';
 export { default as tractorEngine } from '../assets/tractor-engine.mp3';   // seamless engine loop
+export { default as teleportSound } from '../assets/teleport.mp3';         // King Chess skill
 
 // build number from CI (GitHub run number); "dev" for local builds
 export const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
@@ -73,6 +75,13 @@ export const ITEMS = {
     damage: 50, range: 180, reloadDelay: 0.45, reloadTime: 1.14,
     crouchSpeed: 0.35, crouchHeight: 1.15, zoomFov: 14, camoDelay: 0.6,
     desc: 'สไนเปอร์ ยิงตรงจุดที่เล็ง 50 ดาเมจ หมอบพรางตัวได้',
+  },
+  king: {
+    // everybody else turns into a chess pawn: every effect on them ends, they can only walk and
+    // jump, and only the King's punches (+30) can hurt them
+    name: 'King Chess', img: kingImg, cooldown: 60,
+    pawnTime: 25, punchBonus: 30,
+    desc: 'ทุกคนกลายเป็นเบี้ย 25 วิ เดินกับกระโดดได้อย่างเดียว ต่อยเบี้ยแรงขึ้น +30',
   },
   nuke: {
     name: 'นิวเคลียร์', img: nukeImg, cooldown: 80, chance: 0.05,

@@ -46,7 +46,7 @@ export class Server {
 
   enterTractor(p) {
     const tr = this.tractor;
-    if (!tr || tr.driver || tr.falling || tr.spin || p.dead || now() < p.stunUntil || p.grabbedBy || p.grabbing || p.nuke || p.act === 'nuke') return;
+    if (!tr || tr.driver || tr.falling || tr.spin || p.dead || now() < p.stunUntil || this.pawn(p) || p.grabbedBy || p.grabbing || p.nuke || p.act === 'nuke') return;
     if (Math.hypot(p.pos.x - tr.p.x, p.pos.z - tr.p.z) > TRACTOR.enterRange || Math.abs(p.pos.y - tr.p.y) > 2.5) return;
     tr.driver = p.id; p.drv = true; p.cr = p.sc = false;
     tr.v = { x: 0, y: 0, z: 0 };
@@ -260,7 +260,7 @@ export class Server {
         const ry = Number(m.ry);
         if (Number.isFinite(ry)) p.ry = ry;
         p.mv = Math.max(0, Math.min(8, Number(m.mv) || 0)); p.onGround = !!m.g;
-        p.cr = !!m.cr && p.item === 'rifle' && !p.drv; p.sc = !!m.sc && p.item === 'rifle' && !p.drv;   // crouching / scoped
+        p.cr = !!m.cr && p.item === 'rifle' && !p.drv && !this.pawn(p); p.sc = !!m.sc && p.item === 'rifle' && !p.drv && !this.pawn(p);   // crouching / scoped
         if (p.drv) { const vr = Number(m.vr); if (Number.isFinite(vr)) p.vry = vr; }   // tractor heading
         if (p.grabbedBy || p.dead) return;               // the host positions these players itself
         const q = { x: m.p[0], y: m.p[1], z: m.p[2] };
@@ -294,12 +294,15 @@ export class Server {
   // nobody can touch you while drunk (grapes)
   immune(o) { return now() < o.drunkUntil; }
 
-  canAct(p) { return !p.dead && !p.grabbedBy && now() >= p.actUntil && !(now() < p.stunUntil); }
+  canAct(p) { return !p.dead && !p.grabbedBy && now() >= p.actUntil && !(now() < p.stunUntil) && !this.pawn(p); }
+
+  // King Chess: turned into a pawn (walk and jump only)
+  pawn(p) { return now() < (p.pawnUntil || 0); }
 
   // punch, or with the water buff: grab / throw
   attack(p) {
     const t = now();
-    if (p.dead || p.grabbedBy || p.drv || t < p.punchAt || t < p.stunUntil) return;   // stunned: can't hit
+    if (p.dead || p.grabbedBy || p.drv || t < p.punchAt || t < p.stunUntil || this.pawn(p)) return;   // stunned / pawn: can't hit
     p.punchAt = t + PUNCH.cooldown;
     if (p.grabbing) { this.throwHeld(p); return; }
     const f = this.fwd(p);
@@ -324,15 +327,18 @@ export class Server {
       if (target) this.damage(target, dmg, p, '🗡️', { x: f.x * sw.knock, y: sw.knockUp, z: f.z * sw.knock });
       return;
     }
-    const target = this.findTarget(p, f, buffed ? 4 : PUNCH.range, 0.3);
-    const dmg = t < p.rageUntil ? ITEMS.mask.punchDamage : PUNCH.damage;
-    if (target) this.damage(target, dmg, p, t < p.rageUntil ? '😡' : '👊', { x: f.x * PUNCH.knock, y: 4, z: f.z * PUNCH.knock });
+    const king = t < (p.kingUntil || 0);
+    const target = this.findTarget(p, f, buffed ? 4 : PUNCH.range, 0.3, king);
+    let dmg = t < p.rageUntil ? ITEMS.mask.punchDamage : PUNCH.damage;
+    if (king) dmg += ITEMS.king.punchBonus;
+    if (target) this.damage(target, dmg, p, king ? '♚' : t < p.rageUntil ? '😡' : '👊', { x: f.x * PUNCH.knock, y: 4, z: f.z * PUNCH.knock }, false, king);
   }
 
-  findTarget(p, f, range, minDot) {
+  findTarget(p, f, range, minDot, hitsPawns = false) {
     let best = null, bd = Infinity;
     for (const o of this.players.values()) {
       if (o === p || o.dead || o.grabbedBy || o.drv || this.immune(o)) continue;   // drivers sit out of reach
+      if (this.pawn(o) && !hitsPawns) continue;                                    // only the King hits pawns
       const dx = o.pos.x - p.pos.x, dz = o.pos.z - p.pos.z, dy = o.pos.y - p.pos.y;
       const d = Math.hypot(dx, dz);
       if (d > range || Math.abs(dy) > 2.2) continue;
@@ -405,6 +411,7 @@ export class Server {
         break;
       }
       case 'rifle': this.shoot(p, aim); break;
+      case 'king': this.chessKing(p); break;
       case 'water':
         this.setAct(p, 'drink', it.drinkTime);
         p.waterUntil = t + it.drinkTime + it.buff;
@@ -432,7 +439,9 @@ export class Server {
         this.release(p);
         this.fx({ k: 'nuke', id: p.id, time: it.riseTime + it.hangTime + it.fallTime });
         this.feed(`☢️ ${p.name} กำลังทิ้งนิวเคลียร์!`);
+        const launch = p.nuke;
         this.later(it.riseTime + it.hangTime + it.fallTime, () => {
+          if (p.nuke !== launch) return;   // cancelled (turned into a pawn)
           p.nuke = null;
           if (!this.players.has(p.id) || p.dead) return;
           this.fx({ k: 'nukeboom', id: p.id, p: [p.pos.x, groundAt(p.pos.x, p.pos.z, p.pos.y + 0.5), p.pos.z], flash: it.flash });
@@ -467,6 +476,30 @@ export class Server {
     }
   }
 
+  // King Chess: everybody else becomes a pawn; whatever was on them ends
+  chessKing(p) {
+    const it = ITEMS.king, t = now();
+    this.setAct(p, 'king', 0.6);
+    p.kingUntil = t + it.pawnTime;
+    const pawns = [];
+    for (const o of this.players.values()) {
+      if (o === p || o.dead) continue;
+      if (o.drv) this.leaveTractor(o);          // out of the tractor
+      this.release(o);                          // let go of whoever they hold
+      if (o.grabbedBy) { const g = this.players.get(o.grabbedBy); if (g) g.grabbing = 0; o.grabbedBy = 0; }
+      if (o.nuke || o.act === 'nuke') { o.nuke = null; this.ac.grace(o, t, 2); }   // the nuke is called off
+      Object.assign(o, {
+        waterUntil: 0, drunkUntil: 0, maskUntil: 0, sadUntil: 0, rageUntil: 0, regenUntil: 0,
+        shameUntil: 0, hair: -1, inSun: false, stunUntil: 0, kingUntil: 0, act: '', actUntil: 0, cr: false, sc: false,
+        pawnUntil: t + it.pawnTime,
+      });
+      pawns.push(o.id);
+    }
+    if (p.grabbing) this.release(p);
+    this.fx({ k: 'chess', id: p.id, ids: pawns, time: it.pawnTime });
+    this.feed(`♚ ${p.name} ใช้ King Chess! ทุกคนกลายเป็นเบี้ย ♟️`);
+  }
+
   // sniper shot: a straight line from the eye along the aim, stopped by the first box or player
   shoot(p, d) {
     const it = ITEMS.rifle;
@@ -499,8 +532,9 @@ export class Server {
 
   later(sec, fn) { this.pending.push({ at: now() + sec, fn }); }
 
-  damage(o, amount, from, icon, knock, ignoreImmune = false) {
+  damage(o, amount, from, icon, knock, ignoreImmune = false, king = false) {
     if (o.dead) return;
+    if (this.pawn(o) && !king) return;   // pawns can only be hurt by the King's punches
     if (this.immune(o) && !ignoreImmune) {
       this.fx({ k: 'immune', id: o.id });
       return;
@@ -538,7 +572,7 @@ export class Server {
 
   respawn(o) {
     o.item = this.rollItem(o.item);
-    o.cd = {}; o.hp = MAX_HP; o.dead = false; o.drv = false; o.stunUntil = 0;
+    o.cd = {}; o.hp = MAX_HP; o.dead = false; o.drv = false; o.stunUntil = 0; o.pawnUntil = 0; o.kingUntil = 0;
     o.pos = randomSpawn(); o.v = { x: 0, y: 0, z: 0 };
     this.teleport(o);
     this.send(o.id, { t: 'newItem', item: o.item });
@@ -703,6 +737,7 @@ export class Server {
         else if (p.item === 'grapes' && p.hp < 60) this.useItem(p);
         else if (p.item === 'mask') this.useItem(p);
         else if (p.item === 'nuke' && Math.random() < 0.1) this.useItem(p);
+        else if (p.item === 'king' && bd < 12) this.useItem(p);
         else if (p.item === 'rifle' && bd > 4) {   // aim at the chest, with a human-ish error
           const e = 0.04 + Math.min(0.08, bd / 600);
           const tx = target.pos.x - p.pos.x + (Math.random() - 0.5) * bd * e * 2;
@@ -748,7 +783,7 @@ export class Server {
         rg: Math.max(0, p.rageUntil - t), rr: Math.max(0, p.regenUntil - t),
         hs: p.hair, sh: Math.max(0, p.shameUntil - t), sun: p.inSun && t < p.shameUntil ? 1 : 0,
         gb: p.grabbedBy || 0, gr: p.grabbing || 0, k: p.kills, d: p.deaths,
-        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, dv: p.drv ? 1 : 0, sn: +Math.max(0, (p.stunUntil || 0) - t).toFixed(2), wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
+        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, pw: +Math.max(0, (p.pawnUntil || 0) - t).toFixed(1), kg: +Math.max(0, (p.kingUntil || 0) - t).toFixed(1), dv: p.drv ? 1 : 0, sn: +Math.max(0, (p.stunUntil || 0) - t).toFixed(2), wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
       });
     }
     this.send(null, {
