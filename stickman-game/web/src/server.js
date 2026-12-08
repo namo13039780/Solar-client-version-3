@@ -2,7 +2,7 @@
 // Clients own their movement; the host owns HP, items, cooldowns, deaths and hazards.
 import { ITEMS, ITEM_KEYS, FIRST_ITEM, MAX_HP, PUNCH, RESPAWN_TIME, BASE_SPEED, JUMP_V, HEIGHT, MAP_TIME, VOTE_TIME } from './config.js';
 import { AntiCheat } from './anticheat.js';
-import { stepBody, randomSpawn, groundAt, inShade, TREES, SHELTERS, MAPS, setMap, mapIndex } from './world.js';
+import { stepBody, randomSpawn, groundAt, inShade, raycast, TREES, SHELTERS, MAPS, setMap, mapIndex } from './world.js';
 
 const now = () => performance.now() / 1000;
 const BOT_NAMES = ['บอทสมชาย', 'บอทมานี', 'บอทปิติ', 'บอทชูใจ', 'บอทวีระ'];
@@ -126,6 +126,7 @@ export class Server {
         const ry = Number(m.ry);
         if (Number.isFinite(ry)) p.ry = ry;
         p.mv = Math.max(0, Math.min(8, Number(m.mv) || 0)); p.onGround = !!m.g;
+        p.cr = !!m.cr && p.item === 'rifle'; p.sc = !!m.sc && p.item === 'rifle';   // crouching / scoped
         if (p.grabbedBy || p.dead) return;               // the host positions these players itself
         const q = { x: m.p[0], y: m.p[1], z: m.p[2] };
         const ok = id === 'host' ? q : this.ac.checkMove(p, q, t, {
@@ -140,7 +141,7 @@ export class Server {
         break;
       }
       case 'atk': this.attack(p); break;
-      case 'use': this.useItem(p); break;
+      case 'use': this.useItem(p, m); break;
       case 'vote':
         if (Number.isInteger(m.m) && m.m >= 0 && m.m < MAPS.length) { if (this.voting) this.votes.set(id, m.m); }
         else this.violation(p, 'ส่งคำสั่งปลอม', 3);
@@ -228,12 +229,20 @@ export class Server {
 
   setAct(p, act, dur) { p.act = act; p.actUntil = now() + dur; }
 
-  useItem(p) {
+  useItem(p, m) {
     if (p.item === 'sword') { this.attack(p); return; }   // the item button swings too
     const t = now();
     if (!this.canAct(p) || p.grabbing) return;
     const it = ITEMS[p.item];
     if ((p.cd[p.item] || 0) > t) return;
+    let aim = null;
+    if (p.item === 'rifle') {   // the shooter says where they aim; the host traces the bullet
+      const d = m && m.d;
+      if (!Array.isArray(d) || d.length !== 3 || !d.every(Number.isFinite)) return;
+      const l = Math.hypot(d[0], d[1], d[2]);
+      if (l < 1e-3) return;
+      aim = { x: d[0] / l, y: d[1] / l, z: d[2] / l };
+    }
     p.cd[p.item] = t + it.cooldown;
     const f = this.fwd(p);
     switch (p.item) {
@@ -258,6 +267,7 @@ export class Server {
         });
         break;
       }
+      case 'rifle': this.shoot(p, aim); break;
       case 'water':
         this.setAct(p, 'drink', it.drinkTime);
         p.waterUntil = t + it.drinkTime + it.buff;
@@ -318,6 +328,21 @@ export class Server {
         break;
       }
     }
+  }
+
+  // sniper shot: a straight line from the eye along the aim, stopped by the first box or player
+  shoot(p, d) {
+    const it = ITEMS.rifle;
+    this.setAct(p, 'shoot', 0.25);
+    const eye = { x: p.pos.x, y: p.pos.y + (p.cr ? 1.0 : 1.6), z: p.pos.z };
+    const bodies = [];
+    for (const o of this.players.values()) {
+      if (o !== p && !o.dead) bodies.push({ id: o.id, x: o.pos.x, y: o.pos.y, z: o.pos.z, h: o.cr ? it.crouchHeight : HEIGHT });
+    }
+    const r = raycast(eye, d, it.range, bodies);
+    const end = { x: eye.x + d.x * r.t, y: eye.y + d.y * r.t, z: eye.z + d.z * r.t };
+    this.fx({ k: 'shot', id: p.id, a: [eye.x, eye.y, eye.z].map((v) => +v.toFixed(2)), b: [end.x, end.y, end.z].map((v) => +v.toFixed(2)), hit: r.id ? 1 : 0 });
+    if (r.id) this.damage(this.players.get(r.id), it.damage, p, '🎯', { x: d.x * 4, y: 2, z: d.z * 4 });
   }
 
   canShave(o) { return !o.dead && now() >= o.shameUntil && !this.immune(o); }
@@ -527,6 +552,13 @@ export class Server {
         else if (p.item === 'grapes' && p.hp < 60) this.useItem(p);
         else if (p.item === 'mask') this.useItem(p);
         else if (p.item === 'nuke' && Math.random() < 0.1) this.useItem(p);
+        else if (p.item === 'rifle' && bd > 4) {   // aim at the chest, with a human-ish error
+          const e = 0.04 + Math.min(0.08, bd / 600);
+          const tx = target.pos.x - p.pos.x + (Math.random() - 0.5) * bd * e * 2;
+          const ty = target.pos.y + 1.1 - (p.pos.y + 1.6) + (Math.random() - 0.5) * bd * e * 2;
+          const tz = target.pos.z - p.pos.z + (Math.random() - 0.5) * bd * e * 2;
+          p.ry = want; this.useItem(p, { d: [tx, ty, tz] });
+        }
       }
     }
     const sp = BASE_SPEED * 0.8 * (buffed ? ITEMS.water.speedMul * 0.6 : 1) * (t < p.rageUntil ? ITEMS.mask.speedMul : 1) * (t < p.sadUntil ? 0.4 : 1);
@@ -561,6 +593,7 @@ export class Server {
         rg: Math.max(0, p.rageUntil - t), rr: Math.max(0, p.regenUntil - t),
         hs: p.hair, sh: Math.max(0, p.shameUntil - t), sun: p.inSun && t < p.shameUntil ? 1 : 0,
         gb: p.grabbedBy || 0, gr: p.grabbing || 0, k: p.kills, d: p.deaths,
+        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0,
       });
     }
     this.send(null, {

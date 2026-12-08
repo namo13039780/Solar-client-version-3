@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { itemTextures } from './stickman.js';
 import { groundAt } from './world.js';
-import { swordSound, nukeSiren } from './config.js';
+import { swordSound, nukeSiren, rifleShot, rifleReload } from './config.js';
 
 // ---------- tiny synth (no audio files needed) ----------
 let actx = null;
@@ -11,7 +11,7 @@ export function unlockAudio() {
   if (actx) for (const k in clips) loadClip(k);
 }
 // mp3 clips decoded once into WebAudio buffers (falls back to <audio> until decoded)
-const clips = { sword: { url: swordSound }, siren: { url: nukeSiren } };
+const clips = { sword: { url: swordSound }, siren: { url: nukeSiren }, shot: { url: rifleShot }, reload: { url: rifleReload } };
 function loadClip(k) {
   const c = clips[k];
   if (c.buf || c.loading) return;
@@ -68,6 +68,8 @@ export const sfx = {
   nuke: () => { noise(3.5, 1, 300); tone(50, 3, 'sine', 0.6, 0, 20); },
   buzz: () => { tone(120, 0.6, 'sawtooth', 0.12); tone(122, 0.6, 'square', 0.06); },
   sword: (vol = 1) => playSword(vol),
+  rifleShot: (vol = 1) => playClip('shot', vol),
+  rifleReload: (vol = 1) => playClip('reload', vol),
   nukeSiren: () => playSiren(),
   pop: () => tone(600, 0.1, 'sine', 0.15, 0, 1200),
 };
@@ -219,6 +221,27 @@ export class Effects {
     });
     this.shake = 2;
     sfx.nuke();
+  }
+
+  // sniper shot: muzzle flash, a fading tracer and a puff where it landed (red on a player)
+  shot(from, to, hit) {
+    const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to);
+    const len = a.distanceTo(b);
+    if (len > 0.05) {
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, len, 5, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.85, depthWrite: false }));
+      tr.position.copy(a).add(b).multiplyScalar(0.5);
+      tr.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+      this.add(tr, 0.25, (o, k) => { o.material.opacity = 0.85 * (1 - k); });
+    }
+    const fl = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true }));
+    fl.position.copy(a);
+    this.add(fl, 0.08, (o, k) => { o.scale.setScalar(1 + k * 2); o.material.opacity = 1 - k; });
+    for (let i = 0; i < 7; i++) {
+      const m = new THREE.Mesh(this.particleGeo, new THREE.MeshBasicMaterial({ color: hit ? 0xcc1111 : 0x9a8f80 }));
+      m.position.copy(b); m.scale.setScalar(0.35);
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).normalize().multiplyScalar(2 + Math.random() * 2);
+      this.add(m, 0.45, (o, k, dt) => { v.y -= 12 * dt; o.position.addScaledVector(v, dt); o.scale.setScalar(0.35 * (1 - k)); });
+    }
   }
 
   floatText(pos, text, color) {

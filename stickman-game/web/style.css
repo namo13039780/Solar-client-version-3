@@ -76,3 +76,15 @@ body.pc #pcHint.locked { opacity: .45; }
 body.pc #pcHint.locked b { display: none; }
 body.pc .rb.item { bottom: 40px; right: 10px; pointer-events: none; }
 @media (orientation: portrait) { body.pc #rotate { display: none; } }
+
+/* Rifle: scope view, crosshair, extra buttons */
+#scope { position: fixed; inset: 0; z-index: 3; pointer-events: none; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 50% 50%, transparent 0, transparent calc(min(47vw, 47vh) - 14px), rgba(0,0,0,.85) calc(min(47vw, 47vh) - 2px), #000 min(47vw, 47vh)); }
+#scope svg { width: min(94vw, 94vh); height: min(94vw, 94vh); }
+#xhair { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgba(0,0,0,.7); z-index: 3; pointer-events: none; }
+.rb.scope, .rb.crouch { display: none; width: 62px; height: 62px; font-size: 26px; background: rgba(40,40,40,.45); }
+.rb.scope { right: 108px; bottom: 100px; }
+.rb.crouch { right: 186px; bottom: 6px; }
+.rb.on { background: rgba(255,200,40,.6); border-color: #ffd34d; }
+body.rifle .rb.scope, body.rifle .rb.crouch { display: block; }
+body.pc .rb.scope, body.pc .rb.crouch { display: none; }

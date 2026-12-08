@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { ITEMS, MAX_HP, BASE_SPEED } from './config.js';
 import { ANIM, makeSkeleton } from './anim.js';
+import { makeRifle } from './rifle.js';
 
 const loader = new THREE.TextureLoader();
 export const itemTextures = {};
@@ -73,7 +74,9 @@ const LIMBS = { armL: ['upper_arm_L', 'forearm_L'], armR: ['upper_arm_R', 'forea
 
 // ground locomotion clips and the speed (m/s) each one is made for
 const LOCO = [['Idle_Loop', 0], ['Walk_Loop', 1.2], ['Jog_Fwd_Loop', 3.0], ['Sprint_Loop', 5.5]];
-const BASES = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Jump_Loop', 'Death01'];
+const BASES = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Jump_Loop', 'Death01', 'Crouch_Idle_Loop', 'Crouch_Fwd_Loop'];
+// where the hands hold the rifle (rifle space) and where the rifle sits (chest space)
+const GRIP = new THREE.Vector3(0, -0.05, -0.04), GUARD = new THREE.Vector3(0, 0.0, 0.36);
 // one-shot clips: play from `from` to `to` (seconds of the clip) at `speed`
 const SHOTS = {
   punch1: { clip: 'Punch_Jab', from: 0.1, to: 0.65, speed: 1.4 },     // fist fully out ~0.1 s after the press
@@ -88,7 +91,7 @@ const SHOTS = {
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
 const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _pq = new THREE.Quaternion();
 const _wq = new THREE.Quaternion(), _d = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
-const _d1 = new THREE.Vector3(), _d2 = new THREE.Vector3();
+const _d1 = new THREE.Vector3(), _d2 = new THREE.Vector3(), _c = new THREE.Color();
 
 // limb direction (body space) from the classic stick-figure angles: swing forward/back (x),
 // out to the side (z) and elbow/knee bend
@@ -239,6 +242,48 @@ export class Stickman {
 
   play(shot) { this.shot = { ...SHOTS[shot], t: SHOTS[shot].from }; }
 
+  // sniper rifle held at the right shoulder, hands placed on it with two-bone IK
+  holdRifle(dt, s, act, at) {
+    const has = this.item === 'rifle';
+    if (has && !this.rifle) { this.rifle = makeRifle({ own: true }); this.body.add(this.rifle); this.kick = 0; }
+    if (!this.rifle) return;
+    this.rifle.visible = has;
+    if (!has) return;
+    // ready: held at the chest; aiming (scoped or just fired): up at the cheek. The rifle follows
+    // the chest's position but always points where the body faces (not down when leaning)
+    const aiming = s.sc || act === 'shoot';
+    this.aimK = (this.aimK || 0) + ((aiming ? 1 : 0) - (this.aimK || 0)) * Math.min(1, dt * 10);
+    if (act === 'shoot' && at > 0.2) this.kick = 1;
+    this.kick = Math.max(0, this.kick - dt * 6);
+    const a = this.aimK;
+    this.group.updateMatrixWorld(true);
+    const c = this.body.worldToLocal(this.bones.spine_003.getWorldPosition(_v));
+    const side = s.cr ? 0.1 : 0;   // crouched, the head comes forward: hold the rifle further right
+    this.rifle.position.set(c.x - 0.13 - side + a * 0.02, c.y + 0.08 + a * 0.12, c.z + 0.22 - this.kick * 0.06);
+    this.rifle.rotation.set(0.1 * (1 - a) - this.kick * 0.15, 0.06 * (1 - a), 0);
+    this.group.updateMatrixWorld(true);
+    this.ik('upper_arm_R', 'forearm_R', this.rifle.localToWorld(_v.copy(GRIP)), [-0.6, -1, -0.2]);
+    this.ik('upper_arm_L', 'forearm_L', this.rifle.localToWorld(_v.copy(GUARD)), [0.8, -1, 0]);
+  }
+
+  // two-bone IK: put the end of the forearm at `target` (world), elbow bending toward `pole` (body space)
+  ik(up, lo, target, pole) {
+    const U = this.bones[up], L = this.bones[lo], H = this.bones[lo.replace('forearm', 'hand')];
+    const S = U.getWorldPosition(new THREE.Vector3());
+    const T = target.clone();
+    const sc = SCALE * this.armK;
+    const a = L.userData.rest.length() * sc, b = H.userData.rest.length() * sc;
+    const dir = T.clone().sub(S); let d = dir.length(); dir.divideScalar(d || 1);
+    d = Math.min(Math.max(d, Math.abs(a - b) + 1e-3), a + b - 1e-3);
+    const along = (a * a + d * d - b * b) / (2 * d), h = Math.sqrt(Math.max(0, a * a - along * along));
+    const pw = new THREE.Vector3(...pole).applyQuaternion(this.bodyQ);
+    pw.addScaledVector(dir, -pw.dot(dir)).normalize();
+    const E = S.clone().addScaledVector(dir, along).addScaledVector(pw, h);
+    const inv = this.bodyQ.clone().invert();
+    this.aim(U, E.clone().sub(S).normalize().applyQuaternion(inv), 1);
+    this.aim(L, T.clone().sub(E).normalize().applyQuaternion(inv), 1);
+  }
+
   // put the straight body sticks between their bones (rig space)
   placeLines() {
     this.group.updateMatrixWorld(true);
@@ -286,6 +331,11 @@ export class Stickman {
     if (rage) this.mat.emissive.setRGB(0, 0, 0);
     else this.mat.emissive.setRGB(drunk ? 0.15 + 0.1 * Math.sin(t * 10) : 0, drunk ? 0.25 : 0, 0);
     this.eyeMat.color.set(rage ? 0xff2020 : 0x111111);
+    // camouflage: crouched and still with the rifle -> take the colour of the block underneath
+    const camo = s.dead ? 0 : (s.camo || 0);
+    if (camo > 0) this.mat.color.lerp(_c.set(s.camoColor || '#888'), camo);
+    this.eyeMat.visible = camo < 0.7;
+    if (this.rifle?.userData.mat) this.rifle.userData.mat.color.setRGB(1, 1, 1).lerp(_c.set(s.camoColor || '#888'), camo * 0.85);
     if (rage && !drunk && !buffed) this.aura.visible = false;
     this.maskMesh.visible = s.mk > 0 && !s.dead;
     this.group.visible = true;
@@ -314,6 +364,7 @@ export class Stickman {
     for (const n of BASES) want[n] = 0;
     if (s.dead) want.Death01 = 1;
     else if (!s.g && !s.gb) want.Jump_Loop = 1;
+    else if (s.cr) want[v < 0.15 ? 'Crouch_Idle_Loop' : 'Crouch_Fwd_Loop'] = 1;
     else if (v < 0.15) want.Idle_Loop = 1;
     else {
       let i = 1;
@@ -333,7 +384,8 @@ export class Stickman {
       if (w > 0.001) { rate += w * (Math.min(1.7, Math.max(0.6, v / nat)) / ANIM.clips[n].dur); mw += w; }
     }
     if (mw > 0) this.phase = (this.phase + dt * rate / mw) % 1;
-    for (const n of ['Idle_Loop', 'Jump_Loop']) this.clock[n] = ((this.clock[n] || 0) + dt) % ANIM.clips[n].dur;
+    for (const n of ['Idle_Loop', 'Jump_Loop', 'Crouch_Idle_Loop']) this.clock[n] = ((this.clock[n] || 0) + dt) % ANIM.clips[n].dur;
+    this.clock.Crouch_Fwd_Loop = ((this.clock.Crouch_Fwd_Loop || 0) + dt * Math.min(2, Math.max(0.5, v / 1.1))) % ANIM.clips.Crouch_Fwd_Loop.dur;
     this.clock.Death01 = Math.min(ANIM.clips.Death01.dur, (this.clock.Death01 || 0) + dt * 1.3);
 
     // ---- one-shot layer (punch, sword, hit, landing) over the base, legs only when standing still
@@ -409,6 +461,7 @@ export class Stickman {
       }
     }
     if (sad) { this.turn(this.bones.neck, X, 0.2); this.turn(this.bones.head, X, 0.25); }
+    this.holdRifle(dt, s, act, at);
 
     // drunk sway / grabbed wiggle / leaning into the nuke
     this.body.rotation.z = drunk ? Math.sin(t * 2.5) * 0.25 : s.gb ? Math.sin(t * 20) * 0.2 : 0;
@@ -424,7 +477,7 @@ export class Stickman {
     }
     const swingK = act === 'swing' ? 1 - Math.min(1, at / 0.3) : -1;
     this.itemSprite.material.rotation = this.item === 'sword' ? (swingK >= 0 ? 0.6 - swingK * 2.2 : 0.3) : 0;
-    this.itemSprite.visible = !!this.item && !s.gr && !(this.item === 'mask' && s.mk > 0);
+    this.itemSprite.visible = !!this.item && this.item !== 'rifle' && !s.gr && !(this.item === 'mask' && s.mk > 0);
 
     let extra = '';
     if (drunk) extra = '🥴'; else if (buffed) extra = '💧';
@@ -433,7 +486,7 @@ export class Stickman {
     if (s.sh > 0) extra = s.sun ? '🥵' : '😳';
     if (this.item === 'nuke') extra = '☢️';
     this.drawTag(s.hp, extra);
-    this.tag.visible = showTag;
+    this.tag.visible = showTag && camo < 0.7;
   }
 
   dispose() {

@@ -1,7 +1,8 @@
 // Client: menu, input (touch + keyboard), local movement, rendering and HUD.
 import * as THREE from 'three';
-import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA, VOTE_TIME } from './config.js';
-import { BOXES, TREES, DECOR, MAPS, setMap, mapIndex, stepBody } from './world.js';
+import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA, VOTE_TIME, HEIGHT } from './config.js';
+import { BOXES, TREES, DECOR, MAPS, setMap, mapIndex, stepBody, raycast, surfaceColor } from './world.js';
+import { makeRifle } from './rifle.js';
 import { nukeHeight } from './server.js';
 import { Stickman, itemTextures } from './stickman.js';
 import { Effects, sfx, unlockAudio } from './fx.js';
@@ -50,7 +51,7 @@ function start(mode, code) {
   $('menuMsg').textContent = '';
   game = new Game(mode);
   // debug hook for automated tests only (local file + ?debug=1); never exposed in the apps
-  if (location.protocol === 'file:' && new URLSearchParams(location.search).has('debug')) window.__game = game;
+  if (location.protocol === 'file:' && new URLSearchParams(location.search).has('debug')) { window.__game = game; window.__world = { raycast, BOXES }; }
   const opts = { name, color: myColor, onMessage: (m) => game.onMessage(m), onStatus: (s, x) => game.onStatus(s, x) };
   if (mode === 'join') game.net = new ClientNet({ ...opts, code });
   else game.net = new HostNet({ ...opts, online: mode === 'host', bots: mode === 'solo' ? 3 : 0 });
@@ -72,6 +73,7 @@ class Game {
     this.ry = 0; this.yaw = 0; this.pitch = 0.35;
     this.fps = localStorage.getItem('view') !== 'tp'; this.fpPitch = 0; this.punchT = 0;
     this.sendT = 0; this.launchedAt = -9;
+    this.scoped = false; this.crouch = false; this.eyeH = 1.62; this.recoil = 0; this.rifleReadyAt = 0;
     this.feed = [];
     this.centerMsg = ''; this.centerUntil = 0;
     this.clock = new THREE.Clock();
@@ -111,7 +113,9 @@ class Game {
     this.vmItem = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.1, depthTest: false }));
     this.vmItem.scale.set(0.19, 0.19, 1); this.vmItem.position.set(-0.03, 0.08, -0.02); this.vmItem.renderOrder = 51;
     this.vmArm = arm;
-    vm.add(arm, fist, this.vmItem);
+    this.vmRifle = makeRifle({ onTop: true });
+    this.vmRifle.rotation.y = Math.PI; this.vmRifle.position.set(-0.02, 0, 0.12); this.vmRifle.scale.setScalar(0.5);
+    vm.add(arm, fist, this.vmItem, this.vmRifle);
     vm.position.set(0.34, -0.3, -0.7);
     this.camera.add(vm);
     const sun = this.sun = new THREE.DirectionalLight(0xffffff, 1.8);
@@ -213,9 +217,10 @@ class Game {
         this.joy.x = dx / R; this.joy.y = -dy / R;
         knob.style.left = (45 + dx) + 'px'; knob.style.top = (45 + dy) + 'px';
       } else if (e.pointerId === this.look.id) {
-        this.yaw -= (e.clientX - this.look.x) * 0.006;
+        const ls = this.scoped ? 0.22 : 1;
+        this.yaw -= (e.clientX - this.look.x) * 0.006 * ls;
         this.pitch = Math.max(-0.2, Math.min(1.2, this.pitch + (e.clientY - this.look.y) * 0.004));
-        this.fpPitch = Math.max(-1.3, Math.min(1.3, this.fpPitch - (e.clientY - this.look.y) * 0.004));
+        this.fpPitch = Math.max(-1.3, Math.min(1.3, this.fpPitch - (e.clientY - this.look.y) * 0.004 * ls));
         this.look.x = e.clientX; this.look.y = e.clientY;
       }
     });
@@ -234,6 +239,8 @@ class Game {
     btn($('bAtk'), () => this.action('atk'));
     btn($('bItem'), () => this.action('use'));
     btn($('bJump'), () => { this.jumpQueued = true; });
+    btn($('bScope'), () => this.toggleScope());
+    btn($('bCrouch'), () => this.toggleCrouch());
     btn($('bView'), () => { this.fps = !this.fps; localStorage.setItem('view', this.fps ? 'fp' : 'tp'); });
 
     addEventListener('keydown', (e) => {
@@ -242,6 +249,7 @@ class Game {
       if (e.code === 'Space') this.jumpQueued = true;
       if (e.code === 'KeyF' || e.code === 'KeyJ') this.action('atk');
       if (e.code === 'KeyE' || e.code === 'KeyK') this.action('use');
+      if (e.code === 'KeyC' || e.code === 'ControlLeft') this.toggleCrouch();
       if (e.code === 'KeyV') { this.fps = !this.fps; localStorage.setItem('view', this.fps ? 'fp' : 'tp'); }
       const n = '12345'.indexOf(e.key);
       if (n >= 0 && this.vote) { this.myVote = n; this.net.send({ t: 'vote', m: n }); this.lastVoteKey = ''; }   // vote with 1-5
@@ -257,12 +265,13 @@ class Game {
     cv.addEventListener('mousedown', (e) => {
       unlockAudio();
       if (!locked()) { cv.requestPointerLock?.(); return; }
-      if (e.button === 0) this.action('atk');
-      else if (e.button === 2) this.action('use');
+      const rifle = this.me && this.me.it === 'rifle';
+      if (e.button === 0) this.action(rifle ? 'use' : 'atk');
+      else if (e.button === 2) { if (rifle) this.toggleScope(); else this.action('use'); }
     });
     document.addEventListener('mousemove', (e) => {
       if (!locked()) return;
-      const sens = 0.0025;
+      const sens = 0.0025 * (this.scoped ? 0.22 : 1);
       this.yaw -= e.movementX * sens;
       this.pitch = Math.max(-0.2, Math.min(1.2, this.pitch + e.movementY * sens));
       this.fpPitch = Math.max(-1.3, Math.min(1.3, this.fpPitch - e.movementY * sens));
@@ -275,6 +284,7 @@ class Game {
     // standing still -> face where the camera looks so you can aim
     if (Math.hypot(this.inputX || 0, this.inputY || 0) < 0.1) this.ry = this.yaw;
     this.sendState();
+    if (kind === 'use' && this.me.it === 'rifle') { this.fireRifle(); return; }
     this.net.send({ t: kind });
     const swordSwing = this.me.it === 'sword';
     if (kind === 'atk' || swordSwing) { if (swordSwing) sfx.sword(1); else sfx.punch(); this.punchT = 0.25; }
@@ -289,7 +299,37 @@ class Game {
 
   sendState() {
     const b = this.body;
-    this.net.send({ t: 'st', p: [+b.p.x.toFixed(3), +b.p.y.toFixed(3), +b.p.z.toFixed(3)], ry: this.ry, mv: this.mv || 0, g: b.onGround ? 1 : 0 });
+    this.net.send({ t: 'st', p: [+b.p.x.toFixed(3), +b.p.y.toFixed(3), +b.p.z.toFixed(3)], ry: this.ry, mv: this.mv || 0, g: b.onGround ? 1 : 0, cr: this.crouch ? 1 : 0, sc: this.scoped ? 1 : 0 });
+  }
+
+  // ---------- Rifle ----------
+  hasRifle() { return !!this.me && this.me.it === 'rifle' && !this.me.dead && !this.me.gb; }
+  toggleScope() { if (this.hasRifle()) { this.scoped = !this.scoped; unlockAudio(); this.sendState(); } }
+  toggleCrouch() { if (this.hasRifle()) { this.crouch = !this.crouch; this.sendState(); } }
+
+  // the bullet goes where the centre of the screen points: find that spot from the camera,
+  // then send the direction from the eye to it; the host traces the shot
+  fireRifle() {
+    if (this.time < this.rifleReadyAt || this.me.cd > 0.05) return;
+    const it = ITEMS.rifle;
+    this.ry = this.yaw;
+    this.updateCamera(0);
+    const cam = this.camera, o = cam.getWorldPosition(new THREE.Vector3());
+    const dir = cam.getWorldDirection(new THREE.Vector3());
+    const bodies = [];
+    for (const [id, pl] of this.players) {
+      if (id !== this.localId && !pl.s.dead) bodies.push({ id, x: pl.pos.x, y: pl.pos.y, z: pl.pos.z, h: pl.s.cr ? it.crouchHeight : HEIGHT });
+    }
+    const hit = raycast(o, dir, it.range + 20, bodies);
+    const p = o.addScaledVector(dir, hit.t);
+    const b = this.body.p;
+    const d = [p.x - b.x, p.y - (b.y + (this.crouch ? 1.0 : 1.6)), p.z - b.z];
+    this.sendState();
+    this.net.send({ t: 'use', d: d.map((v) => +v.toFixed(3)) });
+    this.rifleReadyAt = this.time + it.cooldown;
+    sfx.rifleShot(1);
+    setTimeout(() => sfx.rifleReload(0.9), it.reloadDelay * 1000);
+    this.recoil = 1;
   }
 
   // ---------- network ----------
@@ -361,6 +401,19 @@ class Game {
         if (m.id !== this.localId && pl) sfx.sword(Math.max(0.1, 1 - cam.distanceTo(pl.pos) / 30));
         break;
       case 'boom': this.fx.boom(m.id, m.p, cam); break;
+      case 'shot': {
+        // tracer from the shooter's muzzle (or eye) to where the bullet stopped
+        let from = m.a;
+        if (pl && pl.sm.rifle && pl.sm.group.visible) { const v = pl.sm.rifle.localToWorld(new THREE.Vector3(0, 0.03, 0.8)); from = [v.x, v.y, v.z]; }
+        if (m.id === this.localId) { const v = cam.clone().add(new THREE.Vector3(0, -0.15, 0)); if (this.fps || this.scoped) from = [v.x, v.y, v.z]; }
+        this.fx.shot(from, m.b, m.hit);
+        if (m.id !== this.localId) {
+          const d = cam.distanceTo(new THREE.Vector3(...m.a));
+          sfx.rifleShot(Math.max(0.15, 1 - d / 140));
+          if (d < 30) setTimeout(() => sfx.rifleReload(0.6 * (1 - d / 30)), ITEMS.rifle.reloadDelay * 1000);
+        }
+        break;
+      }
       case 'warn': this.fx.warn(m.id, m.p, m.d, m.time, m.len); break;
       case 'bus': this.fx.bus(m.id, m.p, m.d, m.speed, m.len, cam); break;
       case 'hit':
@@ -447,6 +500,8 @@ class Game {
     if (il > 1) { ix /= il; iy /= il; }
     this.inputX = ix; this.inputY = iy;
     if (!me) return;
+    if (!this.hasRifle() && (this.scoped || this.crouch)) { this.scoped = false; this.crouch = false; }
+    if (this.crouch && this.jumpQueued) { this.crouch = false; this.jumpQueued = false; }   // jump = stand up
 
     const grabbed = me.gb && this.time - this.launchedAt > 0.6;
     if (this.nukeAnim && !me.dead) {
@@ -466,7 +521,7 @@ class Game {
       b.v.x = b.v.y = b.v.z = 0; b.kb = 0; this.mv = 0;
     } else {
       const buffed = me.wb > 0, drunk = me.db > 0;
-      const speed = BASE_SPEED * (buffed ? ITEMS.water.speedMul : 1) * (me.rg > 0 ? ITEMS.mask.speedMul : 1) * (me.sd > 0 ? 0.4 : 1);
+      const speed = BASE_SPEED * (buffed ? ITEMS.water.speedMul : 1) * (me.rg > 0 ? ITEMS.mask.speedMul : 1) * (me.sd > 0 ? 0.4 : 1) * (this.crouch ? ITEMS.rifle.crouchSpeed : 1);
       const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
       let mx = fx * iy - fz * ix, mz = fz * iy + fx * ix;
       if (drunk && (mx || mz)) { // wobbly drunk walking
@@ -488,7 +543,7 @@ class Game {
         b.v.y = JUMP_V * (buffed ? Math.sqrt(ITEMS.water.jumpMul) : 1);
         b.onGround = false;
       }
-      if (this.fps) this.ry = this.yaw;   // first person: body faces where you look
+      if (this.fps || this.scoped) this.ry = this.yaw;   // first person: body faces where you look
       else if (mx || mz) {
         const want = Math.atan2(mx, mz);
         let d = want - this.ry; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -519,9 +574,14 @@ class Game {
       }
       pl.sm.group.position.copy(pl.pos);
       pl.sm.group.rotation.y = pl.ry;
-      const st = isMe ? { ...s, mv: this.mv, g: this.body.onGround } : s;
+      const st = isMe ? { ...s, mv: this.mv, g: this.body.onGround, cr: this.crouch ? 1 : 0, sc: this.scoped ? 1 : 0 } : { ...s };
+      // camouflage: crouched and still with the rifle for a moment -> blend into the block underneath
+      const still = st.cr && st.it === 'rifle' && !st.dead && (st.mv || 0) < 0.05 && st.g;
+      pl.still = still ? (pl.still || 0) + dt : 0;
+      pl.camo = (pl.camo || 0) + ((pl.still > ITEMS.rifle.camoDelay ? 1 : 0) - (pl.camo || 0)) * Math.min(1, dt * 3);
+      if (pl.camo > 0.01) { st.camo = pl.camo; st.camoColor = surfaceColor(pl.pos.x, pl.pos.y, pl.pos.z); }
       pl.sm.update(dt, st, !isMe);
-      if (isMe && this.fps && !s.dead) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; }
+      if (isMe && (this.fps || this.scoped) && !s.dead) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; }
     }
   }
 
@@ -551,10 +611,14 @@ class Game {
 
   updateViewModel(dt) {
     const me = this.me, vm = this.viewModel;
-    vm.visible = this.fps && !!me && !me.dead;
+    vm.visible = this.fps && !!me && !me.dead && !this.scoped;
+    this.recoil = Math.max(0, this.recoil - dt * 5);
     if (!vm.visible) return;
+    const rifle = me.it === 'rifle';
+    this.vmRifle.visible = rifle;
+    this.vmArm.visible = !rifle; this.vmArm.parent.children[1].visible = !rifle;   // arm + fist
     if (this.vmItemKind !== me.it) { this.vmItem.material.map = itemTextures[me.it]; this.vmItem.material.needsUpdate = true; this.vmItemKind = me.it; }
-    this.vmItem.visible = !(me.it === 'mask' && me.mk > 0) && !me.gr;
+    this.vmItem.visible = !rifle && !(me.it === 'mask' && me.mk > 0) && !me.gr;
     this.vmItem.material.rotation = me.it === 'sword' ? (this.punchT > 0 ? -0.6 + (0.25 - this.punchT) * 8 : 0.5) : 0;
     this.vmArmMat.color.set(me.rg > 0 ? 0x111111 : (this.players.get(this.localId)?.s.c || '#fff'));
     this.vmArm.scale.y = me.wb > 0 ? 1.8 : 1;
@@ -571,6 +635,8 @@ class Game {
     if (me.act === 'drop') { y = -0.5; }
     if (me.act === 'shave') { x = 0.15 + Math.sin(this.time * 50) * 0.01; y = -0.15; z = -0.5; }
     if (me.gr) { x = 0; y = -0.1; z = -1.0; }
+    if (rifle) { x = 0.24; y = -0.24 + bob; z = -0.5 + this.recoil * 0.08; }
+    this.vmRifle.rotation.x = -this.recoil * 0.25;
     vm.position.x += (x - vm.position.x) * Math.min(1, dt * 18);
     vm.position.y += (y - vm.position.y) * Math.min(1, dt * 18);
     vm.position.z += (z - vm.position.z) * Math.min(1, dt * 18);
@@ -580,11 +646,18 @@ class Game {
     const p = this.body.p;
     const me = this.me;
     this.updateViewModel(dt);
-    if (this.fps && !(me && me.dead) && !this.nukeAnim) {
+    // scope zoom
+    const fov = this.scoped ? ITEMS.rifle.zoomFov : 65;
+    if (Math.abs(this.camera.fov - fov) > 0.05) {
+      this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 14 || 1);
+      this.camera.updateProjectionMatrix();
+    }
+    this.eyeH += ((this.crouch ? 1.05 : 1.62) - this.eyeH) * Math.min(1, dt * 10);
+    if ((this.fps || this.scoped) && !(me && me.dead) && !this.nukeAnim) {
       const cam = this.camera;
       cam.rotation.order = 'YXZ';
-      cam.position.set(p.x + Math.sin(this.yaw) * 0.12, p.y + 1.62, p.z + Math.cos(this.yaw) * 0.12);
-      cam.rotation.set(this.fpPitch, this.yaw + Math.PI, me && me.db > 0 ? Math.sin(this.time * 1.3) * 0.12 : 0);
+      cam.position.set(p.x + Math.sin(this.yaw) * 0.12, p.y + this.eyeH, p.z + Math.cos(this.yaw) * 0.12);
+      cam.rotation.set(this.fpPitch + this.recoil * (this.scoped ? 0.03 : 0.06), this.yaw + Math.PI, me && me.db > 0 ? Math.sin(this.time * 1.3) * 0.12 : 0);
       if (this.fx.shake > 0) { const k = this.fx.shake; cam.position.x += (Math.random() - 0.5) * k; cam.position.y += (Math.random() - 0.5) * k; }
       this.sun.position.set(p.x + 30, 50, p.z + 20);
       this.sun.target.position.set(p.x, 0, p.z);
@@ -631,6 +704,11 @@ class Game {
     if (me.it === 'nuke' && !me.dead) buffs.push('☢️ ถือนิวเคลียร์ • ระวังโดนตี!');
     if (me.sh > 0) buffs.push(me.sun ? `🥵 โดนโกนหัว อายแดด! -4/วิ หาที่ร่ม • ${Math.ceil(me.sh)}s` : `😳 โดนโกนหัว • อยู่ในร่ม ปลอดภัย • ${Math.ceil(me.sh)}s`);
     if (me.rr > 0) buffs.push(`💚 รีเลือดไว • ${Math.ceil(me.rr)}s`);
+    if (this.hasRifle()) {
+      const camo = this.players.get(this.localId)?.camo || 0;
+      if (this.crouch) buffs.push(camo > 0.7 ? '🫥 พรางตัวอยู่ (หมอบนิ่งๆ)' : '🧎 หมอบ • อยู่นิ่งๆ เพื่อพรางตัว');
+      if (me.cd > 0 || this.time < this.rifleReadyAt) buffs.push('🔄 กำลังรีโหลด...');
+    }
     const bh = buffs.map(b => `<div>${b}</div>`).join('');
     if (bh !== this.lastBuffs) { $('buffs').innerHTML = bh; this.lastBuffs = bh; }
 
@@ -639,6 +717,12 @@ class Game {
     $('itemCd').style.display = me.cd > 0 ? 'flex' : 'none';
     $('itemCd').textContent = me.cd > 0 ? Math.ceil(me.cd) : '';
     $('bAtk').textContent = me.gr ? '🤾' : me.wb > 0 ? '✊' : me.it === 'sword' ? '🗡️' : '👊';
+    const rifle = this.hasRifle();
+    document.body.classList.toggle('rifle', rifle);
+    $('bScope').classList.toggle('on', this.scoped);
+    $('bCrouch').classList.toggle('on', this.crouch);
+    $('scope').classList.toggle('hidden', !this.scoped);
+    $('xhair').classList.toggle('hidden', !rifle || this.scoped);
     this.updateMapHud();
 
     let center = '';

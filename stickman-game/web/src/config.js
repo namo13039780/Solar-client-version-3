@@ -7,8 +7,11 @@ import maskImg from '../assets/mask.png';
 import nukeImg from '../assets/nuke.png';
 import clipperImg from '../assets/clipper.png';
 import swordImg from '../assets/sword.png';
+import rifleImg from '../assets/rifle.png';
 export { default as swordSound } from '../assets/sword-swing.mp3';
 export { default as nukeSiren } from '../assets/nuke-siren.mp3';   // first 20 s of the siren
+export { default as rifleShot } from '../assets/rifle-shot.mp3';
+export { default as rifleReload } from '../assets/rifle-reload.mp3';
 
 export const MAX_HP = 100;
 export const GRAVITY = 25;
@@ -59,6 +62,13 @@ export const ITEMS = {
     name: 'ดาบเพชร', img: swordImg, cooldown: 0,
     damage: 15, range: 2.4, knock: 18, knockUp: 8,
     desc: 'ตี 15 ดาเมจ ศัตรูกระเด็นไกล',
+  },
+  rifle: {
+    // sniper: the shot goes exactly where you aim; you can fire again once the bolt is reloaded
+    name: 'Rifle', img: rifleImg, cooldown: 1.6,
+    damage: 50, range: 180, reloadDelay: 0.45, reloadTime: 1.14,
+    crouchSpeed: 0.35, crouchHeight: 1.15, zoomFov: 14, camoDelay: 0.6,
+    desc: 'สไนเปอร์ ยิงตรงจุดที่เล็ง 50 ดาเมจ หมอบพรางตัวได้',
   },
   nuke: {
     name: 'นิวเคลียร์', img: nukeImg, cooldown: 80, chance: 0.05,

@@ -44,6 +44,7 @@
         <li><b>ที่โกนหัว</b> เดินเข้าใกล้คนอื่นเพื่อโกนหัวเป็นทรงไม่เท่ เขาจะเสียความมั่นใจ 30 วิ ออกแดดไม่ได้ (เลือดลด) ต้องอยู่ใต้ต้นไม้หรือที่ร่ม</li>
         <li><b>ดาบเพชร</b> กดตี/ต่อย 15 ดาเมจ ศัตรูกระเด็นไกล (ไม่มีสกิล)</li>
         <li><b>นิวเคลียร์ (โอกาส 5%)</b> ถือแล้วลากไปตามพื้น (โดนตีได้) • กดแล้วลอยขึ้นฟ้า ทุ่มลงพื้น ทุกคนตายยกเว้นเรา • คูลดาวน์ 80 วิ</li>
+        <li><b>Rifle (สไนเปอร์)</b> ปุ่มเล็ง 🎯 ส่องกล้อง • ปุ่มยิง กระสุนไปตรงจุดที่เล็ง 50 ดาเมจ • ยิงต่อได้เมื่อรีโหลดเสร็จ (~1.6 วิ) • ปุ่มหมอบ 🧎 หมอบนิ่งๆ แล้วตัวจะพรางเป็นสีของบล็อกที่อยู่</li>
         <li><b>หน้ากาก Fake Smile</b> สวมแล้วเศร้า 70% ตาย / 30% รอดเป็นร่างโมโห (สีดำ ต่อย 20 วิ่งไว รีเลือด 30 วิ) หน้ากากหล่นใน 1 นาที • คูลดาวน์ 1:20</li>
       </ul>
     </details>
@@ -51,6 +52,17 @@
 </div>
 
 <!-- in-game HUD -->
+<div id="scope" class="hidden">
+  <svg viewBox="-100 -100 200 200" aria-hidden="true">
+    <g stroke="#000" fill="none">
+      <path d="M-100 0H-58M58 0H100M0 58V100M0 -100V-88" stroke-width="3"/>
+      <path d="M-58 0H58M0 -82V58" stroke-width="0.6"/>
+      <path d="M-10 -3V3M10 -3V3M-23 -6V6M23 -6V6M-37 -11V11M37 -11V11" stroke-width="0.6"/>
+      <path d="M-3 -10H3M-3 10H3M-6 -23H6M-6 23H6M-11 -37H11M-11 37H11" stroke-width="0.6"/>
+    </g>
+  </svg>
+</div>
+<div id="xhair" class="hidden"></div>
 <div id="hud" class="hidden">
   <div id="topLeft">
     <div id="hpWrap"><div id="hpBar"></div><span id="hpText">100</span></div>
@@ -67,10 +79,12 @@
     <button id="bItem" class="rb item"><img id="itemImg" alt=""><div id="itemCd"></div><span id="itemName"></span></button>
     <button id="bAtk" class="rb atk">👊</button>
     <button id="bJump" class="rb jump">⤒</button>
+    <button id="bScope" class="rb scope">🎯</button>
+    <button id="bCrouch" class="rb crouch">🧎</button>
   </div>
   <button id="bExit" class="small">✕</button>
   <button id="bView" class="small">👁</button>
-  <div id="pcHint"><b>คลิกที่จอเพื่อเล่น</b> • WASD เดิน • เมาส์หันมอง • คลิกซ้าย ตี • คลิกขวา/E ใช้ไอเทม • Space กระโดด • V มุมกล้อง • 1-5 โหวตแมพ • Esc ปล่อยเมาส์</div>
+  <div id="pcHint"><b>คลิกที่จอเพื่อเล่น</b> • WASD เดิน • เมาส์หันมอง • คลิกซ้าย ตี/ยิง • คลิกขวา/E ใช้ไอเทม (Rifle: คลิกขวาเล็ง, C หมอบ) • Space กระโดด • V มุมกล้อง • 1-5 โหวตแมพ • Esc ปล่อยเมาส์</div>
   <div id="rotate">🔄<br>หมุนมือถือเป็นแนวนอน</div>
 </div>
 <script src="game.js"></script>

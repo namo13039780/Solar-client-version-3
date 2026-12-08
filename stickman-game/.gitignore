@@ -5,3 +5,5 @@ android/build/
 android/app/build/
 android/local.properties
 assets-src/sniper/Sniper_Stand.glb
+assets-src/sniper/Sniper_Rifle.glb
+assets-src/sniper/Sniper_Scope.glb
