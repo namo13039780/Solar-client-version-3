@@ -12,6 +12,7 @@ export { default as swordSound } from '../assets/sword-swing.mp3';
 export { default as nukeSiren } from '../assets/nuke-siren.mp3';   // first 20 s of the siren
 export { default as rifleShot } from '../assets/rifle-shot.mp3';
 export { default as rifleReload } from '../assets/rifle-reload.mp3';
+export { default as tractorEngine } from '../assets/tractor-engine.mp3';   // seamless engine loop
 
 // build number from CI (GitHub run number); "dev" for local builds
 export const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
@@ -80,6 +81,22 @@ export const ITEMS = {
   },
 };
 export const ITEM_KEYS = Object.keys(ITEMS);
+
+// the tractor: falls from the sky when a map starts, anyone can drive it
+export const TRACTOR = {
+  scale: 0.75,              // the model is a real-size Case Magnum (6.5 m long)
+  radius: 1.55,             // collision circle against boxes
+  speed: 9, reverse: 4,     // m/s
+  accel: 5, brake: 12, turn: 1.5,
+  enterRange: 3.6,          // how close you must stand to get in
+  dropHeight: 45,
+  crushDamage: 100, crushRadius: 2.4,
+  runDamage: 35, runSpeed: 3.5,   // running somebody over
+  seat: [0, 1.15, -0.62],   // where the driver's feet go (cab floor), tractor space (after scale)
+  stepUp: 0.8,              // big wheels climb low steps
+  half: [1.2, 2.45], height: 2.7,   // body box for people bumping into it (after scale)
+};
+export const ENGINE_LOOP = { start: 0.1, len: 12 };   // seconds inside tractor-engine.mp3
 export const FIRST_ITEM = 'tnt';
 
 export const COLORS = ['#ff4d4d', '#3d8bff', '#33cc66', '#ffcc00', '#c056ff', '#ff8a00', '#00d5d5', '#ffffff'];

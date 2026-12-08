@@ -7,3 +7,5 @@ android/local.properties
 assets-src/sniper/Sniper_Stand.glb
 assets-src/sniper/Sniper_Rifle.glb
 assets-src/sniper/Sniper_Scope.glb
+assets-src/tractor/case-magnum.glb
+assets-src/tractor/tractor-sound.mp3

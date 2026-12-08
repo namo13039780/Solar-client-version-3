@@ -1,11 +1,12 @@
 // Client: menu, input (touch + keyboard), local movement, rendering and HUD.
 import * as THREE from 'three';
-import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA, VOTE_TIME, HEIGHT, VERSION, RELEASE_API } from './config.js';
-import { BOXES, TREES, DECOR, MAPS, setMap, mapIndex, stepBody, raycast, surfaceColor } from './world.js';
+import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA, VOTE_TIME, HEIGHT, VERSION, RELEASE_API, TRACTOR } from './config.js';
+import { BOXES, TREES, DECOR, MAPS, setMap, mapIndex, stepBody, raycast, surfaceColor, pushOutOfTractor, groundAt } from './world.js';
+import { makeTractor } from './tractor.js';
 import { makeRifle } from './rifle.js';
 import { nukeHeight } from './server.js';
 import { Stickman, itemTextures } from './stickman.js';
-import { Effects, sfx, unlockAudio } from './fx.js';
+import { Effects, sfx, unlockAudio, engineSound } from './fx.js';
 import { HostNet, ClientNet } from './net.js';
 
 const $ = (id) => document.getElementById(id);
@@ -93,6 +94,8 @@ class Game {
     this.fps = localStorage.getItem('view') !== 'tp'; this.fpPitch = 0; this.punchT = 0;
     this.sendT = 0; this.launchedAt = -9;
     this.scoped = false; this.crouch = false; this.eyeH = 1.62; this.recoil = 0; this.rifleReadyAt = 0;
+    this.driving = false; this.vry = 0; this.vspeed = 0;   // tractor (when I drive it)
+    this.trS = null;                                       // latest tractor snapshot from the host
     this.feed = [];
     this.centerMsg = ''; this.centerUntil = 0;
     this.clock = new THREE.Clock();
@@ -100,6 +103,9 @@ class Game {
     this.initScene();
     this.initInput();
     this.fx = new Effects(this.scene);
+    this.tractor = { obj: makeTractor(), pos: new THREE.Vector3(), ry: 0, rx: 0, rz: 0, speed: 0, ready: false };
+    this.tractor.obj.visible = false;
+    this.scene.add(this.tractor.obj);
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
   }
@@ -241,6 +247,7 @@ class Game {
         this.pitch = Math.max(-0.2, Math.min(1.2, this.pitch + (e.clientY - this.look.y) * 0.004));
         this.fpPitch = Math.max(-1.3, Math.min(1.3, this.fpPitch - (e.clientY - this.look.y) * 0.004 * ls));
         this.look.x = e.clientX; this.look.y = e.clientY;
+        this.lastLook = this.time;
       }
     });
     const up = (e) => {
@@ -260,6 +267,7 @@ class Game {
     btn($('bJump'), () => { this.jumpQueued = true; });
     btn($('bScope'), () => this.toggleScope());
     btn($('bCrouch'), () => this.toggleCrouch());
+    btn($('bCar'), () => this.toggleCar());
     btn($('bView'), () => { this.fps = !this.fps; localStorage.setItem('view', this.fps ? 'fp' : 'tp'); });
 
     addEventListener('keydown', (e) => {
@@ -269,6 +277,7 @@ class Game {
       if (e.code === 'KeyF' || e.code === 'KeyJ') this.action('atk');
       if (e.code === 'KeyE' || e.code === 'KeyK') this.action('use');
       if (e.code === 'KeyC' || e.code === 'ControlLeft') this.toggleCrouch();
+      if (e.code === 'KeyG') this.toggleCar();
       if (e.code === 'KeyV') { this.fps = !this.fps; localStorage.setItem('view', this.fps ? 'fp' : 'tp'); }
       const n = '12345'.indexOf(e.key);
       if (n >= 0 && this.vote) { this.myVote = n; this.net.send({ t: 'vote', m: n }); this.lastVoteKey = ''; }   // vote with 1-5
@@ -294,12 +303,29 @@ class Game {
       this.yaw -= e.movementX * sens;
       this.pitch = Math.max(-0.2, Math.min(1.2, this.pitch + e.movementY * sens));
       this.fpPitch = Math.max(-1.3, Math.min(1.3, this.fpPitch - e.movementY * sens));
+      this.lastLook = this.time;
     });
     document.addEventListener('pointerlockchange', () => { $('pcHint').classList.toggle('locked', locked()); });
   }
 
-  action(kind) {
+  // get in when standing next to the tractor, get out while driving (the host decides)
+  toggleCar() {
     if (!this.net || !this.me || this.me.dead) return;
+    if (!this.driving && !this.nearTractor()) return;
+    unlockAudio();
+    this.sendState();
+    this.net.send({ t: 'veh' });
+  }
+
+  nearTractor() {
+    const t = this.trS, me = this.me;
+    if (!t || t.d || t.f || !me || me.dead || me.gb || me.gr) return false;
+    const b = this.body.p;
+    return Math.hypot(b.x - t.p[0], b.z - t.p[2]) < TRACTOR.enterRange - 0.3 && Math.abs(b.y - t.p[1]) < 2.3;
+  }
+
+  action(kind) {
+    if (!this.net || !this.me || this.me.dead || this.driving) return;
     // standing still -> face where the camera looks so you can aim
     if (Math.hypot(this.inputX || 0, this.inputY || 0) < 0.1) this.ry = this.yaw;
     this.sendState();
@@ -318,11 +344,13 @@ class Game {
 
   sendState() {
     const b = this.body;
-    this.net.send({ t: 'st', p: [+b.p.x.toFixed(3), +b.p.y.toFixed(3), +b.p.z.toFixed(3)], ry: this.ry, mv: this.mv || 0, g: b.onGround ? 1 : 0, cr: this.crouch ? 1 : 0, sc: this.scoped ? 1 : 0 });
+    const m = { t: 'st', p: [+b.p.x.toFixed(3), +b.p.y.toFixed(3), +b.p.z.toFixed(3)], ry: this.ry, mv: this.mv || 0, g: b.onGround ? 1 : 0, cr: this.crouch ? 1 : 0, sc: this.scoped ? 1 : 0 };
+    if (this.driving) m.vr = +this.vry.toFixed(3);
+    this.net.send(m);
   }
 
   // ---------- Rifle ----------
-  hasRifle() { return !!this.me && this.me.it === 'rifle' && !this.me.dead && !this.me.gb; }
+  hasRifle() { return !!this.me && this.me.it === 'rifle' && !this.me.dead && !this.me.gb && !this.driving; }
   toggleScope() { if (this.hasRifle()) { this.scoped = !this.scoped; unlockAudio(); this.sendState(); } }
   toggleCrouch() { if (this.hasRifle()) { this.crouch = !this.crouch; this.sendState(); } }
 
@@ -337,7 +365,9 @@ class Game {
     const dir = cam.getWorldDirection(new THREE.Vector3());
     const bodies = [];
     for (const [id, pl] of this.players) {
-      if (id !== this.localId && !pl.s.dead) bodies.push({ id, x: pl.pos.x, y: pl.pos.y, z: pl.pos.z, h: pl.s.cr ? it.crouchHeight : HEIGHT });
+      if (id === this.localId || pl.s.dead) continue;
+      if (pl.s.dv) bodies.push({ id, x: pl.s.p[0], y: pl.s.p[1] + TRACTOR.seat[1] - 0.2, z: pl.s.p[2], h: 1.3 });
+      else bodies.push({ id, x: pl.pos.x, y: pl.pos.y, z: pl.pos.z, h: pl.s.cr ? it.crouchHeight : HEIGHT });
     }
     const hit = raycast(o, dir, it.range + 20, bodies);
     const p = o.addScaledVector(dir, hit.t);
@@ -401,6 +431,16 @@ class Game {
         if (m.mi !== undefined) this.buildMap(m.mi);
         this.mapTime = m.mt; this.vote = m.vote;
         this.applySnap(m.ps);
+        this.trS = m.tr || null;
+        break;
+      case 'veh':
+        this.driving = !!m.on;
+        if (m.on) {
+          const b = this.body; b.p.x = m.p[0]; b.p.y = m.p[1]; b.p.z = m.p[2];
+          b.v.x = b.v.y = b.v.z = 0; b.kb = 0; b.r = TRACTOR.radius; b.step = TRACTOR.stepUp;
+          this.vry = this.ry = this.yaw = m.ry; this.vspeed = 0;
+          this.scoped = false; this.crouch = false;
+        } else { delete this.body.r; delete this.body.step; this.vspeed = 0; }
         break;
       case 'tp': {
         const b = this.body; b.p.x = m.p[0]; b.p.y = m.p[1]; b.p.z = m.p[2];
@@ -438,6 +478,8 @@ class Game {
         if (m.id !== this.localId && pl) sfx.sword(Math.max(0.1, 1 - cam.distanceTo(pl.pos) / 30));
         break;
       case 'boom': this.fx.boom(m.id, m.p, cam); break;
+      case 'tractorLand': this.fx.thud(m.p, cam); break;
+      case 'tractorHit': this.fx.crash(m.p, cam); break;
       case 'shot': {
         // tracer from the shooter's muzzle (or eye) to where the bullet stopped
         let from = m.a;
@@ -516,6 +558,7 @@ class Game {
     const dt = Math.min(0.05, this.clock.getDelta());
     this.time += dt;
     this.updateLocal(dt);
+    this.updateTractor(dt);
     this.updatePlayers(dt);
     this.fx.update(dt);
     this.updateCamera(dt);
@@ -549,6 +592,26 @@ class Game {
     } else if (me.dead) {
       this.nukeAnim = null;
       b.v.x = b.v.z = 0; this.mv = 0;
+      if (this.driving) { this.driving = false; delete b.r; delete b.step; }
+    } else if (this.driving) {
+      // stick up/down = gas/reverse, left/right = steer (steering needs the wheels rolling)
+      const T = TRACTOR;
+      const want = iy > 0.1 ? iy * T.speed : iy < -0.1 ? iy * T.reverse : 0;
+      const rate = Math.sign(want - this.vspeed) === Math.sign(this.vspeed) || !want ? T.accel : T.brake;
+      this.vspeed += Math.max(-rate * dt, Math.min(rate * dt, want - this.vspeed));
+      if (!want && Math.abs(this.vspeed) < 0.3) this.vspeed = 0;
+      const grip = Math.min(1, Math.abs(this.vspeed) / 3) * Math.sign(this.vspeed);
+      this.vry -= ix * T.turn * dt * grip;
+      const fx = Math.sin(this.vry), fz = Math.cos(this.vry);
+      b.v.x = fx * this.vspeed; b.v.z = fz * this.vspeed;
+      stepBody(b, dt);
+      this.vspeed = b.v.x * fx + b.v.z * fz;   // a wall stops it
+      this.ry = this.vry; this.mv = 0;
+      // the camera swings round behind the tractor while it drives (unless you are looking around)
+      if (Math.abs(this.vspeed) > 1 && this.look.id === null && this.time - (this.lastLook || -9) > 1.2) {
+        let d = this.vry - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+        this.yaw += d * Math.min(1, dt * 1.8);
+      }
     } else if (grabbed) {
       const g = this.players.get(me.gb);
       if (g) {
@@ -587,11 +650,47 @@ class Game {
         this.ry += d * Math.min(1, dt * 12);
       }
       stepBody(b, dt);
+      const tr = this.tractor;
+      if (tr.ready) pushOutOfTractor(b.p, { x: tr.pos.x, y: tr.pos.y, z: tr.pos.z, ry: tr.ry }, TRACTOR.half, TRACTOR.height);
       this.mv = Math.hypot(b.v.x, b.v.z) / BASE_SPEED;
     }
     this.jumpQueued = false;
     this.sendT -= dt;
     if (this.sendT <= 0) { this.sendT = 1 / 20; this.sendState(); }
+  }
+
+  // tractor: follows the host's snapshot, or my own driving when I am in it
+  updateTractor(dt) {
+    const tr = this.tractor, t = this.trS, o = tr.obj;
+    if (!t) { o.visible = false; tr.ready = false; engineSound(0); return; }
+    const prev = tr.pos.clone();
+    if (this.driving) {
+      tr.pos.set(this.body.p.x, this.body.p.y, this.body.p.z); tr.ry = this.vry; tr.rx = tr.rz = 0;
+    } else {
+      const want = new THREE.Vector3(t.p[0], t.p[1], t.p[2]);
+      if (!tr.ready || tr.pos.distanceTo(want) > 12) tr.pos.copy(want);
+      else tr.pos.lerp(want, Math.min(1, dt * 12));
+      let d = t.r[1] - tr.ry; d = Math.atan2(Math.sin(d), Math.cos(d));
+      tr.ry += d * Math.min(1, dt * 12);
+      tr.rx += (t.r[0] - tr.rx) * Math.min(1, dt * 12); tr.rz += (t.r[2] - tr.rz) * Math.min(1, dt * 12);
+    }
+    tr.speed += ((tr.ready ? Math.hypot(tr.pos.x - prev.x, tr.pos.z - prev.z) / Math.max(dt, 1e-3) : 0) - tr.speed) * Math.min(1, dt * 4);
+    tr.ready = true;
+    o.visible = true;
+    o.position.copy(tr.pos);
+    o.rotation.set(tr.rx, tr.ry, tr.rz, 'YXZ');
+    o.userData.blob.visible = !t.f && tr.pos.y - groundAt(tr.pos.x, tr.pos.z, tr.pos.y + 0.5) < 0.6;
+    // engine sound while somebody drives it: louder close by, higher when fast
+    if (t.d && !(this.me && this.me.dead && t.d === this.localId)) {
+      const dist = this.camera.position.distanceTo(tr.pos);
+      engineSound(Math.max(0, 1 - dist / 55) * 0.8, 0.85 + Math.min(1, tr.speed / TRACTOR.speed) * 0.45);
+    } else engineSound(0);
+  }
+
+  // where a driver sits: the seat, turned with the tractor
+  seatPos(out) {
+    const tr = this.tractor, [sx, sy, sz] = TRACTOR.seat;
+    return out.set(sx, sy, sz).applyEuler(new THREE.Euler(tr.rx, tr.ry, tr.rz, 'YXZ')).add(tr.pos);
   }
 
   updatePlayers(dt) {
@@ -609,16 +708,22 @@ class Game {
         let dr = s.ry - pl.ry; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
         pl.ry += dr * Math.min(1, dt * 12);
       }
-      pl.sm.group.position.copy(pl.pos);
-      pl.sm.group.rotation.y = pl.ry;
-      const st = isMe ? { ...s, mv: this.mv, g: this.body.onGround, cr: this.crouch ? 1 : 0, sc: this.scoped ? 1 : 0 } : { ...s };
+      const st = isMe ? { ...s, mv: this.mv, g: this.body.onGround, cr: this.crouch ? 1 : 0, sc: this.scoped ? 1 : 0, dv: this.driving ? 1 : 0 } : { ...s };
+      if (st.dv && this.tractor.ready && !st.dead) {   // drivers sit in the seat
+        this.seatPos(pl.sm.group.position);
+        pl.sm.group.rotation.set(this.tractor.rx, this.tractor.ry, this.tractor.rz, 'YXZ');
+        st.g = 1; st.mv = 0;
+      } else {
+        pl.sm.group.position.copy(pl.pos);
+        pl.sm.group.rotation.set(0, pl.ry, 0);
+      }
       // camouflage: crouched and still with the rifle for a moment -> blend into the block underneath
       const still = st.cr && st.it === 'rifle' && !st.dead && (st.mv || 0) < 0.05 && st.g;
       pl.still = still ? (pl.still || 0) + dt : 0;
       pl.camo = (pl.camo || 0) + ((pl.still > ITEMS.rifle.camoDelay ? 1 : 0) - (pl.camo || 0)) * Math.min(1, dt * 3);
       if (pl.camo > 0.01) { st.camo = pl.camo; st.camoColor = surfaceColor(pl.pos.x, pl.pos.y, pl.pos.z); }
       pl.sm.update(dt, st, !isMe);
-      if (isMe && (this.fps || this.scoped) && !s.dead) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; }
+      if (isMe && (this.fps || this.scoped) && !s.dead && !this.driving) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; }
     }
   }
 
@@ -648,7 +753,7 @@ class Game {
 
   updateViewModel(dt) {
     const me = this.me, vm = this.viewModel;
-    vm.visible = this.fps && !!me && !me.dead && !this.scoped;
+    vm.visible = this.fps && !!me && !me.dead && !this.scoped && !this.driving;
     this.recoil = Math.max(0, this.recoil - dt * 5);
     if (!vm.visible) return;
     const rifle = me.it === 'rifle';
@@ -690,7 +795,7 @@ class Game {
       this.camera.updateProjectionMatrix();
     }
     this.eyeH += ((this.crouch ? 1.05 : 1.62) - this.eyeH) * Math.min(1, dt * 10);
-    if ((this.fps || this.scoped) && !(me && me.dead) && !this.nukeAnim) {
+    if ((this.fps || this.scoped) && !(me && me.dead) && !this.nukeAnim && !this.driving) {
       const cam = this.camera;
       cam.rotation.order = 'YXZ';
       cam.position.set(p.x + Math.sin(this.yaw) * 0.12, p.y + this.eyeH, p.z + Math.cos(this.yaw) * 0.12);
@@ -700,11 +805,12 @@ class Game {
       this.sun.target.position.set(p.x, 0, p.z);
       return;
     }
-    const dist = this.nukeAnim ? 14 : me && me.wb > 0 ? 7.5 : 6;
+    const dist = this.nukeAnim ? 14 : this.driving ? 10 : me && me.wb > 0 ? 7.5 : 6;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
-    const target = new THREE.Vector3(p.x, p.y + 1.6, p.z);
-    const want = new THREE.Vector3(p.x - fx * dist * cp, p.y + 1.6 + dist * sp, p.z - fz * dist * cp);
+    const lift = this.driving ? 2.6 : 1.6;
+    const target = new THREE.Vector3(p.x, p.y + lift, p.z);
+    const want = new THREE.Vector3(p.x - fx * dist * cp, p.y + lift + dist * sp, p.z - fz * dist * cp);
     if (want.y < 0.3) want.y = 0.3;
     // pull the camera in front of walls/boxes so the player stays visible
     const dir = want.clone().sub(target), len = dir.length(); dir.divideScalar(len);
@@ -741,6 +847,7 @@ class Game {
     if (me.it === 'nuke' && !me.dead) buffs.push('☢️ ถือนิวเคลียร์ • ระวังโดนตี!');
     if (me.sh > 0) buffs.push(me.sun ? `🥵 โดนโกนหัว อายแดด! -4/วิ หาที่ร่ม • ${Math.ceil(me.sh)}s` : `😳 โดนโกนหัว • อยู่ในร่ม ปลอดภัย • ${Math.ceil(me.sh)}s`);
     if (me.rr > 0) buffs.push(`💚 รีเลือดไว • ${Math.ceil(me.rr)}s`);
+    if (this.driving) buffs.push(`🚜 กำลังขับรถไถ • ${isPC ? 'กด G' : 'กดปุ่ม 🚜'} เพื่อลง`);
     if (this.hasRifle()) {
       const camo = this.players.get(this.localId)?.camo || 0;
       if (this.crouch) buffs.push(camo > 0.7 ? '🫥 พรางตัวอยู่ (หมอบนิ่งๆ)' : '🧎 หมอบ • อยู่นิ่งๆ เพื่อพรางตัว');
@@ -756,6 +863,11 @@ class Game {
     $('bAtk').textContent = me.gr ? '🤾' : me.wb > 0 ? '✊' : me.it === 'sword' ? '🗡️' : '👊';
     const rifle = this.hasRifle();
     document.body.classList.toggle('rifle', rifle);
+    const near = !this.driving && this.nearTractor();
+    document.body.classList.toggle('drive', this.driving);
+    document.body.classList.toggle('nearCar', near);
+    const carTxt = this.driving ? 'ลงรถ' : isPC ? 'G ขึ้นรถ' : 'ขึ้นรถ';
+    if (carTxt !== this.lastCarTxt) { $('bCar').querySelector('span').textContent = carTxt; this.lastCarTxt = carTxt; }
     $('bScope').classList.toggle('on', this.scoped);
     $('bCrouch').classList.toggle('on', this.crouch);
     $('scope').classList.toggle('hidden', !this.scoped);

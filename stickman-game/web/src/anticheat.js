@@ -3,7 +3,7 @@
 // position update is checked here: speed hacks, teleports, flying, hovering, noclip,
 // leaving the arena and message spam. Bad updates are rejected (the cheater is pulled
 // back), and players who keep cheating are kicked and banned from the room.
-import { BASE_SPEED, JUMP_V, GRAVITY, ITEMS, ARENA, RADIUS, HEIGHT } from './config.js';
+import { BASE_SPEED, JUMP_V, GRAVITY, ITEMS, ARENA, RADIUS, HEIGHT, TRACTOR } from './config.js';
 import { BOXES, groundAt } from './world.js';
 
 const KICK_SCORE = 12;          // violation points before a kick
@@ -45,7 +45,8 @@ export class AntiCheat {
     const grace = t < a.graceUntil || state.nuke || state.dead;
 
     // allowed horizontal speed right now
-    const speed = BASE_SPEED * (state.rage ? ITEMS.mask.speedMul : 1) * (state.water ? ITEMS.water.speedMul : 1) * 1.25;
+    const speed = state.drive ? TRACTOR.speed * 1.25
+      : BASE_SPEED * (state.rage ? ITEMS.mask.speedMul : 1) * (state.water ? ITEMS.water.speedMul : 1) * 1.25;
     a.budget = Math.min(a.budget + speed * dt, speed * 1.2 + SLACK);   // movement allowance builds up over time
 
     // outside the arena

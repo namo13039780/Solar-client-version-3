@@ -157,6 +157,7 @@ export function groundAt(x, z, top = Infinity, r = 0) {
 // Move a body {p:{x,y,z}, v:{x,y,z}, onGround} by its velocity with box collisions.
 export function stepBody(b, dt) {
   const prevY = b.p.y;
+  const r = b.r || RADIUS, step = b.step || 0.45;   // vehicles are wider and climb higher steps
   b.v.y -= GRAVITY * dt;
   b.p.x += b.v.x * dt;
   b.p.z += b.v.z * dt;
@@ -165,13 +166,13 @@ export function stepBody(b, dt) {
 
   for (const k of BOXES) {
     const top = k.y + k.h;
-    const hx = k.w / 2 + RADIUS, hz = k.d / 2 + RADIUS;
+    const hx = k.w / 2 + r, hz = k.d / 2 + r;
     const dx = b.p.x - k.x, dz = b.p.z - k.z;
     if (Math.abs(dx) >= hx || Math.abs(dz) >= hz) continue;
     if (b.p.y >= top || b.p.y + HEIGHT <= k.y) continue;
     if (prevY >= top - 0.05 && b.v.y <= 0) {           // landed on top
       b.p.y = top; b.v.y = 0; b.onGround = true;
-    } else if (b.p.y >= top - 0.45 && prevY >= top - 0.5 && b.v.y <= 1) { // small step up
+    } else if (b.p.y >= top - step && prevY >= top - step - 0.05 && b.v.y <= 1) { // small step up
       b.p.y = top; b.v.y = 0; b.onGround = true;
     } else {                                            // push out sideways
       const px = hx - Math.abs(dx), pz = hz - Math.abs(dz);
@@ -182,17 +183,18 @@ export function stepBody(b, dt) {
   if (b.p.y <= 0) { b.p.y = 0; b.v.y = 0; b.onGround = true; }
   // still standing on something? (walking off edges)
   if (!b.onGround && b.v.y <= 0) {
-    const g = groundAt(b.p.x, b.p.z, b.p.y + 0.01, RADIUS * 0.7);
+    const g = groundAt(b.p.x, b.p.z, b.p.y + 0.01, r * 0.7);
     if (b.p.y - g < 0.02) { b.p.y = g; b.v.y = 0; b.onGround = true; }
   }
-  b.p.x = Math.max(-ARENA, Math.min(ARENA, b.p.x));
-  b.p.z = Math.max(-ARENA, Math.min(ARENA, b.p.z));
+  const lim = ARENA - (b.r ? b.r - RADIUS : 0);
+  b.p.x = Math.max(-lim, Math.min(lim, b.p.x));
+  b.p.z = Math.max(-lim, Math.min(lim, b.p.z));
 }
 
-export function randomSpawn() {
-  for (let i = 0; i < 50; i++) {
-    const x = (Math.random() * 2 - 1) * (ARENA - 4), z = (Math.random() * 2 - 1) * (ARENA - 4);
-    if (groundAt(x, z, Infinity, RADIUS + 0.3) === 0) return { x, y: 0, z };
+export function randomSpawn(r = RADIUS + 0.3) {
+  for (let i = 0; i < 80; i++) {
+    const x = (Math.random() * 2 - 1) * (ARENA - 4 - r), z = (Math.random() * 2 - 1) * (ARENA - 4 - r);
+    if (groundAt(x, z, Infinity, r) === 0) return { x, y: 0, z };
   }
   return { x: 20, y: 0, z: 20 };
 }
@@ -258,4 +260,19 @@ export function surfaceColor(x, y, z) {
     if (!d.glow && Math.abs(x - d.x) < d.w / 2 && Math.abs(z - d.z) < d.d / 2) return d.color;
   }
   return MAPS[mapIndex].ground[0];
+}
+
+// keep a person (p: {x, y, z}) out of the tractor's body box (tr: {x, y, z, ry});
+// returns true if they were pushed
+export function pushOutOfTractor(p, tr, half, height, r = RADIUS) {
+  if (p.y > tr.y + height || p.y + HEIGHT < tr.y) return false;
+  const c = Math.cos(tr.ry), s = Math.sin(tr.ry);
+  const dx = p.x - tr.x, dz = p.z - tr.z;
+  const lx = dx * c - dz * s, lz = dx * s + dz * c;   // into tractor space (+z = front)
+  const hx = half[0] + r, hz = half[1] + r;
+  if (Math.abs(lx) >= hx || Math.abs(lz) >= hz) return false;
+  let nx = lx, nz = lz;
+  if (hx - Math.abs(lx) < hz - Math.abs(lz)) nx = Math.sign(lx || 1) * hx; else nz = Math.sign(lz || 1) * hz;
+  p.x = tr.x + nx * c + nz * s; p.z = tr.z - nx * s + nz * c;
+  return true;
 }

@@ -24,7 +24,7 @@ CLIPS = sys.argv[1:] or [
     'Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land',
     'Punch_Jab', 'Punch_Cross', 'Sword_Attack', 'Sword_Idle', 'Death01', 'Hit_Chest', 'Hit_Head',
     'PickUp_Table', 'Interact', 'Spell_Simple_Shoot', 'Push_Loop', 'Dance_Loop', 'Crouch_Idle_Loop', 'Crouch_Fwd_Loop',
-    'Idle_Talking_Loop', 'Roll', 'Fixing_Kneeling', 'Sitting_Idle_Loop', 'Swim_Idle_Loop', 'Walk_Formal_Loop',
+    'Idle_Talking_Loop', 'Roll', 'Fixing_Kneeling', 'Sitting_Idle_Loop', 'Swim_Idle_Loop', 'Walk_Formal_Loop', 'Driving_Loop',
 ]
 
 g = json.loads(SRC.read_text())

@@ -1,8 +1,8 @@
 // Authoritative game logic. Runs only on the host's phone (or in solo mode).
 // Clients own their movement; the host owns HP, items, cooldowns, deaths and hazards.
-import { ITEMS, ITEM_KEYS, FIRST_ITEM, MAX_HP, PUNCH, RESPAWN_TIME, BASE_SPEED, JUMP_V, HEIGHT, MAP_TIME, VOTE_TIME } from './config.js';
+import { ITEMS, ITEM_KEYS, FIRST_ITEM, MAX_HP, PUNCH, RESPAWN_TIME, BASE_SPEED, JUMP_V, HEIGHT, MAP_TIME, VOTE_TIME, TRACTOR } from './config.js';
 import { AntiCheat } from './anticheat.js';
-import { stepBody, randomSpawn, groundAt, inShade, raycast, TREES, SHELTERS, MAPS, setMap, mapIndex } from './world.js';
+import { stepBody, randomSpawn, groundAt, inShade, raycast, pushOutOfTractor, TREES, SHELTERS, MAPS, setMap, mapIndex } from './world.js';
 
 const now = () => performance.now() / 1000;
 const BOT_NAMES = ['บอทสมชาย', 'บอทมานี', 'บอทปิติ', 'บอทชูใจ', 'บอทวีระ'];
@@ -24,6 +24,116 @@ export class Server {
     this.onKick = null;         // set by the network layer: (playerId, reason) => void
     this.whitelist = new Set(); // lower-case names the host trusts: anti-cheat skips them
     this.onWhitelist = null;    // (names[]) => void, lets the network layer save the list
+    this.tractor = null;
+    this.spawnTractor();
+  }
+
+  // ---------- tractor ----------
+  // drops from the sky whenever a map starts; anyone can get in and drive it
+  spawnTractor() {
+    if (this.tractor?.driver) this.leaveTractor(this.players.get(this.tractor.driver), false);
+    const sp = randomSpawn(TRACTOR.radius + 1);
+    this.tractor = {
+      p: { x: sp.x, y: TRACTOR.dropHeight, z: sp.z }, v: { x: 0, y: 0, z: 0 }, onGround: false,
+      r: TRACTOR.radius, step: TRACTOR.stepUp,
+      ry: Math.random() * Math.PI * 2, rx: 0, rz: 0, spin: null,
+      driver: 0, falling: true, hits: new Map(),
+    };
+    this.feed('🚜 รถไถตกลงมาจากฟ้า!');
+  }
+
+  driverSeat(p) { return { x: p.pos.x, y: p.pos.y + TRACTOR.seat[1], z: p.pos.z }; }
+
+  enterTractor(p) {
+    const tr = this.tractor;
+    if (!tr || tr.driver || tr.falling || tr.spin || p.dead || p.grabbedBy || p.grabbing || p.nuke || p.act === 'nuke') return;
+    if (Math.hypot(p.pos.x - tr.p.x, p.pos.z - tr.p.z) > TRACTOR.enterRange || Math.abs(p.pos.y - tr.p.y) > 2.5) return;
+    tr.driver = p.id; p.drv = true; p.cr = p.sc = false;
+    tr.v = { x: 0, y: 0, z: 0 };
+    p.pos = { ...tr.p }; p.ry = tr.ry;
+    this.ac.grace(p, now(), 1.5);
+    this.send(p.id, { t: 'veh', on: 1, p: [tr.p.x, tr.p.y, tr.p.z], ry: tr.ry });
+    this.fx({ k: 'say', id: p.id, s: '🚜 ขับรถไถ!' });
+  }
+
+  // tp: put the driver back on the ground beside the tractor
+  leaveTractor(p, tp = true) {
+    const tr = this.tractor;
+    if (tr && p && tr.driver === p.id) tr.driver = 0;
+    if (!p || !p.drv) return;
+    p.drv = false;
+    this.send(p.id, { t: 'veh', on: 0 });
+    if (!tr || !tp) return;
+    const sx = Math.cos(tr.ry), sz = -Math.sin(tr.ry);   // the tractor's left side
+    for (const k of [1, -1, 0]) {
+      const x = tr.p.x + sx * 2.4 * k - Math.sin(tr.ry) * (k ? 0 : 4), z = tr.p.z + sz * 2.4 * k - Math.cos(tr.ry) * (k ? 0 : 4);
+      if (Math.abs(x) < 43 && Math.abs(z) < 43 && groundAt(x, z, tr.p.y + 0.5, 0.5) <= tr.p.y + 0.5) { p.pos = { x, y: groundAt(x, z, tr.p.y + 0.5, 0.5), z }; break; }
+    }
+    p.v = { x: 0, y: 0, z: 0 };
+    this.teleport(p);
+  }
+
+  tickTractor(dt) {
+    const tr = this.tractor;
+    if (!tr) return;
+    const t = now();
+    const d = tr.driver && this.players.get(tr.driver);
+    if (tr.driver && (!d || d.dead)) tr.driver = 0;
+    let vx, vz;
+    if (d) {
+      // the driver's phone drives; the host follows the position it reports
+      vx = (d.pos.x - tr.p.x) / dt; vz = (d.pos.z - tr.p.z) / dt;
+      tr.p = { ...d.pos }; tr.ry = d.vry ?? tr.ry; tr.v = { x: 0, y: 0, z: 0 };
+    } else {
+      const wasAir = !tr.onGround, vy = tr.v.y;
+      if (tr.onGround && !tr.spin) { const f = Math.max(0, 1 - dt * 3); tr.v.x *= f; tr.v.z *= f; }
+      stepBody(tr, dt);
+      vx = tr.v.x; vz = tr.v.z;
+      if (tr.spin) { tr.rx += tr.spin.x * dt; tr.rz += tr.spin.z * dt; tr.ry += tr.spin.y * dt; }
+      if (wasAir && tr.onGround) {
+        if (tr.falling || vy < -14) this.tractorLanded(tr);
+        tr.falling = false;
+        if (tr.spin) { tr.spin = null; tr.rx = 0; tr.rz = 0; tr.v.x *= 0.3; tr.v.z *= 0.3; }
+      }
+    }
+    // running people over
+    const sp = Math.hypot(vx, vz);
+    if (sp > TRACTOR.runSpeed && Number.isFinite(sp)) {
+      const fx = vx / sp, fz = vz / sp;
+      for (const o of this.players.values()) {
+        if (o.dead || o.drv || o.id === tr.driver || (tr.hits.get(o.id) || 0) > t) continue;
+        const dx = o.pos.x - tr.p.x, dz = o.pos.z - tr.p.z;
+        if (Math.hypot(dx, dz) > TRACTOR.radius + 0.5 || Math.abs(o.pos.y - tr.p.y) > 2) continue;
+        if (dx * fx + dz * fz < 0) continue;   // only what is in front of where it is going
+        tr.hits.set(o.id, t + 1);
+        this.damage(o, TRACTOR.runDamage, d || null, '🚜', { x: fx * 14, y: 7, z: fz * 14 });
+        if (o.dead && !d) this.feed(`${o.name} โดนรถไถชน 🚜`);
+      }
+    }
+  }
+
+  // landed from the sky (or from being blown away): squash whoever is underneath
+  tractorLanded(tr) {
+    this.fx({ k: 'tractorLand', p: [tr.p.x, tr.p.y, tr.p.z] });
+    for (const o of this.players.values()) {
+      if (o.dead || o.drv) continue;
+      if (Math.hypot(o.pos.x - tr.p.x, o.pos.z - tr.p.z) < TRACTOR.crushRadius && Math.abs(o.pos.y - tr.p.y) < 3) {
+        this.damage(o, TRACTOR.crushDamage, null, '🚜', null, true);
+        if (o.dead) this.feed(`${o.name} โดนรถไถทับ 🚜`);
+      }
+    }
+  }
+
+  // the school bus hit the tractor: it flies away and the driver falls out
+  blowTractor(dir, side) {
+    const tr = this.tractor;
+    const d = tr.driver && this.players.get(tr.driver);
+    if (d) this.leaveTractor(d, false);
+    tr.v = { x: dir.x * 26 + side.x * 7, y: 23, z: dir.z * 26 + side.z * 7 };
+    tr.p.y += 0.2; tr.onGround = false;
+    tr.spin = { x: (Math.random() - 0.5) * 10, y: (Math.random() - 0.5) * 6, z: (Math.random() - 0.5) * 10 };
+    this.fx({ k: 'tractorHit', p: [tr.p.x, tr.p.y + 1.5, tr.p.z] });
+    this.feed('🚌💥🚜 รถไถปลิว!');
   }
 
   // ---------- whitelist (host's trusted friends) ----------
@@ -80,6 +190,7 @@ export class Server {
     this.voting = false; this.votes.clear();
     this.mapEnd = now() + MAP_TIME;
     this.tnts = []; this.buses = [];
+    for (const p of this.players.values()) if (p.drv) this.leaveTractor(p, false);
     this.fx({ k: 'map', i: pick });
     this.feed(`🗺️ เปลี่ยนแมพ: ${MAPS[pick].emoji} ${MAPS[pick].name}`);
     for (const p of this.players.values()) {
@@ -87,6 +198,7 @@ export class Server {
       p.pos = randomSpawn(); p.v = { x: 0, y: 0, z: 0 };
       this.teleport(p);
     }
+    this.spawnTractor();
   }
 
   // ---------- players ----------
@@ -121,6 +233,7 @@ export class Server {
     const p = this.players.get(id);
     if (!p) return;
     this.release(p);
+    this.leaveTractor(p, false);
     for (const o of this.players.values()) if (o.grabbing === id) { o.grabbing = 0; }
     this.players.delete(id);
     if (!quiet) this.feed(`${p.name} ออกจากห้อง`);
@@ -141,11 +254,12 @@ export class Server {
         const ry = Number(m.ry);
         if (Number.isFinite(ry)) p.ry = ry;
         p.mv = Math.max(0, Math.min(8, Number(m.mv) || 0)); p.onGround = !!m.g;
-        p.cr = !!m.cr && p.item === 'rifle'; p.sc = !!m.sc && p.item === 'rifle';   // crouching / scoped
+        p.cr = !!m.cr && p.item === 'rifle' && !p.drv; p.sc = !!m.sc && p.item === 'rifle' && !p.drv;   // crouching / scoped
+        if (p.drv) { const vr = Number(m.vr); if (Number.isFinite(vr)) p.vry = vr; }   // tractor heading
         if (p.grabbedBy || p.dead) return;               // the host positions these players itself
         const q = { x: m.p[0], y: m.p[1], z: m.p[2] };
         const ok = this.trusted(p) ? q : this.ac.checkMove(p, q, t, {
-          rage: t < p.rageUntil, water: t < p.waterUntil, nuke: !!p.nuke || p.act === 'nuke', dead: p.dead,
+          rage: t < p.rageUntil, water: t < p.waterUntil, nuke: !!p.nuke || p.act === 'nuke', dead: p.dead, drive: !!p.drv,
         });
         if (ok) p.pos = ok;
         else if (t - (p.ac.lastFix || 0) > 0.3) {         // pull the cheater back to the last good spot
@@ -157,6 +271,7 @@ export class Server {
       }
       case 'atk': this.attack(p); break;
       case 'use': this.useItem(p, m); break;
+      case 'veh': if (p.drv) this.leaveTractor(p); else this.enterTractor(p); break;
       case 'vote':
         if (Number.isInteger(m.m) && m.m >= 0 && m.m < MAPS.length) { if (this.voting) this.votes.set(id, m.m); }
         else this.violation(p, 'ส่งคำสั่งปลอม', 3);
@@ -178,7 +293,7 @@ export class Server {
   // punch, or with the water buff: grab / throw
   attack(p) {
     const t = now();
-    if (p.dead || p.grabbedBy || t < p.punchAt) return;
+    if (p.dead || p.grabbedBy || p.drv || t < p.punchAt) return;
     p.punchAt = t + PUNCH.cooldown;
     if (p.grabbing) { this.throwHeld(p); return; }
     const f = this.fwd(p);
@@ -211,7 +326,7 @@ export class Server {
   findTarget(p, f, range, minDot) {
     let best = null, bd = Infinity;
     for (const o of this.players.values()) {
-      if (o === p || o.dead || o.grabbedBy || this.immune(o)) continue;
+      if (o === p || o.dead || o.grabbedBy || o.drv || this.immune(o)) continue;   // drivers sit out of reach
       const dx = o.pos.x - p.pos.x, dz = o.pos.z - p.pos.z, dy = o.pos.y - p.pos.y;
       const d = Math.hypot(dx, dz);
       if (d > range || Math.abs(dy) > 2.2) continue;
@@ -245,6 +360,7 @@ export class Server {
   setAct(p, act, dur) { p.act = act; p.actUntil = now() + dur; }
 
   useItem(p, m) {
+    if (p.drv) return;                                     // hands on the steering wheel
     if (p.item === 'sword') { this.attack(p); return; }   // the item button swings too
     const t = now();
     if (!this.canAct(p) || p.grabbing) return;
@@ -352,7 +468,9 @@ export class Server {
     const eye = { x: p.pos.x, y: p.pos.y + (p.cr ? 1.0 : 1.6), z: p.pos.z };
     const bodies = [];
     for (const o of this.players.values()) {
-      if (o !== p && !o.dead) bodies.push({ id: o.id, x: o.pos.x, y: o.pos.y, z: o.pos.z, h: o.cr ? it.crouchHeight : HEIGHT });
+      if (o === p || o.dead) continue;
+      if (o.drv) { const st = this.driverSeat(o); bodies.push({ id: o.id, x: st.x, y: st.y - 0.2, z: st.z, h: 1.3 }); }   // seated in the cab
+      else bodies.push({ id: o.id, x: o.pos.x, y: o.pos.y, z: o.pos.z, h: o.cr ? it.crouchHeight : HEIGHT });
     }
     const r = raycast(eye, d, it.range, bodies);
     const end = { x: eye.x + d.x * r.t, y: eye.y + d.y * r.t, z: eye.z + d.z * r.t };
@@ -360,7 +478,7 @@ export class Server {
     if (r.id) this.damage(this.players.get(r.id), it.damage, p, '🎯', { x: d.x * 4, y: 2, z: d.z * 4 });
   }
 
-  canShave(o) { return !o.dead && now() >= o.shameUntil && !this.immune(o); }
+  canShave(o) { return !o.dead && !o.drv && now() >= o.shameUntil && !this.immune(o); }
 
   shave(p, o) {
     const it = ITEMS.clipper;
@@ -384,7 +502,7 @@ export class Server {
     if (this.immune(o)) amount = 0; // thrown while immune: flies but no damage
     o.hp = Math.max(0, o.hp - amount);
     if (amount) this.fx({ k: 'hit', id: o.id, n: amount });
-    if (knock) this.launch(o, knock);
+    if (knock && !o.drv) this.launch(o, knock);
     if (o.hp <= 0) this.kill(o, from, icon);
   }
 
@@ -394,6 +512,7 @@ export class Server {
   }
 
   kill(o, from, icon, msg) {
+    if (o.drv) this.leaveTractor(o);   // the body falls out of the cab
     o.dead = true; o.deaths++;
     o.respawnAt = now() + RESPAWN_TIME;
     this.release(o);
@@ -413,7 +532,7 @@ export class Server {
 
   respawn(o) {
     o.item = this.rollItem(o.item);
-    o.cd = {}; o.hp = MAX_HP; o.dead = false;
+    o.cd = {}; o.hp = MAX_HP; o.dead = false; o.drv = false;
     o.pos = randomSpawn(); o.v = { x: 0, y: 0, z: 0 };
     this.teleport(o);
     this.send(o.id, { t: 'newItem', item: o.item });
@@ -469,6 +588,7 @@ export class Server {
     }
     this.tickTnt(dt);
     this.tickBus(dt);
+    this.tickTractor(dt);
 
     if (!this.voting && t >= this.mapEnd - VOTE_TIME) {
       this.voting = true; this.votes.clear();
@@ -501,7 +621,7 @@ export class Server {
     const owner = this.players.get(e.owner);
     for (const o of this.players.values()) {
       if (o.id === e.owner || o.dead) continue;
-      const dx = o.pos.x - e.p.x, dy = o.pos.y + 0.9 - e.p.y, dz = o.pos.z - e.p.z;
+      const dx = o.pos.x - e.p.x, dy = o.pos.y + (o.drv ? TRACTOR.seat[1] : 0.9) - e.p.y, dz = o.pos.z - e.p.z;
       const d = Math.hypot(dx, dy, dz);
       if (d > it.radius) continue;
       const h = Math.hypot(dx, dz) || 1;
@@ -518,6 +638,16 @@ export class Server {
       if (s > it.busLen + 6) { this.buses.splice(i, 1); continue; }
       const cx = b.start.x + b.dir.x * s, cz = b.start.z + b.dir.z * s;
       const owner = this.players.get(b.owner);
+      const tr = this.tractor;
+      if (tr && !b.hit.has('tractor') && !tr.falling && tr.p.y < 3.3) {
+        const rx = tr.p.x - cx, rz = tr.p.z - cz;
+        const along = rx * b.dir.x + rz * b.dir.z, side = rx * -b.dir.z + rz * b.dir.x;
+        if (Math.abs(along) < 5 + TRACTOR.radius && Math.abs(side) < 1.8 + TRACTOR.radius) {
+          b.hit.add('tractor');
+          const sg = Math.sign(side || 1);
+          this.blowTractor(b.dir, { x: -b.dir.z * sg, z: b.dir.x * sg });
+        }
+      }
       for (const o of this.players.values()) {
         if (o.id === b.owner || o.dead || b.hit.has(o.id)) continue;
         const rx = o.pos.x - cx, rz = o.pos.z - cz;
@@ -533,7 +663,7 @@ export class Server {
 
   // ---------- bots ----------
   botThink(p, dt, t) {
-    if (p.dead || p.grabbedBy || p.nuke) { p.mv = 0; return; }
+    if (p.dead || p.grabbedBy || p.nuke || p.drv) { p.mv = 0; return; }
     const ai = p.ai;
     let target = null, bd = Infinity;
     for (const o of this.players.values()) {
@@ -589,6 +719,8 @@ export class Server {
     }
     const b = { p: p.pos, v: p.v, onGround: p.onGround };
     stepBody(b, dt);
+    const tr = this.tractor;
+    if (tr && !tr.falling) pushOutOfTractor(p.pos, { ...tr.p, ry: tr.ry }, TRACTOR.half, TRACTOR.height);
     p.onGround = b.onGround;
     p.mv = Math.hypot(p.v.x, p.v.z) / BASE_SPEED;
   }
@@ -608,11 +740,16 @@ export class Server {
         rg: Math.max(0, p.rageUntil - t), rr: Math.max(0, p.regenUntil - t),
         hs: p.hair, sh: Math.max(0, p.shameUntil - t), sun: p.inSun && t < p.shameUntil ? 1 : 0,
         gb: p.grabbedBy || 0, gr: p.grabbing || 0, k: p.kills, d: p.deaths,
-        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
+        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, dv: p.drv ? 1 : 0, wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
       });
     }
     this.send(null, {
       t: 'snap', ps, mi: mapIndex, mt: Math.max(0, this.mapEnd - t),
+      tr: this.tractor && {
+        p: [+this.tractor.p.x.toFixed(2), +this.tractor.p.y.toFixed(2), +this.tractor.p.z.toFixed(2)],
+        r: [+this.tractor.rx.toFixed(2), +this.tractor.ry.toFixed(3), +this.tractor.rz.toFixed(2)],
+        d: this.tractor.driver || 0, f: this.tractor.falling || this.tractor.spin ? 1 : 0,
+      },
       vote: this.voting ? this.voteCounts() : null,
     });
   }

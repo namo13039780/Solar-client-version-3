@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { itemTextures } from './stickman.js';
 import { groundAt } from './world.js';
-import { swordSound, nukeSiren, rifleShot, rifleReload } from './config.js';
+import { swordSound, nukeSiren, rifleShot, rifleReload, tractorEngine, ENGINE_LOOP } from './config.js';
 
 // ---------- tiny synth (no audio files needed) ----------
 let actx = null;
@@ -11,7 +11,7 @@ export function unlockAudio() {
   if (actx) for (const k in clips) loadClip(k);
 }
 // mp3 clips decoded once into WebAudio buffers (falls back to <audio> until decoded)
-const clips = { sword: { url: swordSound }, siren: { url: nukeSiren }, shot: { url: rifleShot }, reload: { url: rifleReload } };
+const clips = { sword: { url: swordSound }, siren: { url: nukeSiren }, shot: { url: rifleShot }, reload: { url: rifleReload }, engine: { url: tractorEngine } };
 function loadClip(k) {
   const c = clips[k];
   if (c.buf || c.loading) return;
@@ -31,6 +31,26 @@ function playClip(k, vol) {
   try { const a = new Audio(c.url); a.volume = vol; a.play().catch(() => {}); return { stop: () => a.pause() }; } catch (e) { return { stop() {} }; }
 }
 function playSword(vol) { playClip('sword', vol); }
+
+// tractor engine: one endless loop; volume (distance) and pitch (speed) follow the tractor
+let engine = null;
+export function engineSound(vol, rate) {
+  if (!actx || !clips.engine.buf) return;
+  if (vol <= 0.001) {
+    if (engine) { const e = engine; engine = null; e.g.gain.setTargetAtTime(0, actx.currentTime, 0.15); setTimeout(() => { try { e.s.stop(); } catch (er) { /* stopped */ } }, 800); }
+    return;
+  }
+  if (!engine) {
+    const s = actx.createBufferSource(), g = actx.createGain();
+    s.buffer = clips.engine.buf; s.loop = true;
+    s.loopStart = ENGINE_LOOP.start; s.loopEnd = ENGINE_LOOP.start + ENGINE_LOOP.len;
+    g.gain.value = 0;
+    s.connect(g).connect(actx.destination); s.start(0, ENGINE_LOOP.start);
+    engine = { s, g };
+  }
+  engine.g.gain.setTargetAtTime(vol, actx.currentTime, 0.1);
+  engine.s.playbackRate.setTargetAtTime(rate, actx.currentTime, 0.2);
+}
 let sirenPlaying = null;
 function playSiren() {           // one siren at a time; a new nuke restarts it
   sirenPlaying?.stop();
@@ -163,6 +183,36 @@ export class Effects {
     const d = camPos.distanceTo(pos);
     this.shake = Math.max(this.shake, Math.max(0, 1 - d / 25) * 0.6);
     sfx.boom(Math.max(0.2, 1 - d / 40));
+  }
+
+  // the tractor hits the ground: dust ring, heavy thud, camera shake nearby
+  thud(p, camPos) {
+    const pos = new THREE.Vector3(...p);
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2;
+      const m = new THREE.Mesh(this.particleGeo, new THREE.MeshBasicMaterial({ color: i % 2 ? 0x9a8466 : 0xc8b28a, transparent: true }));
+      m.position.set(pos.x + Math.cos(a) * 1.8, pos.y + 0.2, pos.z + Math.sin(a) * 1.8);
+      m.scale.setScalar(2.5);
+      const v = new THREE.Vector3(Math.cos(a), 0.25 + Math.random() * 0.3, Math.sin(a)).multiplyScalar(5 + Math.random() * 4);
+      this.add(m, 1.1, (o, k, dt) => { v.multiplyScalar(1 - dt * 2.5); o.position.addScaledVector(v, dt); o.scale.setScalar(2.5 + k * 4); o.material.opacity = 1 - k; });
+    }
+    const d = camPos.distanceTo(pos);
+    this.shake = Math.max(this.shake, Math.max(0, 1 - d / 30) * 0.9);
+    noise(0.7, 0.8 * Math.max(0.15, 1 - d / 50), 250); tone(55, 0.5, 'sine', 0.5 * Math.max(0.15, 1 - d / 50), 0, 30);
+  }
+
+  // the bus smashes into the tractor
+  crash(p, camPos) {
+    const pos = new THREE.Vector3(...p);
+    for (let i = 0; i < 22; i++) {
+      const m = new THREE.Mesh(this.particleGeo, new THREE.MeshBasicMaterial({ color: [0xcc1111, 0x222222, 0xffc20e][i % 3] }));
+      m.position.copy(pos);
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.2, Math.random() - 0.5).normalize().multiplyScalar(8 + Math.random() * 8);
+      this.add(m, 1.2, (o, k, dt) => { v.y -= 20 * dt; o.position.addScaledVector(v, dt); o.rotation.x += dt * 10; o.rotation.z += dt * 7; });
+    }
+    const d = camPos.distanceTo(pos);
+    this.shake = Math.max(this.shake, Math.max(0, 1 - d / 30) * 0.8);
+    noise(0.5, 0.9 * Math.max(0.2, 1 - d / 50), 2500); tone(90, 0.4, 'square', 0.2 * Math.max(0.2, 1 - d / 50), 0, 40);
   }
 
   warn(id, p, d, time, len) {

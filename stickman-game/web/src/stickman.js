@@ -74,7 +74,7 @@ const LIMBS = { armL: ['upper_arm_L', 'forearm_L'], armR: ['upper_arm_R', 'forea
 
 // ground locomotion clips and the speed (m/s) each one is made for
 const LOCO = [['Idle_Loop', 0], ['Walk_Loop', 1.2], ['Jog_Fwd_Loop', 3.0], ['Sprint_Loop', 5.5]];
-const BASES = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Jump_Loop', 'Death01', 'Crouch_Idle_Loop', 'Crouch_Fwd_Loop'];
+const BASES = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Jump_Loop', 'Death01', 'Crouch_Idle_Loop', 'Crouch_Fwd_Loop', 'Driving_Loop'];
 // where the hands hold the rifle (rifle space) and where the rifle sits (chest space)
 const GRIP = new THREE.Vector3(0, -0.05, -0.04), GUARD = new THREE.Vector3(0, 0.0, 0.36);
 // one-shot clips: play from `from` to `to` (seconds of the clip) at `speed`
@@ -244,7 +244,7 @@ export class Stickman {
 
   // sniper rifle held at the right shoulder, hands placed on it with two-bone IK
   holdRifle(dt, s, act, at) {
-    const has = this.item === 'rifle';
+    const has = this.item === 'rifle' && !s.dv;   // both hands on the wheel while driving
     if (has && !this.rifle) { this.rifle = makeRifle({ own: true }); this.body.add(this.rifle); this.kick = 0; }
     if (!this.rifle) return;
     this.rifle.visible = has;
@@ -352,8 +352,8 @@ export class Stickman {
     }
     if (!s.dead && s.hp < this.lastHp - 0.5 && !fresh && !(this.shot && /punch|swing|throw/.test(this.shot.clip))) this.play(Math.random() < 0.5 ? 'hit1' : 'hit2');
     this.lastHp = s.hp;
-    if (!s.dead && s.g && this.air > 0.35 && !this.shot) this.play('land');
-    this.air = s.g ? 0 : this.air + dt;
+    if (!s.dead && s.g && this.air > 0.35 && !this.shot && !s.dv) this.play('land');
+    this.air = s.g || s.dv ? 0 : this.air + dt;
     if (s.dead && !this.wasDead) { this.clock.Death01 = 0; this.shot = null; }
     if (!s.dead && this.wasDead) { for (const n of BASES) this.base[n] = 0; this.base.Idle_Loop = 1; }
     this.wasDead = s.dead;
@@ -363,6 +363,7 @@ export class Stickman {
     const want = {};
     for (const n of BASES) want[n] = 0;
     if (s.dead) want.Death01 = 1;
+    else if (s.dv) want.Driving_Loop = 1;          // in the tractor seat
     else if (!s.g && !s.gb) want.Jump_Loop = 1;
     else if (s.cr) want[v < 0.15 ? 'Crouch_Idle_Loop' : 'Crouch_Fwd_Loop'] = 1;
     else if (v < 0.15) want.Idle_Loop = 1;
@@ -384,7 +385,7 @@ export class Stickman {
       if (w > 0.001) { rate += w * (Math.min(1.7, Math.max(0.6, v / nat)) / ANIM.clips[n].dur); mw += w; }
     }
     if (mw > 0) this.phase = (this.phase + dt * rate / mw) % 1;
-    for (const n of ['Idle_Loop', 'Jump_Loop', 'Crouch_Idle_Loop']) this.clock[n] = ((this.clock[n] || 0) + dt) % ANIM.clips[n].dur;
+    for (const n of ['Idle_Loop', 'Jump_Loop', 'Crouch_Idle_Loop', 'Driving_Loop']) this.clock[n] = ((this.clock[n] || 0) + dt) % ANIM.clips[n].dur;
     this.clock.Crouch_Fwd_Loop = ((this.clock.Crouch_Fwd_Loop || 0) + dt * Math.min(2, Math.max(0.5, v / 1.1))) % ANIM.clips.Crouch_Fwd_Loop.dur;
     this.clock.Death01 = Math.min(ANIM.clips.Death01.dur, (this.clock.Death01 || 0) + dt * 1.3);
 
@@ -432,7 +433,7 @@ export class Stickman {
 
     // ---- item poses on top of the mocap (arm/leg directions in body space)
     const pose = {};
-    const dragging = this.item === 'nuke' && act !== 'nuke' && !s.gb;
+    const dragging = this.item === 'nuke' && act !== 'nuke' && !s.gb && !s.dv;
     if (act === 'call') pose.armR = [-2.6, 0.5, -2.4];
     else if (act === 'drink' || act === 'eat') pose.armR = [-2.4, 0.3, -2.2 + Math.sin(t * 12) * 0.2];
     else if (act === 'drop') pose.armR = [-0.8, -0.15, 0];
@@ -477,7 +478,7 @@ export class Stickman {
     }
     const swingK = act === 'swing' ? 1 - Math.min(1, at / 0.3) : -1;
     this.itemSprite.material.rotation = this.item === 'sword' ? (swingK >= 0 ? 0.6 - swingK * 2.2 : 0.3) : 0;
-    this.itemSprite.visible = !!this.item && this.item !== 'rifle' && !s.gr && !(this.item === 'mask' && s.mk > 0);
+    this.itemSprite.visible = !!this.item && this.item !== 'rifle' && !s.gr && !s.dv && !(this.item === 'mask' && s.mk > 0);
 
     let extra = '';
     if (drunk) extra = '🥴'; else if (buffed) extra = '💧';

@@ -96,3 +96,11 @@ body.pc .rb.scope, body.pc .rb.crouch { display: none; }
 .update { display: block; margin: 8px 0 0; padding: 8px; border-radius: 10px; background: #2ecc71; color: #062; font-weight: 800; text-decoration: none; }
 .update.hidden { display: none; }
 #menuMsg { white-space: pre-line; }
+
+/* tractor: get in / out button, shown next to the tractor or while driving */
+.rb.car { display: none; right: 186px; bottom: 100px; width: 70px; height: 70px; font-size: 30px; background: rgba(60,140,40,.6); line-height: 1; }
+.rb.car span { display: block; font-size: 11px; font-weight: 800; margin-top: 2px; }
+body.nearCar .rb.car, body.drive .rb.car { display: block; }
+body.drive .rb.atk, body.drive .rb.item, body.drive .rb.jump, body.drive .rb.scope, body.drive .rb.crouch { display: none; }
+body.drive .rb.car { right: 10px; bottom: 105px; width: 88px; height: 88px; }
+body.pc .rb.car { pointer-events: none; }
