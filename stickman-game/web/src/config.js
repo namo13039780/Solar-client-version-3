@@ -79,7 +79,7 @@ export const ITEMS = {
   king: {
     // everybody else turns into a chess pawn: every effect on them ends, they can only walk and
     // jump, and only the King's punches (+30) can hurt them
-    name: 'King Chess', img: kingImg, cooldown: 60,
+    name: 'King Chess', img: kingImg, cooldown: 60, chance: 0.1,   // 10% on every respawn
     pawnTime: 25, punchBonus: 30,
     desc: 'ทุกคนกลายเป็นเบี้ย 25 วิ เดินกับกระโดดได้อย่างเดียว ต่อยเบี้ยแรงขึ้น +30',
   },

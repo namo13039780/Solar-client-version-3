@@ -565,8 +565,11 @@ export class Server {
   }
 
   rollItem(old) {
-    if (old !== 'nuke' && Math.random() < ITEMS.nuke.chance) return 'nuke';   // 5% jackpot
-    const choices = ITEM_KEYS.filter(k => k !== old && k !== 'nuke');
+    // fixed odds: nuke 5%, King Chess 10%, the rest share what is left (never the same item twice)
+    const r = Math.random();
+    if (r < ITEMS.nuke.chance) { if (old !== 'nuke') return 'nuke'; }
+    else if (r < ITEMS.nuke.chance + ITEMS.king.chance) { if (old !== 'king') return 'king'; }
+    const choices = ITEM_KEYS.filter(k => k !== old && k !== 'nuke' && k !== 'king');
     return choices[Math.floor(Math.random() * choices.length)];
   }
 
