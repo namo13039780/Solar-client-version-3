@@ -196,3 +196,66 @@ export function randomSpawn() {
   }
   return { x: 20, y: 0, z: 20 };
 }
+
+// Ray from o along unit d: distance to the first solid thing (box, tree trunk, ground) and,
+// if a player is hit before that, which one. Players are upright cylinders:
+// bodies = [{ id, x, y, z, h }] (h = 1.8 standing, lower while crouching). Shared by host and client.
+export function raycast(o, d, max, bodies = []) {
+  let best = max;
+  for (const k of BOXES) {
+    let t0 = 0, t1 = best, hit = true;
+    for (const [oa, da, lo, hi] of [[o.x, d.x, k.x - k.w / 2, k.x + k.w / 2], [o.y, d.y, k.y, k.y + k.h], [o.z, d.z, k.z - k.d / 2, k.z + k.d / 2]]) {
+      if (Math.abs(da) < 1e-9) { if (oa < lo || oa > hi) { hit = false; break; } continue; }
+      let a = (lo - oa) / da, b = (hi - oa) / da;
+      if (a > b) [a, b] = [b, a];
+      t0 = Math.max(t0, a); t1 = Math.min(t1, b);
+      if (t0 > t1) { hit = false; break; }
+    }
+    if (hit && t0 < best) best = t0;
+  }
+  if (d.y < -1e-6) best = Math.min(best, -o.y / d.y);
+  let who = null;
+  const R = 0.42, hl = Math.hypot(d.x, d.z);
+  for (const b of bodies) {
+    const ox = o.x - b.x, oz = o.z - b.z;
+    let tHit = Infinity;
+    if (hl > 1e-6) {    // through the side of the cylinder
+      const A = d.x * d.x + d.z * d.z, B = 2 * (ox * d.x + oz * d.z), C = ox * ox + oz * oz - R * R;
+      const disc = B * B - 4 * A * C;
+      if (disc >= 0) {
+        const s = Math.sqrt(disc), ta = (-B - s) / (2 * A), tb = (-B + s) / (2 * A);
+        for (const t of [ta, tb]) {
+          if (t < 0) continue;
+          const y = o.y + d.y * t;
+          if (y >= b.y + 0.1 && y <= b.y + b.h) { tHit = Math.min(tHit, t); break; }
+        }
+        // through the top or bottom cap
+        for (const cy of [b.y + b.h, b.y + 0.1]) {
+          if (Math.abs(d.y) < 1e-6) continue;
+          const t = (cy - o.y) / d.y;
+          if (t >= 0 && t >= ta && t <= tb) tHit = Math.min(tHit, t);
+        }
+      }
+    } else if (Math.hypot(ox, oz) < R) {
+      const t = ((d.y < 0 ? b.y + b.h : b.y + 0.1) - o.y) / d.y;
+      if (t >= 0) tHit = t;
+    }
+    if (tHit < best) { best = tHit; who = b.id; }
+  }
+  return { t: best, id: who };
+}
+
+// colour of the surface at a spot (box top, ground decal or the ground), for camouflage
+export function surfaceColor(x, y, z) {
+  let c = null, top = -1;
+  for (const b of BOXES) {
+    const t = b.y + b.h;
+    if (t <= y + 0.2 && t > top && Math.abs(x - b.x) < b.w / 2 + 0.1 && Math.abs(z - b.z) < b.d / 2 + 0.1) { top = t; c = b.color; }
+  }
+  if (c && top > 0.05) return c;
+  for (let i = DECOR.length - 1; i >= 0; i--) {
+    const d = DECOR[i];
+    if (!d.glow && Math.abs(x - d.x) < d.w / 2 && Math.abs(z - d.z) < d.d / 2) return d.color;
+  }
+  return MAPS[mapIndex].ground[0];
+}
