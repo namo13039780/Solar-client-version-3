@@ -88,3 +88,11 @@ body.pc .rb.item { bottom: 40px; right: 10px; pointer-events: none; }
 .rb.on { background: rgba(255,200,40,.6); border-color: #ffd34d; }
 body.rifle .rb.scope, body.rifle .rb.crouch { display: block; }
 body.pc .rb.scope, body.pc .rb.crouch { display: none; }
+#board.hostBoard { pointer-events: auto; }
+#board .tap { cursor: pointer; border-radius: 6px; }
+#board .tap:active { background: rgba(255,255,255,.2); }
+#board .wlHint { display: block; font-size: 10px; opacity: .7; margin-top: 3px; max-width: 150px; }
+.ver { font-size: 11px; opacity: .55; margin: 4px 0 0; }
+.update { display: block; margin: 8px 0 0; padding: 8px; border-radius: 10px; background: #2ecc71; color: #062; font-weight: 800; text-decoration: none; }
+.update.hidden { display: none; }
+#menuMsg { white-space: pre-line; }

@@ -10,8 +10,20 @@ android {
         applicationId 'com.stickbrawl.game'
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        // CI sets BUILD_NUMBER: every build gets a higher version so Android installs it as an update
+        versionCode((System.getenv('BUILD_NUMBER') ?: '1') as int)
+        versionName "1.${System.getenv('BUILD_NUMBER') ?: '0'}"
+    }
+
+    // one fixed signing key, so a new APK always installs over the old one (CI used to make a
+    // new random debug key every build, which Android refuses as an update)
+    signingConfigs {
+        game {
+            storeFile file('stickman.keystore')
+            storePassword 'stickman'
+            keyAlias 'stickman'
+            keyPassword 'stickman'
+        }
     }
 
     // the built web game (npm run build -> stickman-game/dist) is the app's assets
@@ -20,7 +32,8 @@ android {
     }
 
     buildTypes {
-        release { minifyEnabled false }
+        debug { signingConfig signingConfigs.game }
+        release { minifyEnabled false; signingConfig signingConfigs.game }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

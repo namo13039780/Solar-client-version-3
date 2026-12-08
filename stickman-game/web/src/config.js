@@ -13,6 +13,9 @@ export { default as nukeSiren } from '../assets/nuke-siren.mp3';   // first 20 s
 export { default as rifleShot } from '../assets/rifle-shot.mp3';
 export { default as rifleReload } from '../assets/rifle-reload.mp3';
 
+// build number from CI (GitHub run number); "dev" for local builds
+export const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
+export const RELEASE_API = 'https://api.github.com/repos/namo13039780/Solar-client-version-3/releases/tags/stickman-apk';
 export const MAX_HP = 100;
 export const GRAVITY = 25;
 export const BASE_SPEED = 6;

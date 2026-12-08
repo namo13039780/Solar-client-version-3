@@ -1,6 +1,6 @@
 // Client: menu, input (touch + keyboard), local movement, rendering and HUD.
 import * as THREE from 'three';
-import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA, VOTE_TIME, HEIGHT } from './config.js';
+import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA, VOTE_TIME, HEIGHT, VERSION, RELEASE_API } from './config.js';
 import { BOXES, TREES, DECOR, MAPS, setMap, mapIndex, stepBody, raycast, surfaceColor } from './world.js';
 import { makeRifle } from './rifle.js';
 import { nukeHeight } from './server.js';
@@ -43,6 +43,25 @@ $('btnJoin').onclick = () => {
 };
 $('btnSolo').onclick = () => start('solo');
 $('bExit').onclick = () => { if (confirm('ออกจากเกม?')) location.reload(); };
+
+// ---------------- version + update check ----------------
+try { const mm = sessionStorage.getItem('menuMsg'); if (mm) { $('menuMsg').textContent = '⚠️ ' + mm; sessionStorage.removeItem('menuMsg'); } } catch (e) { /* storage off */ }
+$('ver').textContent = 'เวอร์ชัน ' + (VERSION === 'dev' ? 'dev' : 'v' + VERSION);
+// the Android app and the Windows exe ask GitHub whether a newer build exists
+if (location.protocol === 'file:' && VERSION !== 'dev') {
+  const ext = /Electron/.test(navigator.userAgent) ? 'exe' : 'apk';
+  fetch(RELEASE_API).then(r => r.ok ? r.json() : null).then((rel) => {
+    for (const a of rel?.assets || []) {
+      const mm = a.name.match(/^StickmanBrawl3D-v(\d+)\.(\w+)$/);
+      if (mm && mm[2] === ext && +mm[1] > +VERSION) {
+        const el = $('update');
+        el.href = a.browser_download_url;
+        el.textContent = `🆕 มีเวอร์ชันใหม่ v${mm[1]} — กดเพื่อโหลด`;
+        el.classList.remove('hidden');
+      }
+    }
+  }).catch(() => { /* offline */ });
+}
 
 let game = null;
 function start(mode, code) {
@@ -339,15 +358,33 @@ class Game {
       else if (this.mode === 'join') { this.roomText = `ห้อง: <b>${x}</b>`; this.localId = this.net.localId; }
     } else if (s === 'error') {
       this.showCenter('⚠️ ' + x, 5);
-      if (this.mode === 'join' && !this.localId) setTimeout(() => location.reload(), 3500);
+      if (this.mode === 'join' && !this.localId) {
+        try { sessionStorage.setItem('menuMsg', x); } catch (e) { /* storage off */ }   // still shown on the menu after the reload
+        setTimeout(() => location.reload(), 3500);
+      }
     } else this.roomText = s;
     this.renderRoom();
+  }
+
+  bindWhitelist() {
+    if (this.mode !== 'host') return;
+    const el = $('board');
+    el.classList.add('hostBoard');
+    el.onclick = (e) => {
+      const row = e.target.closest('[data-wl]');
+      if (!row) return;
+      const p = this.board?.find(q => q.id === row.dataset.wl);
+      if (!p) return;
+      const q = p.wl ? `เอา ${p.n} ออกจากไวท์ลิสต์?` : `ให้ ${p.n} อยู่ในไวท์ลิสต์?\n(ระบบกันโปรจะไม่ตรวจ/ไม่เตะคนนี้)`;
+      if (confirm(q)) this.net.toggleWhitelist(p.id);
+    };
   }
 
   renderRoom() {
     const el = $('roomInfo');
     let html = this.roomText || (this.mode === 'solo' ? '🤖 โหมดบอท' : '');
     el.innerHTML = html;
+    this.bindWhitelist();
     if (this.mode !== 'join') {
       const b = document.createElement('button');
       b.textContent = '+🤖'; b.className = 'small';
@@ -736,9 +773,17 @@ class Game {
     if (fh !== this.lastFeed) { $('feed').innerHTML = fh; this.lastFeed = fh; }
 
     if (this.board) {
-      const bh2 = [...this.board].sort((a, b) => b.k - a.k).map(p =>
-        `<div style="color:${p.c}"><span>${p.id === this.localId ? '▶ ' : ''}${esc(p.n)}</span><span>${p.k}/${p.d}</span></div>`).join('');
-      if (bh2 !== this.lastBoard) { $('board').innerHTML = '<div><b>ผู้เล่น</b><b>ฆ่า/ตาย</b></div>' + bh2; this.lastBoard = bh2; }
+      // the host can tap a friend's name to whitelist them (anti-cheat leaves them alone)
+      const host = this.mode === 'host';
+      const bh2 = [...this.board].sort((a, b) => b.k - a.k).map(p => {
+        const tap = host && p.id !== this.localId && !String(p.id).startsWith('bot');
+        return `<div style="color:${p.c}"${tap ? ` data-wl="${esc(p.id)}" class="tap"` : ''}><span>${p.id === this.localId ? '▶ ' : ''}${p.wl ? '⭐' : ''}${esc(p.n)}</span><span>${p.k}/${p.d}</span></div>`;
+      }).join('');
+      if (bh2 !== this.lastBoard) {
+        $('board').innerHTML = '<div><b>ผู้เล่น</b><b>ฆ่า/ตาย</b></div>' + bh2 +
+          (host && this.board.length > 1 ? '<div class="wlHint">แตะชื่อเพื่อน = ⭐ไวท์ลิสต์ (ไม่ตรวจโปร)</div>' : '');
+        this.lastBoard = bh2;
+      }
     }
     if (this.hurtFlash > 0) {
       this.hurtFlash -= 1 / 60;

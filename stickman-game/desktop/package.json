@@ -20,6 +20,6 @@
     "files": ["main.js", "app/**/*"],
     "directories": { "output": "out" },
     "win": { "target": "portable", "icon": "icon.png" },
-    "portable": { "artifactName": "StickmanBrawl3D.exe" }
+    "portable": { "artifactName": "StickmanBrawl3D-v${env.BUILD_NUMBER}.exe" }
   }
 }

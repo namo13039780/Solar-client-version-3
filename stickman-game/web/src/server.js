@@ -22,11 +22,26 @@ export class Server {
     this.votes = new Map();     // playerId -> map index
     this.ac = new AntiCheat((p, reason, pts) => this.violation(p, reason, pts));
     this.onKick = null;         // set by the network layer: (playerId, reason) => void
+    this.whitelist = new Set(); // lower-case names the host trusts: anti-cheat skips them
+    this.onWhitelist = null;    // (names[]) => void, lets the network layer save the list
+  }
+
+  // ---------- whitelist (host's trusted friends) ----------
+  trusted(p) { return p.id === 'host' || this.whitelist.has(p.name.toLowerCase()); }
+
+  setWhitelist(id, on) {
+    const p = this.players.get(id);
+    if (!p || p.bot || p.id === 'host') return;
+    const key = p.name.toLowerCase();
+    if (on) this.whitelist.add(key); else this.whitelist.delete(key);
+    if (on) { p.ac.score = 0; this.ac.grace(p, now(), 1); }
+    this.feed(on ? `⭐ ${p.name} อยู่ในไวท์ลิสต์ (ไม่ถูกตรวจโปร)` : `${p.name} ถูกเอาออกจากไวท์ลิสต์`);
+    this.onWhitelist?.([...this.whitelist]);
   }
 
   // ---------- anti-cheat ----------
   violation(p, reason, pts) {
-    if (p.bot || p.id === 'host' || !this.players.has(p.id)) return;
+    if (p.bot || this.trusted(p) || !this.players.has(p.id)) return;
     p.ac.score += pts;
     this.send(p.id, { t: 'cheat', reason });
     if (this.ac.shouldKick(p)) this.kick(p, reason);
@@ -129,7 +144,7 @@ export class Server {
         p.cr = !!m.cr && p.item === 'rifle'; p.sc = !!m.sc && p.item === 'rifle';   // crouching / scoped
         if (p.grabbedBy || p.dead) return;               // the host positions these players itself
         const q = { x: m.p[0], y: m.p[1], z: m.p[2] };
-        const ok = id === 'host' ? q : this.ac.checkMove(p, q, t, {
+        const ok = this.trusted(p) ? q : this.ac.checkMove(p, q, t, {
           rage: t < p.rageUntil, water: t < p.waterUntil, nuke: !!p.nuke || p.act === 'nuke', dead: p.dead,
         });
         if (ok) p.pos = ok;
@@ -593,7 +608,7 @@ export class Server {
         rg: Math.max(0, p.rageUntil - t), rr: Math.max(0, p.regenUntil - t),
         hs: p.hair, sh: Math.max(0, p.shameUntil - t), sun: p.inSun && t < p.shameUntil ? 1 : 0,
         gb: p.grabbedBy || 0, gr: p.grabbing || 0, k: p.kills, d: p.deaths,
-        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0,
+        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
       });
     }
     this.send(null, {

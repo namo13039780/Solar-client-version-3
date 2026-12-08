@@ -1,12 +1,15 @@
 package com.stickbrawl.game;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebViewClient;
 
 /** Full-screen WebView that runs the bundled 3D game from the app's assets. */
@@ -28,7 +31,18 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(true);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         web.setWebChromeClient(new WebChromeClient()); // enables alert()/confirm()
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new WebViewClient() {
+            // web links (e.g. "download the new version") open in the phone's browser, not over the game
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                if ("http".equals(u.getScheme()) || "https".equals(u.getScheme())) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) { /* no browser */ }
+                    return true;
+                }
+                return false;
+            }
+        });
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         setContentView(web);
         hideSystemUi();

@@ -2,7 +2,7 @@
 // talks to it through the same { send(msg) } / onMessage(msg) interface.
 import { Peer } from 'peerjs';
 import { Server } from './server.js';
-import { PEER_PREFIX, PEER_OPTIONS, COLORS } from './config.js';
+import { PEER_PREFIX, PEER_OPTIONS, COLORS, VERSION } from './config.js';
 
 // player-chosen text is untrusted: no control characters or markup, max 12 chars
 const cleanName = (n) => String(n ?? '').replace(/[\u0000-\u001f\u007f<>&"'`]/g, '').trim().slice(0, 12) || 'Player';
@@ -25,6 +25,9 @@ export class HostNet {
       this.conns.delete(id);
       if (c) { try { c.send({ t: 'kicked', reason }); } catch (e) { /* closed */ } setTimeout(() => c.close(), 600); }
     };
+    // whitelisted friends (by name) are remembered on this device for the next room
+    try { for (const n of JSON.parse(localStorage.getItem('whitelist') || '[]')) this.server.whitelist.add(String(n)); } catch (e) { /* bad data */ }
+    this.server.onWhitelist = (names) => { try { localStorage.setItem('whitelist', JSON.stringify(names)); } catch (e) { /* storage off */ } };
     this.code = '';
     this.server.addPlayer(this.localId, name, color);
     for (let i = 0; i < bots; i++) this.server.addBot();
@@ -48,8 +51,13 @@ export class HostNet {
       conn.on('data', (m) => {
         if (m && m.t === 'hello' && !this.conns.has(conn.peer)) {
           const name = cleanName(m.name);
-          if (this.banned.has(conn.peer) || this.banned.has('name:' + name.toLowerCase())) {
+          if (!this.server.whitelist.has(name.toLowerCase()) && (this.banned.has(conn.peer) || this.banned.has('name:' + name.toLowerCase()))) {
             conn.send({ t: 'kicked', reason: 'ถูกแบนจากห้องนี้' }); setTimeout(() => conn.close(), 500); return;
+          }
+          // everyone in a room must run the same build, or the game goes out of sync
+          const v = String(m.v ?? 'old');
+          if (v !== VERSION && v !== 'dev' && VERSION !== 'dev') {
+            conn.send({ t: 'badver', mine: v, room: VERSION }); setTimeout(() => conn.close(), 800); return;
           }
           if (this.conns.size >= 7) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 500); return; }
           this.conns.set(conn.peer, conn);
@@ -75,6 +83,7 @@ export class HostNet {
 
   send(msg) { this.server.onMessage(this.localId, msg); }
   addBot() { this.server.addBot(); }
+  toggleWhitelist(id) { const p = this.server.players.get(id); if (p) this.server.setWhitelist(id, !this.server.whitelist.has(p.name.toLowerCase())); }
 
   close() {
     this.closed = true;
@@ -98,10 +107,11 @@ export class ClientNet {
       const conn = peer.connect(PEER_PREFIX + this.code, { serialization: 'json', reliable: true });
       this.conn = conn;
       const timeout = setTimeout(() => { if (!this.localId) onStatus?.('error', 'เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง'); }, 15000);
-      conn.on('open', () => conn.send({ t: 'hello', name, color }));
+      conn.on('open', () => conn.send({ t: 'hello', name, color, v: VERSION }));
       conn.on('data', (m) => {
         if (m.t === 'welcome') { clearTimeout(timeout); this.localId = m.id; onStatus?.('ready', this.code); }
         else if (m.t === 'full') onStatus?.('error', 'ห้องเต็มแล้ว');
+        else if (m.t === 'badver') { this.closed = true; onStatus?.('error', `เวอร์ชันเกมไม่ตรงกับหัวห้อง (คุณ v${m.mine} • ห้อง v${m.room})\nทั้งสองคนต้องโหลดเกมเวอร์ชันล่าสุด`); }
         this.onMessage(m);
       });
       conn.on('close', () => { if (!this.closed) onStatus?.('error', 'หลุดจากห้อง (เจ้าของห้องออกแล้ว?)'); });
