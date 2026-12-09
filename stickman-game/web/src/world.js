@@ -7,6 +7,13 @@ export const BOXES = [];
 export const TREES = [];      // [x, z] trunk positions (trunk is a collider, leaves are decoration)
 export const SHELTERS = [];   // [x, z] roofed shade spots
 export const DECOR = [];      // flat ground decals { x, z, w, d, color, glow }
+export const HATCHES = [];    // [x, z] bunker entrance hatches on the surface
+// The nuclear bunker: one closed concrete room shared by every map, placed outside the arena
+// (only reachable through a hatch). x/z = centre, w/d = inside size, h = ceiling height.
+export const BUNKER = { x: 0, z: 120, w: 24, d: 16, h: 4.5 };
+export const BUNKER_EXIT = { x: 0, z: BUNKER.z + BUNKER.d / 2 - 1.2 };   // the ladder up
+export const HATCH_TOP = 0.25;
+export function inBunker(x, z) { return Math.abs(x - BUNKER.x) < BUNKER.w / 2 + 4 && Math.abs(z - BUNKER.z) < BUNKER.d / 2 + 4; }
 let shelterRoof = '#c0392b', shelterPost = '#7a5230';
 
 function box(x, z, w, d, h, color, y = 0) { BOXES.push({ x, z, w, d, h, y, color }); }
@@ -17,6 +24,23 @@ function shelter(x, z) {
   box(x, z, 4.4, 4.4, 0.3, shelterRoof, 3);
 }
 function decor(x, z, w, d, color, glow = false) { DECOR.push({ x, z, w, d, color, glow }); }
+function buildBunker() {
+  const b0 = BOXES.length, d0 = DECOR.length;
+  const { x, z, w, d, h } = BUNKER, wall = '#6b7078';
+  box(x, z + d / 2 + 0.5, w + 2, 1, h + 0.6, wall); box(x, z - d / 2 - 0.5, w + 2, 1, h + 0.6, wall);
+  box(x + w / 2 + 0.5, z, 1, d, h + 0.6, wall); box(x - w / 2 - 0.5, z, 1, d, h + 0.6, wall);
+  box(x, z, w + 2, d + 2, 0.6, '#555a61', h);                                   // ceiling
+  decor(x, z, w, d, '#4a4f57'); decor(x, z, w - 4, d - 4, '#3f444b');            // concrete floor
+  box(BUNKER_EXIT.x, z + d / 2 - 0.15, 1.2, 0.3, h, '#d4a017');                  // ladder up to the hatch
+  // cover to fight around: crates, bunk beds and two pillars
+  box(x - 5, z, 1.2, 1.2, h, '#7d838c'); box(x + 5, z, 1.2, 1.2, h, '#7d838c');
+  for (const [cx, cz] of [[-9, -5], [9, -5], [-9.5, 4.5], [9.5, 4.5]]) box(x + cx, z + cz, 1.6, 1.6, 1.2, '#8d6e4a');
+  box(x - 8.4, z - 5, 1.2, 1.2, 1.2, '#7a5f3f', 1.2);
+  box(x, z - d / 2 + 1.3, 6, 1.4, 0.8, '#3f6b45');                               // bunk beds
+  box(x, z - d / 2 + 1.3, 6, 1.4, 0.15, '#4d8155', 2);
+  for (let i = b0; i < BOXES.length; i++) BOXES[i].bunker = true;
+  for (let i = d0; i < DECOR.length; i++) DECOR[i].bunker = true;
+}
 // walkable stepped mound: layers 0.45 high (the step-up limit), shrinking by `shrink` each side
 function steps(x, z, size, layers, color, shrink = 1.5, h = 0.45, y0 = 0) {
   for (let i = 0; i < layers; i++) { const w = size - i * shrink * 2; if (w <= 0) break; box(x, z, w, w, h, color, y0 + i * h); }
@@ -26,6 +50,7 @@ function mirror4(fn) { for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1
 export const MAPS = [
   {
     name: 'สนามโรงเรียน', emoji: '🏫', sky: 0x8fd3ff, ground: ['#5fbf4a', '#57b043'], outside: 0x3f8a33, leaves: 'round',
+    hatches: [[13, 18], [-21, 6], [6, -21]],
     build() {
       box(0, 0, 10, 10, 2, '#8a8f99');
       for (let i = 0; i < 4; i++) {
@@ -53,6 +78,7 @@ export const MAPS = [
   {
     name: 'ทะเลทรายพีระมิด', emoji: '🏜️', sky: 0xffd9a0, ground: ['#e8c77a', '#dfbd6e'], outside: 0xc9a45c, leaves: 'palm',
     roof: '#e9dcc0', post: '#8b6b3d',
+    hatches: [[16, 16], [-21, 6], [6, -21]],
     build() {
       steps(0, 0, 20, 8, '#d8b45f', 1.2);                       // great pyramid
       box(0, 0, 2, 2, 1.5, '#c39a45', 3.6);
@@ -67,6 +93,7 @@ export const MAPS = [
   {
     name: 'เมืองตึกสูง', emoji: '🏙️', sky: 0xbcd4e6, ground: ['#6b6f75', '#64686e'], outside: 0x4b4f55, leaves: 'round',
     roof: '#2d7dd2', post: '#9aa0a8',
+    hatches: [[16, 16], [-21, 6], [6, -21]],
     build() {
       const H = [[7, 10, 5, 8], [9, 0, 0, 6], [6, 0, 0, 11], [8, 5, 9, 7]];
       const pos = [-30, -12, 12, 30];
@@ -94,6 +121,7 @@ export const MAPS = [
   {
     name: 'ดินแดนหิมะ', emoji: '❄️', sky: 0xdfe9f2, ground: ['#f4f8fb', '#e8eff5'], outside: 0xdde6ee, leaves: 'pine',
     roof: '#5d4037', post: '#4e342e', trunk: '#4e342e', fog: 90,
+    hatches: [[16, 16], [-21, 6], [6, -21]],
     build() {
       decor(0, 0, 26, 18, '#a7d8f0');                            // frozen lake
       for (const [x, z, s] of [[-26, -24, 14], [26, 24, 14], [28, -26, 10], [-28, 26, 10]]) steps(x, z, s, 5, '#ffffff', 1, 0.45); // snow hills
@@ -108,6 +136,7 @@ export const MAPS = [
   {
     name: 'ภูเขาไฟลาวา', emoji: '🌋', sky: 0x5a2e2a, ground: ['#3b3030', '#332a2a'], outside: 0x241c1c, leaves: 'dead',
     roof: '#5b5050', post: '#2b2222', trunk: '#2b2222', fog: 75,
+    hatches: [[16, 16], [-22, 2], [6, -21]],
     build() {
       steps(0, 0, 24, 10, '#4a3c3a', 1.1);                      // volcano
       decor(0, 0, 3, 3, '#ff5a1f', true);
@@ -128,10 +157,12 @@ export const MAPS = [
 export let mapIndex = 0;
 export function setMap(i) {
   mapIndex = ((i % MAPS.length) + MAPS.length) % MAPS.length;
-  BOXES.length = 0; TREES.length = 0; SHELTERS.length = 0; DECOR.length = 0;
+  BOXES.length = 0; TREES.length = 0; SHELTERS.length = 0; DECOR.length = 0; HATCHES.length = 0;
   const m = MAPS[mapIndex];
   shelterRoof = m.roof || '#c0392b'; shelterPost = m.post || '#7a5230';
   m.build();
+  for (const [x, z] of m.hatches) { HATCHES.push([x, z]); box(x, z, 2.4, 2.4, HATCH_TOP, '#59606a'); }
+  buildBunker();
 }
 setMap(0);
 
@@ -186,6 +217,7 @@ export function stepBody(b, dt) {
     const g = groundAt(b.p.x, b.p.z, b.p.y + 0.01, r * 0.7);
     if (b.p.y - g < 0.02) { b.p.y = g; b.v.y = 0; b.onGround = true; }
   }
+  if (inBunker(b.p.x, b.p.z)) return;   // the bunker's own walls keep you in
   const lim = ARENA - (b.r ? b.r - RADIUS : 0);
   b.p.x = Math.max(-lim, Math.min(lim, b.p.x));
   b.p.z = Math.max(-lim, Math.min(lim, b.p.z));

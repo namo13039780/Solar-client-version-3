@@ -1,7 +1,7 @@
 // Client: menu, input (touch + keyboard), local movement, rendering and HUD.
 import * as THREE from 'three';
 import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA, VOTE_TIME, HEIGHT, VERSION, RELEASE_API, TRACTOR } from './config.js';
-import { BOXES, TREES, DECOR, MAPS, setMap, mapIndex, stepBody, raycast, surfaceColor, pushOutOfTractor, groundAt } from './world.js';
+import { BOXES, TREES, DECOR, MAPS, setMap, mapIndex, stepBody, raycast, surfaceColor, pushOutOfTractor, groundAt, inBunker, HATCHES, BUNKER, BUNKER_EXIT, HATCH_TOP } from './world.js';
 import { makeTractor } from './tractor.js';
 import { makeRifle } from './rifle.js';
 import { nukeHeight } from './server.js';
@@ -177,7 +177,39 @@ class Game {
     const gt = new THREE.CanvasTexture(c); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(ARENA / 4, ARENA / 4); gt.colorSpace = THREE.SRGBColorSpace;
     flat(ARENA * 2 + 2, ARENA * 2 + 2, new THREE.MeshLambertMaterial({ map: gt }), 0, 0, 0);
     flat(400, 400, new THREE.MeshLambertMaterial({ color: m.outside }), 0, -0.02, 0);
-    DECOR.forEach((d, k) => flat(d.w, d.d, d.glow ? new THREE.MeshBasicMaterial({ color: d.color }) : new THREE.MeshLambertMaterial({ color: d.color }), d.x, 0.01 + k * 0.002, d.z));
+    // the bunker room is only drawn while you are inside it (and the surface only while you are not)
+    const bg = this.bunkerGroup = new THREE.Group(), sg = this.surfaceGroup = new THREE.Group();
+    g.add(bg, sg);
+    DECOR.forEach((d, k) => (d.bunker ? bg : sg).add(flat(d.w, d.d, d.glow ? new THREE.MeshBasicMaterial({ color: d.color }) : new THREE.MeshLambertMaterial({ color: d.color }), d.x, 0.01 + k * 0.002, d.z)));
+    for (const [lx, lz] of [[-6, 0], [6, 0], [0, -4]]) {      // ceiling lamps
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 0.4), new THREE.MeshBasicMaterial({ color: 0xfff2c0 }));
+      lamp.position.set(BUNKER.x + lx, BUNKER.h - 0.06, BUNKER.z + lz); bg.add(lamp);
+      const l = new THREE.PointLight(0xffe7b0, 14, 22, 1.2); l.position.set(BUNKER.x + lx, BUNKER.h - 0.5, BUNKER.z + lz); bg.add(l);
+    }
+    const sign = (text, w, h, bgc, fg) => {
+      const c2 = document.createElement('canvas'); c2.width = 256; c2.height = Math.round(256 * h / w);
+      const x2 = c2.getContext('2d'); x2.fillStyle = bgc; x2.fillRect(0, 0, c2.width, c2.height);
+      x2.fillStyle = fg; x2.font = `bold ${Math.round(c2.height * 0.55)}px sans-serif`; x2.textAlign = 'center'; x2.textBaseline = 'middle';
+      x2.fillText(text, c2.width / 2, c2.height / 2 + 2);
+      const t2 = new THREE.CanvasTexture(c2); t2.colorSpace = THREE.SRGBColorSpace; return t2;
+    };
+    const exitSign = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshBasicMaterial({ map: sign('⬆ ทางออก', 2.4, 0.6, '#1b8a3a', '#fff') }));
+    exitSign.position.set(BUNKER_EXIT.x, BUNKER.h - 0.7, BUNKER.z + BUNKER.d / 2 - 0.02); exitSign.rotation.y = Math.PI; bg.add(exitSign);
+    // hatches: yellow/black hazard lid and a sign post
+    const hc = document.createElement('canvas'); hc.width = hc.height = 128;
+    const hx = hc.getContext('2d');
+    for (let k = -8; k < 8; k++) { hx.fillStyle = k % 2 ? '#222' : '#f2c200'; hx.beginPath(); hx.moveTo(k * 16, 0); hx.lineTo(k * 16 + 16, 0); hx.lineTo(k * 16 + 144, 128); hx.lineTo(k * 16 + 128, 128); hx.fill(); }
+    hx.fillStyle = '#4b5159'; hx.beginPath(); hx.arc(64, 64, 42, 0, 7); hx.fill();
+    hx.strokeStyle = '#2a2e33'; hx.lineWidth = 5; hx.beginPath(); hx.arc(64, 64, 30, 0, 7); hx.stroke();
+    hx.fillStyle = '#f2c200'; hx.font = 'bold 34px sans-serif'; hx.textAlign = 'center'; hx.textBaseline = 'middle'; hx.fillText('☢', 64, 66);
+    const hTex = new THREE.CanvasTexture(hc); hTex.colorSpace = THREE.SRGBColorSpace;
+    const lidMat = new THREE.MeshLambertMaterial({ map: hTex }), postMat = new THREE.MeshLambertMaterial({ color: 0x444a52 });
+    const tagMat = new THREE.SpriteMaterial({ map: sign('☢ บังเกอร์', 2.4, 0.7, '#f2c200', '#222') });
+    for (const [x0, z0] of HATCHES) {
+      const lid = flat(2.3, 2.3, lidMat, x0, HATCH_TOP + 0.01, z0); sg.add(lid);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.2, 0.12), postMat); post.position.set(x0 + 1.25, 1.1, z0 + 1.25); sg.add(post);
+      const tag = new THREE.Sprite(tagMat); tag.scale.set(2, 0.58, 1); tag.position.set(x0 + 1.25, 2.4, z0 + 1.25); sg.add(tag);
+    }
 
     const fenceMat = new THREE.MeshLambertMaterial({ color: i === 4 ? 0x2b2222 : 0xffffff });
     for (const [w, d, px, pz] of [[ARENA * 2, 0.3, 0, ARENA + 0.6], [ARENA * 2, 0.3, 0, -ARENA - 0.6], [0.3, ARENA * 2, ARENA + 0.6, 0], [0.3, ARENA * 2, -ARENA - 0.6, 0]]) {
@@ -188,8 +220,8 @@ class Game {
       const mt = mats[b.color] || (mats[b.color] = new THREE.MeshLambertMaterial({ color: b.color }));
       const mesh = new THREE.Mesh(geo, mt);
       mesh.scale.set(b.w, b.h, b.d); mesh.position.set(b.x, b.y + b.h / 2, b.z);
-      mesh.castShadow = true; mesh.receiveShadow = true;
-      g.add(mesh);
+      mesh.castShadow = !b.bunker; mesh.receiveShadow = true;
+      (b.bunker ? bg : sg).add(mesh);
     }
     // tree tops in the map's style
     for (const [tx, tz] of TREES) {
@@ -311,10 +343,20 @@ class Game {
   // get in when standing next to the tractor, get out while driving (the host decides)
   toggleCar() {
     if (!this.net || !this.me || this.me.dead) return;
+    if (!this.driving && this.nearHatch()) { unlockAudio(); this.sendState(); this.net.send({ t: 'bunker' }); return; }
     if (!this.driving && !this.nearTractor()) return;
     unlockAudio();
     this.sendState();
     this.net.send({ t: 'veh' });
+  }
+
+  // standing on a bunker hatch ('down') or at the ladder inside ('up')
+  nearHatch() {
+    const me = this.me, b = this.body.p;
+    if (!me || me.dead || me.gb || me.gr || me.sn > 0 || me.pw > 0 || this.nukeAnim) return null;
+    if (inBunker(b.x, b.z)) return Math.hypot(b.x - BUNKER_EXIT.x, b.z - BUNKER_EXIT.z) < 2.3 ? 'up' : null;
+    for (const [x, z] of HATCHES) if (Math.hypot(b.x - x, b.z - z) < 2 && b.y < HATCH_TOP + 1.1) return 'down';
+    return null;
   }
 
   nearTractor() {
@@ -443,7 +485,9 @@ class Game {
         } else { delete this.body.r; delete this.body.step; this.vspeed = 0; }
         break;
       case 'tp': {
-        const b = this.body; b.p.x = m.p[0]; b.p.y = m.p[1]; b.p.z = m.p[2];
+        const b = this.body;
+        if (inBunker(m.p[0], m.p[2]) && !inBunker(b.p.x, b.p.z)) { this.yaw = this.ry = Math.PI; this.pitch = 0.25; this.fpPitch = 0; }
+        b.p.x = m.p[0]; b.p.y = m.p[1]; b.p.z = m.p[2];
         b.v.x = b.v.y = b.v.z = 0; b.kb = 0;
         break;
       }
@@ -491,6 +535,11 @@ class Game {
         break;
       }
       case 'tractorHit': this.fx.crash(m.p, cam); break;
+      case 'hatch': {
+        const d = Math.min(cam.distanceTo(new THREE.Vector3(...m.p)), pl ? cam.distanceTo(pl.pos) : 99);
+        if (m.id === this.localId || d < 25) sfx.hatch(m.id === this.localId ? 1 : Math.max(0.1, 1 - d / 25));
+        break;
+      }
       case 'shot': {
         // tracer from the shooter's muzzle (or eye) to where the bullet stopped
         let from = m.a;
@@ -525,6 +574,10 @@ class Game {
         // the bomb lands in front of the thrower so they get to watch the mushroom cloud
         const ry = pl ? pl.ry : 0;
         this.fx.nukeBoom([m.p[0] + Math.sin(ry) * 22, m.p[1], m.p[2] + Math.cos(ry) * 22]);
+        if (inBunker(this.body.p.x, this.body.p.z)) {   // underground: only the rumble gets through
+          this.fx.shake = Math.max(this.fx.shake, 1.2); sfx.boom(0.6);
+          break;
+        }
         const f = $('flash');
         f.style.transition = 'none'; f.style.opacity = '1';
         setTimeout(() => { f.style.transition = 'opacity 0.8s'; f.style.opacity = '0'; }, m.flash * 1000);
@@ -706,6 +759,9 @@ class Game {
   }
 
   updatePlayers(dt) {
+    const myZone = inBunker(this.body.p.x, this.body.p.z);
+    if (this.bunkerGroup) { this.bunkerGroup.visible = myZone; this.surfaceGroup.visible = !myZone; }
+    if (this.tractor.obj) this.tractor.obj.visible = this.tractor.obj.visible && !myZone;
     for (const [id, pl] of this.players) {
       const s = pl.s;
       const isMe = id === this.localId;
@@ -735,6 +791,7 @@ class Game {
       pl.camo = (pl.camo || 0) + ((pl.still > ITEMS.rifle.camoDelay ? 1 : 0) - (pl.camo || 0)) * Math.min(1, dt * 3);
       if (pl.camo > 0.01) { st.camo = pl.camo; st.camoColor = surfaceColor(pl.pos.x, pl.pos.y, pl.pos.z); }
       pl.sm.update(dt, st, !isMe);
+      if (!isMe && inBunker(pl.pos.x, pl.pos.z) !== myZone) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; }   // other side of the bunker walls
       if (isMe && (this.fps || this.scoped) && !s.dead && !this.driving) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; }
     }
   }
@@ -861,6 +918,7 @@ class Game {
     if (me.rr > 0) buffs.push(`💚 รีเลือดไว • ${Math.ceil(me.rr)}s`);
     if (me.pw > 0) buffs.push(`♟️ เป็นเบี้ย • เดิน/กระโดดได้อย่างเดียว • ${Math.ceil(me.pw)}s`);
     if (me.kg > 0) buffs.push(`♚ King • ต่อยเบี้ยแรงขึ้น +${ITEMS.king.punchBonus} • ${Math.ceil(me.kg)}s`);
+    if (inBunker(this.body.p.x, this.body.p.z) && !me.dead) buffs.push('☢️ อยู่ในบังเกอร์ • นิวเคลียร์ทำอะไรไม่ได้');
     if (this.driving) buffs.push(`🚜 กำลังขับรถไถ • ${isPC ? 'กด G' : 'กดปุ่ม 🚜'} เพื่อลง`);
     if (this.hasRifle()) {
       const camo = this.players.get(this.localId)?.camo || 0;
@@ -877,12 +935,14 @@ class Game {
     $('bAtk').textContent = me.gr ? '🤾' : me.wb > 0 ? '✊' : me.it === 'sword' ? '🗡️' : '👊';
     const rifle = this.hasRifle();
     document.body.classList.toggle('rifle', rifle);
-    const near = !this.driving && this.nearTractor();
+    const hatch = !this.driving && this.nearHatch();
+    const near = hatch || (!this.driving && this.nearTractor());
     document.body.classList.toggle('drive', this.driving);
     document.body.classList.toggle('pawn', me.pw > 0 && !me.dead);
-    document.body.classList.toggle('nearCar', near);
-    const carTxt = this.driving ? 'ลงรถ' : isPC ? 'G ขึ้นรถ' : 'ขึ้นรถ';
-    if (carTxt !== this.lastCarTxt) { $('bCar').querySelector('span').textContent = carTxt; this.lastCarTxt = carTxt; }
+    document.body.classList.toggle('nearCar', !!near);
+    document.body.classList.toggle('nearHatch', !!hatch);
+    const carTxt = (isPC ? 'G ' : '') + (hatch === 'down' ? '⬇️ ลงบังเกอร์' : hatch === 'up' ? '⬆️ ขึ้นข้างบน' : this.driving ? 'ลงรถ' : 'ขึ้นรถ');
+    if (carTxt !== this.lastCarTxt) { $('bCar').querySelector('span').textContent = carTxt; $('bCar').firstChild.textContent = hatch ? '☢️' : '🚜'; this.lastCarTxt = carTxt; }
     $('bScope').classList.toggle('on', this.scoped);
     $('bCrouch').classList.toggle('on', this.crouch);
     $('scope').classList.toggle('hidden', !this.scoped);

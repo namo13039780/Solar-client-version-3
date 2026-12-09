@@ -2,7 +2,7 @@
 // Clients own their movement; the host owns HP, items, cooldowns, deaths and hazards.
 import { ITEMS, ITEM_KEYS, FIRST_ITEM, MAX_HP, PUNCH, RESPAWN_TIME, BASE_SPEED, JUMP_V, HEIGHT, MAP_TIME, VOTE_TIME, TRACTOR } from './config.js';
 import { AntiCheat } from './anticheat.js';
-import { stepBody, randomSpawn, groundAt, inShade, raycast, pushOutOfTractor, TREES, SHELTERS, MAPS, setMap, mapIndex } from './world.js';
+import { stepBody, randomSpawn, groundAt, inShade, raycast, pushOutOfTractor, TREES, SHELTERS, MAPS, setMap, mapIndex, inBunker, HATCHES, BUNKER, BUNKER_EXIT, HATCH_TOP } from './world.js';
 
 const now = () => performance.now() / 1000;
 const BOT_NAMES = ['บอทสมชาย', 'บอทมานี', 'บอทปิติ', 'บอทชูใจ', 'บอทวีระ'];
@@ -169,6 +169,41 @@ export class Server {
     this.removePlayer(p.id, true);
   }
 
+  // ---------- nuclear bunker ----------
+  inBunker(p) { return inBunker(p.pos.x, p.pos.z); }
+  // which hatch p stands on (or -1)
+  hatchAt(p) {
+    for (let i = 0; i < HATCHES.length; i++) {
+      const [x, z] = HATCHES[i];
+      if (Math.hypot(p.pos.x - x, p.pos.z - z) < 2.3 && p.pos.y < HATCH_TOP + 1.2) return i;
+    }
+    return -1;
+  }
+  // climb down a hatch into the bunker, or up the ladder back out of it
+  useBunker(p) {
+    if (p.dead || p.drv || p.grabbedBy || p.grabbing || p.nuke || p.act === 'nuke' || now() < p.stunUntil || this.pawn(p)) return;
+    if (this.inBunker(p)) {
+      if (Math.hypot(p.pos.x - BUNKER_EXIT.x, p.pos.z - BUNKER_EXIT.z) > 2.6) return;
+      const [hx, hz] = HATCHES[p.hatch] || HATCHES[Math.floor(Math.random() * HATCHES.length)];
+      let spot = { x: hx, y: HATCH_TOP, z: hz };
+      for (const [dx, dz] of [[0, 2.4], [2.4, 0], [0, -2.4], [-2.4, 0]]) {   // step off beside the hatch
+        if (groundAt(hx + dx, hz + dz, Infinity, 0.45) < 0.3) { spot = { x: hx + dx, y: 0, z: hz + dz }; break; }
+      }
+      p.pos = spot;
+      this.fx({ k: 'hatch', id: p.id, p: [hx, HATCH_TOP, hz] });
+    } else {
+      const i = this.hatchAt(p);
+      if (i < 0) return;
+      p.hatch = i;
+      this.fx({ k: 'hatch', id: p.id, p: [HATCHES[i][0], HATCH_TOP, HATCHES[i][1]] });
+      p.pos = { x: BUNKER_EXIT.x + (Math.random() - 0.5) * 3, y: 0, z: BUNKER_EXIT.z - 3.2 };
+      p.ry = Math.PI;
+      if (p.ai) p.ai.stayUntil = now() + 10 + Math.random() * 20;
+    }
+    p.v = { x: 0, y: 0, z: 0 };
+    if (p.bot) this.ac.grace(p, now(), 1); else this.teleport(p, 1.5);
+  }
+
   // the host moved this player itself: tell the client and relax the movement checks briefly
   teleport(p, grace = 2.5) {
     this.send(p.id, { t: 'tp', p: [p.pos.x, p.pos.y, p.pos.z] });
@@ -277,6 +312,7 @@ export class Server {
       }
       case 'atk': this.attack(p); break;
       case 'use': this.useItem(p, m); break;
+      case 'bunker': this.useBunker(p); break;
       case 'veh': if (p.drv) this.leaveTractor(p); else this.enterTractor(p); break;
       case 'vote':
         if (Number.isInteger(m.m) && m.m >= 0 && m.m < MAPS.length) { if (this.voting) this.votes.set(id, m.m); }
@@ -378,6 +414,10 @@ export class Server {
     if (!this.canAct(p) || p.grabbing) return;
     const it = ITEMS[p.item];
     if ((p.cd[p.item] || 0) > t) return;
+    if ((p.item === 'nuke' || p.item === 'phone') && this.inBunker(p)) {   // no room for a bus or a rocket down here
+      this.send(p.id, { t: 'fx', k: 'say', id: p.id, s: '🚫 ใช้ในบังเกอร์ไม่ได้' });
+      return;
+    }
     let aim = null;
     if (p.item === 'rifle') {   // the shooter says where they aim; the host traces the bullet
       const d = m && m.d;
@@ -447,6 +487,7 @@ export class Server {
           this.fx({ k: 'nukeboom', id: p.id, p: [p.pos.x, groundAt(p.pos.x, p.pos.z, p.pos.y + 0.5), p.pos.z], flash: it.flash });
           for (const o of this.players.values()) {
             if (o === p || o.dead) continue;
+            if (this.inBunker(o)) { this.fx({ k: 'say', id: o.id, s: '😮‍💨 รอดในบังเกอร์!' }); continue; }
             o.hp = 0;
             this.kill(o, p, '☢️');
           }
@@ -709,15 +750,28 @@ export class Server {
     if (p.dead || p.grabbedBy || p.nuke || p.drv) { p.mv = 0; return; }
     const ai = p.ai;
     let target = null, bd = Infinity;
+    const under = this.inBunker(p);
     for (const o of this.players.values()) {
-      if (o === p || o.dead) continue;
+      if (o === p || o.dead || this.inBunker(o) !== under) continue;   // the bunker walls separate them
       const d = Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z);
       if (d < bd) { bd = d; target = o; }
     }
     const buffed = t < p.waterUntil;
     let mx = 0, mz = 0;
     const shamed = t < p.shameUntil && p.inSun;
-    if (shamed) {   // run for the nearest shade
+    // someone has a nuke: run for the nearest bunker hatch; stay down there until it is over
+    let danger = false;
+    for (const o of this.players.values()) if (o !== p && !o.dead && (o.item === 'nuke' || o.nuke)) danger = true;
+    let goal = null;
+    if (!under && danger && p.item !== 'nuke') {
+      let gd = Infinity;
+      for (const [x, z] of HATCHES) { const d = Math.hypot(x - p.pos.x, z - p.pos.z); if (d < gd) { gd = d; goal = [x, z]; } }
+    } else if (under && !danger && !(t < ai.stayUntil)) goal = [BUNKER_EXIT.x, BUNKER_EXIT.z];
+    if (goal && t >= p.actUntil && !(t < p.stunUntil)) {
+      if (under ? Math.hypot(p.pos.x - goal[0], p.pos.z - goal[1]) < 2 : this.hatchAt(p) >= 0) { this.useBunker(p); return; }
+      p.ry = Math.atan2(goal[0] - p.pos.x, goal[1] - p.pos.z);
+      mx = Math.sin(p.ry); mz = Math.cos(p.ry);
+    } else if (shamed) {   // run for the nearest shade
       let sx = 0, sz = 0, sd = Infinity;
       for (const [x, z] of [...TREES, ...SHELTERS]) { const d = Math.hypot(x - p.pos.x, z - p.pos.z); if (d < sd) { sd = d; sx = x; sz = z; } }
       p.ry = Math.atan2(sx - p.pos.x, sz - p.pos.z);

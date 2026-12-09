@@ -77,6 +77,7 @@ function noise(dur, vol = 0.5, cutoff = 800) {
 export const sfx = {
   boom: (vol = 1) => { noise(0.9, 0.9 * vol, 600); tone(70, 0.6, 'sine', 0.5 * vol, 0, 30); },
   punch: () => noise(0.12, 0.4, 1500),
+  hatch: (vol = 1) => { tone(330, 0.3, 'square', 0.1 * vol, 0, 160); tone(500, 0.25, 'triangle', 0.08 * vol, 0.12, 260); noise(0.15, 0.25 * vol, 3000); },   // metal lid clang
   hit: () => tone(220, 0.15, 'square', 0.12, 0, 110),
   horn: (vol = 1) => { tone(330, 0.5, 'square', 0.12 * vol); tone(415, 0.5, 'square', 0.1 * vol); tone(330, 0.6, 'square', 0.12 * vol, 0.6); tone(415, 0.6, 'square', 0.1 * vol, 0.6); },
   ring: () => { for (let i = 0; i < 3; i++) { tone(880, 0.25, 'sine', 0.12, i * 0.6); tone(1100, 0.25, 'sine', 0.08, i * 0.6 + 0.05); } },
