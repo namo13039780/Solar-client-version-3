@@ -2,7 +2,7 @@
   "required": true,
   "package": "com.nparticle.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": [],
+  "client": ["LevelRendererMixin"],
   "injectors": {
     "defaultRequire": 1
   }
