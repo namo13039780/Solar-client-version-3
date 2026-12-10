@@ -4,29 +4,45 @@ on:
   push:
     paths:
       - extra-sound.zip
+      - extra-sound-26.1.zip
       - .github/workflows/build-extra-sound.yml
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mc: "1.21.11"
+            zip: extra-sound.zip
+            dir: extra-sound
+            java: 21
+            gradle: "9.2.1"
+          - mc: "26.1"
+            zip: extra-sound-26.1.zip
+            dir: extra-sound-26.1
+            java: 25
+            gradle: "9.8.2"
+    name: Minecraft ${{ matrix.mc }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Unzip the mod source
-        run: unzip -q extra-sound.zip
+        run: unzip -q ${{ matrix.zip }}
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: ${{ matrix.java }}
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "9.2.1"
+          gradle-version: ${{ matrix.gradle }}
 
       - name: Build
-        working-directory: extra-sound
+        working-directory: ${{ matrix.dir }}
         run: |
           set -o pipefail
           gradle build --no-daemon --stacktrace 2>&1 | tee build.log || {
@@ -37,7 +53,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: extra-sound-jar
+          name: extra-sound-${{ matrix.mc }}
           path: |
-            extra-sound/build/libs/*.jar
-            !extra-sound/build/libs/*-sources.jar
+            ${{ matrix.dir }}/build/libs/*.jar
+            !${{ matrix.dir }}/build/libs/*-sources.jar
