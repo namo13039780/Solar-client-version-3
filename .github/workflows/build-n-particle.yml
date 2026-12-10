@@ -38,6 +38,19 @@ jobs:
         working-directory: n-particle
         run: bash ci/discover.sh
 
+      - name: Screenshot test (real game, no screen)
+        if: success()
+        working-directory: n-particle
+        run: |
+          sudo apt-get install -y -qq xvfb imagemagick > /dev/null
+          xvfb-run -a -s "-screen 0 1280x720x24" gradle runClientGameTest --no-daemon 2>&1 | tail -120 || true
+          mkdir -p shots
+          for f in $(find . -path ./shots -prune -o -name '*.png' -path '*screenshots*' -print | sort); do
+            n=$(basename "$f" .png)
+            convert "$f" -resize 800x -quality 80 "shots/$n.jpg"
+            echo "SHOT-BEGIN $n"; base64 -w 4000 "shots/$n.jpg"; echo "SHOT-END $n"
+          done
+
       - uses: actions/upload-artifact@v4
         if: success()
         with:

@@ -37,3 +37,14 @@ tasks.register('printClasspath') {
     def cp = sourceSets.main.compileClasspath
     doLast { println "NPCP=" + cp.asPath }
 }
+
+// Client game test: GitHub starts the real game without a screen, plays each effect and takes screenshots.
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = "nparticle-test"
+        enableGameTests = false
+        enableClientGameTests = true
+        eula = true
+    }
+}

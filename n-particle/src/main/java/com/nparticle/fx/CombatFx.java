@@ -31,7 +31,7 @@ public final class CombatFx {
     }
 
     /** Spiral of wind rising around the target, with a burst of gusts. */
-    private static void wind(Entity target) {
+    static void wind(Entity target) {
         double x = target.getX(), y = target.getY(), z = target.getZ();
         double h = Math.max(1, target.getBbHeight());
         Fx.p(ParticleTypes.GUST, x, y + h * 0.5, z, 0, 0, 0);
@@ -67,7 +67,7 @@ public final class CombatFx {
         GOLEM_HURT.putAll(now);
     }
 
-    private static void sparks(Minecraft mc, LivingEntity golem) {
+    static void sparks(Minecraft mc, LivingEntity golem) {
         // hit point: the side of the golem facing you, at chest height
         double gx = golem.getX(), gy = golem.getY() + golem.getBbHeight() * 0.6, gz = golem.getZ();
         double dx = mc.player.getX() - gx, dz = mc.player.getZ() - gz, d = Math.max(0.01, Math.sqrt(dx * dx + dz * dz));

@@ -65,7 +65,7 @@ public final class MovementFx {
         STATES.putAll(keep);
     }
 
-    private static void jump(Player p) {
+    static void jump(Player p) {
         double x = p.getX(), y = p.getY() + 0.05, z = p.getZ();
         Anim.play(6, age -> {
             double r = 0.3 + age * 0.18;
@@ -75,7 +75,7 @@ public final class MovementFx {
     }
 
     /** Three rings in the potion's color that rise around the player and spread out. */
-    private static void potion(Player p, int argb) {
+    static void potion(Player p, int argb) {
         int col = argb & 0xFFFFFF;
         if (col == 0) col = 0x3060FF;
         int light = Fx.mix(col, 0xFFFFFF, 0.5f);

@@ -45,6 +45,10 @@ public final class ExplosionFx {
         }
     }
 
+    static void demo(boolean crystal, double x, double y, double z) {
+        play(crystal ? Kind.CRYSTAL : Kind.TNT, x, y, z);
+    }
+
     private static void play(Kind kind, double x, double y, double z) {
         boolean crystal = kind == Kind.CRYSTAL;
         switch (NParticle.config.explosionStyle) {

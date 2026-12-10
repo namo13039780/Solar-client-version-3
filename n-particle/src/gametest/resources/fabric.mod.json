@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "nparticle-test",
+  "version": "1.0.0",
+  "name": "N Particle screenshot test",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-client-gametest": ["com.nparticle.test.EffectScreenshots"]
+  },
+  "depends": {
+    "nparticle": "*"
+  }
+}
