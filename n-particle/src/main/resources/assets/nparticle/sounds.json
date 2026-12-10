@@ -1,0 +1,47 @@
+{
+  "chat.key": {
+    "sounds": [
+      {
+        "name": "nparticle:key1"
+      },
+      {
+        "name": "nparticle:key2"
+      },
+      {
+        "name": "nparticle:key3"
+      },
+      {
+        "name": "nparticle:key4"
+      },
+      {
+        "name": "nparticle:key5"
+      }
+    ],
+    "subtitle": "Keyboard"
+  },
+  "chat.space": {
+    "sounds": [
+      "nparticle:key_space"
+    ]
+  },
+  "chat.enter": {
+    "sounds": [
+      "nparticle:key_enter"
+    ]
+  },
+  "chat.back": {
+    "sounds": [
+      "nparticle:key_back"
+    ]
+  },
+  "jump": {
+    "sounds": [
+      "nparticle:jump"
+    ]
+  },
+  "rare_drop": {
+    "sounds": [
+      "nparticle:rare_drop"
+    ]
+  }
+}

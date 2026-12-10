@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "nparticle",
+  "version": "${version}",
+  "name": "N Particle",
+  "description": "Client-side visual effects: glowing dropped items by rarity, explosion styles, colored block outlines, block place animations, projectile trails, potion and jump effects, mace and iron golem hit effects, and keyboard sounds in chat.",
+  "authors": ["N Particle"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.nparticle.NParticle"]
+  },
+  "mixins": ["nparticle.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.18.4",
+    "minecraft": "~26.1",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "icon": "assets/nparticle/icon.png"
+}
