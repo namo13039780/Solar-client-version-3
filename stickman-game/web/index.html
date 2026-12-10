@@ -107,7 +107,14 @@
   </div>
   <button id="bExit" class="small">✕</button>
   <button id="bView" class="small">👁</button>
-  <div id="pcHint"><b>คลิกที่จอเพื่อเล่น</b> • WASD เดิน • เมาส์หันมอง • คลิกซ้าย ตี/ยิง • คลิกขวา/E ใช้ไอเทม (Rifle: คลิกขวาเล็ง, C หมอบ) • Space กระโดด • G ขึ้น/ลงรถไถ, ลง/ขึ้นบังเกอร์ • H ขอเบ็ดตกปลา • V มุมกล้อง • 1-5 โหวตแมพ • Esc ปล่อยเมาส์</div>
+  <button id="bAdmin" class="small hidden" title="แอดมิน (P)">🛠️</button>
+  <div id="admin" class="hidden">
+    <div class="ah"><b>🛠️ แอดมิน (เฉพาะหัวห้อง)</b><button id="adminClose">✕</button></div>
+    <label>ให้ใคร <select id="adminTo"></select></label>
+    <div id="adminItems"></div>
+    <button id="adminHeal" class="heal">💚 เติมเลือดเต็ม</button>
+  </div>
+  <div id="pcHint"><b>คลิกที่จอเพื่อเล่น</b> • WASD เดิน • เมาส์หันมอง • คลิกซ้าย ตี/ยิง • คลิกขวา/E ใช้ไอเทม (Rifle: คลิกขวาเล็ง, C หมอบ) • Space กระโดด • G ขึ้น/ลงรถไถ, ลง/ขึ้นบังเกอร์ • H ขอเบ็ดตกปลา • P แอดมิน (หัวห้อง) • V มุมกล้อง • 1-5 โหวตแมพ • Esc ปล่อยเมาส์</div>
   <div id="rotate">🔄<br>หมุนมือถือเป็นแนวนอน</div>
 </div>
 <script src="game.js"></script>

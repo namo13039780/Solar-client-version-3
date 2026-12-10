@@ -319,6 +319,12 @@ export class Server {
       case 'use': this.useItem(p, m); break;
       case 'bunker': this.useBunker(p); break;
       case 'claimRod': this.claimRod(p); break;
+      case 'admin':
+        // only the room's own host (the phone/PC running this server) may use it; anyone else
+        // sending it is trying to cheat
+        if (id !== 'host') { this.violation(p, 'พยายามใช้คำสั่งแอดมิน', 4); break; }
+        this.admin(p, m);
+        break;
       case 'veh': if (p.drv) this.leaveTractor(p); else this.enterTractor(p); break;
       case 'vote':
         if (Number.isInteger(m.m) && m.m >= 0 && m.m < MAPS.length) { if (this.voting) this.votes.set(id, m.m); }
@@ -575,6 +581,24 @@ export class Server {
     if (p.grabbing) this.release(p);
     this.fx({ k: 'chess', id: p.id, ids: pawns, time: it.pawnTime });
     this.feed(`♚ ${p.name} ใช้ King Chess! ทุกคนกลายเป็นเบี้ย ♟️`);
+  }
+
+  // ---------- admin (room host only) ----------
+  admin(host, m) {
+    const o = this.players.get(m.to) || host;
+    if (m.heal) {
+      if (o.dead) return;
+      o.hp = MAX_HP;
+      this.fx({ k: 'say', id: o.id, s: '💚 เลือดเต็ม!' });
+      this.feed(`🛠️ แอดมินเติมเลือดให้ ${o.name}`);
+      return;
+    }
+    if (!ITEMS[m.give] || o.dead) return;
+    if (o.grabbing) this.release(o);
+    o.item = m.give; o.cd[m.give] = 0;
+    this.send(o.id, { t: 'newItem', item: o.item });
+    this.feed(`🛠️ แอดมินเสก ${ITEMS[o.item].name} ให้ ${o.name}`);
+    if (o.item === 'nuke') this.fx({ k: 'nukeget', id: o.id });
   }
 
   // ---------- the fishing rod ----------

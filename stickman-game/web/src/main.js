@@ -167,7 +167,7 @@ class Game {
     this.vmRifle = makeRifle({ onTop: true });
     this.vmRifle.rotation.y = Math.PI; this.vmRifle.position.set(-0.02, 0, 0.12); this.vmRifle.scale.setScalar(0.5);
     this.vmRod = makeRod(true);
-    this.vmRod.scale.setScalar(0.38); this.vmRod.position.set(0, -0.05, 0);
+    this.vmRod.scale.setScalar(0.2); this.vmRod.position.set(0.02, -0.04, 0.05);
     vm.add(arm, fist, this.vmItem, this.vmRifle, this.vmRod);
     vm.position.set(0.34, -0.3, -0.7);
     this.camera.add(vm);
@@ -361,6 +361,20 @@ class Game {
     btn($('bCar'), () => this.toggleCar());
     btn($('bRod'), () => this.claimRod());
     btn($('bView'), () => { this.fps = !this.fps; localStorage.setItem('view', this.fps ? 'fp' : 'tp'); });
+    // admin panel: only the room's host has it (the host's server refuses it from anyone else)
+    if (this.mode !== 'join') {
+      $('bAdmin').classList.remove('hidden');
+      btn($('bAdmin'), () => this.toggleAdmin());
+      btn($('adminClose'), () => this.toggleAdmin(false));
+      const grid = $('adminItems');
+      for (const [k, it] of Object.entries(ITEMS)) {
+        const b = document.createElement('button');
+        b.innerHTML = `<img src="${it.img}" alt=""><span>${it.name}</span>`;
+        btn(b, () => { this.net.send({ t: 'admin', give: k, to: $('adminTo').value }); });
+        grid.appendChild(b);
+      }
+      btn($('adminHeal'), () => this.net.send({ t: 'admin', heal: 1, to: $('adminTo').value }));
+    }
 
     addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT') return;
@@ -371,6 +385,7 @@ class Game {
       if (e.code === 'KeyC' || e.code === 'ControlLeft') this.toggleCrouch();
       if (e.code === 'KeyG') this.toggleCar();
       if (e.code === 'KeyH') this.claimRod();
+      if (e.code === 'KeyP' && this.mode !== 'join') this.toggleAdmin();
       if (e.code === 'KeyV') { this.fps = !this.fps; localStorage.setItem('view', this.fps ? 'fp' : 'tp'); }
       const n = '12345'.indexOf(e.key);
       if (n >= 0 && this.vote) { this.myVote = n; this.net.send({ t: 'vote', m: n }); this.lastVoteKey = ''; }   // vote with 1-5
@@ -693,6 +708,21 @@ class Game {
     setTimeout(() => { f.style.transition = 'opacity 0.8s'; f.style.opacity = '0'; setTimeout(() => { f.style.background = ''; }, 900); }, sec * 1000);
   }
 
+  toggleAdmin(on) {
+    const el = $('admin'), show = on ?? el.classList.contains('hidden');
+    el.classList.toggle('hidden', !show);
+    if (!show) return;
+    document.exitPointerLock?.();
+    const sel = $('adminTo'), keep = sel.value;
+    sel.innerHTML = '';
+    for (const [id, pl] of this.players) {
+      const o = document.createElement('option');
+      o.value = id; o.textContent = (id === this.localId ? '⭐ ' : '') + (pl.s?.n || id);
+      sel.appendChild(o);
+    }
+    sel.value = this.players.has(keep) ? keep : this.localId;
+  }
+
   // ask the host for today's sure fishing rod (2 a day once unlocked)
   claimRod() {
     if (!this.net || !this.me || this.me.dead || !rodUnlocked() || this.me.it === 'rod' || rodClaims().n >= ITEMS.rod.dailyClaims) return;
@@ -900,8 +930,8 @@ class Game {
       pl.camo = (pl.camo || 0) + ((pl.still > ITEMS.rifle.camoDelay ? 1 : 0) - (pl.camo || 0)) * Math.min(1, dt * 3);
       if (pl.camo > 0.01) { st.camo = pl.camo; st.camoColor = surfaceColor(pl.pos.x, pl.pos.y, pl.pos.z); }
       pl.sm.update(dt, st, !isMe);
-      if (!isMe && zoneAt(pl.pos.x, pl.pos.z) !== myZone) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; }   // other side of the bunker walls / under the ice
-      if (isMe && (this.fps || this.scoped) && !s.dead && !this.driving) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; }
+      if (!isMe && zoneAt(pl.pos.x, pl.pos.z) !== myZone) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; if (pl.sm.rod) pl.sm.rod.visible = false; }   // other side of the bunker walls / under the ice
+      if (isMe && (this.fps || this.scoped) && !s.dead && !this.driving) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; if (pl.sm.rod) pl.sm.rod.visible = false; }   // first person: only the hand-held one
     }
   }
 

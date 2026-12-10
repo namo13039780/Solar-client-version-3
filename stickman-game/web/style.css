@@ -135,3 +135,15 @@ body.pc .rb.rodclaim { bottom: 48px; right: 112px; pointer-events: none; }
 /* graphics quality picker on the menu */
 .gfx { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; font-size: 14px; }
 .gfx select { font: inherit; padding: 4px 8px; border-radius: 8px; border: none; }
+
+/* admin panel (room host only) */
+#bAdmin { position: absolute; top: 8px; right: calc(max(12px, env(safe-area-inset-right)) + 80px); width: 32px; height: 32px; padding: 0; margin: 0; background: rgba(0,0,0,.5); border-radius: 50%; font-size: 16px; }
+#admin { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); z-index: 30; width: min(460px, 92vw); max-height: 80vh; overflow: auto; background: rgba(15,22,48,.94); border: 2px solid rgba(255,255,255,.35); border-radius: 14px; padding: 10px 12px; color: #fff; }
+#admin .ah { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+#admin .ah button { width: 30px; height: 30px; padding: 0; border-radius: 50%; background: rgba(255,255,255,.15); }
+#admin label { display: flex; gap: 8px; align-items: center; font-size: 14px; margin-bottom: 8px; }
+#admin select { flex: 1; font: inherit; padding: 4px 6px; border-radius: 8px; border: none; }
+#adminItems { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; }
+#adminItems button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; margin: 0; border-radius: 10px; background: rgba(255,255,255,.1); font-size: 11px; line-height: 1.1; }
+#adminItems img { width: 36px; height: 36px; object-fit: contain; }
+#admin .heal { width: 100%; margin-top: 8px; background: rgba(60,170,90,.6); }
