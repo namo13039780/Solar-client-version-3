@@ -105,8 +105,8 @@ public final class Sprites {
         ALL.clear();
     }
 
-    /** Which render type to draw with; picked from screenshots. 0 = emissive entity, others are tried by the test. */
-    public static int renderMode = 0;
+    /** Which render type to draw with. 3 (text) keeps the texture colors as drawn: no shading. */
+    public static int renderMode = 3;
     private static final Map<String, java.lang.reflect.Method> RT = new HashMap<>();
 
     private static net.minecraft.client.renderer.rendertype.RenderType renderType(Identifier tex, boolean flat) {
@@ -175,7 +175,7 @@ public final class Sprites {
                 vc = buffers.getBuffer(renderType(current, s.mode == Mode.FLAT));
             }
             int argb = ((int) (Math.min(1f, alpha) * 255) << 24) | s.color;
-            quad(vc, m, x, y, z, a, b, c, d, argb, s.mode == Mode.FLAT);
+            quad(vc, m, x, y, z, a, b, c, d, argb, true);
         }
     }
 
