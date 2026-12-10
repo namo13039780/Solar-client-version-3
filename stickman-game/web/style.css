@@ -131,3 +131,7 @@ body.pawn .rb.atk, body.pawn .rb.item, body.pawn .rb.scope, body.pawn .rb.crouch
 body.pc .rb.rodclaim { bottom: 48px; right: 112px; pointer-events: none; }
 /* the feed stays readable over the bright snow */
 #feed > div { display: table; background: rgba(0,0,0,.32); padding: 1px 7px; border-radius: 7px; margin-bottom: 2px; }
+
+/* graphics quality picker on the menu */
+.gfx { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; font-size: 14px; }
+.gfx select { font: inherit; padding: 4px 8px; border-radius: 8px; border: none; }

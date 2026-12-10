@@ -25,6 +25,14 @@ function rodClaims() {
   try { const c = JSON.parse(localStorage.getItem('rodClaims') || 'null'); if (c && c.d === d) return c; } catch (e) { /* bad data */ }
   return { d, n: 0 };
 }
+// graphics quality: high on computers by default, the lighter "mid" on phones (menu can change it)
+const GFX = {
+  low: { ratio: () => 1, shadow: 512, area: 24, soft: false, aniso: 1 },
+  mid: { ratio: () => Math.min(devicePixelRatio, 1.5), shadow: 1024, area: 30, soft: false, aniso: 4 },
+  high: { ratio: () => Math.min(2, Math.max(devicePixelRatio, 1.5)), shadow: 4096, area: 46, soft: true, aniso: 16 },
+};
+const gfxLevel = () => { const g = localStorage.getItem('gfx'); return GFX[g] ? g : (isPCDevice() ? 'high' : 'mid'); };
+function isPCDevice() { return !matchMedia('(pointer: coarse)').matches && !('ontouchstart' in window); }
 const isPC = !matchMedia('(pointer: coarse)').matches && !('ontouchstart' in window);
 if (isPC) document.body.classList.add('pc');
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -53,6 +61,8 @@ $('btnJoin').onclick = () => {
   start('join', code);
 };
 $('btnSolo').onclick = () => start('solo');
+$('gfx').value = gfxLevel();
+$('gfx').onchange = (e) => { try { localStorage.setItem('gfx', e.target.value); } catch (er) { /* storage off */ } };
 $('bExit').onclick = () => { if (confirm('ออกจากเกม?')) location.reload(); };
 
 // ---------------- version + update check ----------------
@@ -126,10 +136,11 @@ class Game {
   // ---------- scene ----------
   initScene() {
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    const q = this.gfx = GFX[gfxLevel()];
+    r.setPixelRatio(q.ratio());
     r.setSize(innerWidth, innerHeight);
     r.shadowMap.enabled = true;
-    r.shadowMap.type = THREE.PCFShadowMap;
+    r.shadowMap.type = q.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     $('game').appendChild(r.domElement);
     const s = this.scene = new THREE.Scene();
     s.background = new THREE.Color(0x8fd3ff);
@@ -159,8 +170,9 @@ class Game {
     const sun = this.sun = new THREE.DirectionalLight(0xffffff, 1.8);
     sun.position.set(30, 50, 20);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 120 });
+    sun.shadow.mapSize.set(q.shadow, q.shadow);
+    sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+    Object.assign(sun.shadow.camera, { left: -q.area, right: q.area, top: q.area, bottom: -q.area, near: 1, far: 130 });
     s.add(sun); s.add(sun.target);
 
     this.mapIndex = -1;
@@ -189,6 +201,7 @@ class Game {
     const x = c.getContext('2d');
     for (let a = 0; a < 8; a++) for (let b = 0; b < 8; b++) { x.fillStyle = m.ground[(a + b) % 2]; x.fillRect(a * 32, b * 32, 32, 32); }
     const gt = new THREE.CanvasTexture(c); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(ARENA / 4, ARENA / 4); gt.colorSpace = THREE.SRGBColorSpace;
+    gt.anisotropy = Math.min(this.gfx.aniso, this.renderer.capabilities.getMaxAnisotropy());   // sharp ground into the distance
     flat(ARENA * 2 + 2, ARENA * 2 + 2, new THREE.MeshLambertMaterial({ map: gt }), 0, 0, 0);
     flat(400, 400, new THREE.MeshLambertMaterial({ color: m.outside }), 0, -0.02, 0);
     // the bunker room is only drawn while you are inside it (and the surface only while you are not)
