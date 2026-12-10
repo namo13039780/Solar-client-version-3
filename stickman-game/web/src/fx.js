@@ -156,16 +156,50 @@ function makeBus() {
 }
 
 function textSprite(text, color = '#fff', size = 1) {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
   const x = c.getContext('2d');
-  x.font = 'bold 40px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.lineWidth = 6; x.strokeStyle = 'rgba(0,0,0,.85)'; x.strokeText(text, 128, 32);
-  x.fillStyle = color; x.fillText(text, 128, 32);
+  x.font = 'bold 76px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.lineJoin = 'round';
+  x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = 10; x.shadowOffsetY = 4;
+  x.lineWidth = 14; x.strokeStyle = 'rgba(0,0,0,.9)'; x.strokeText(text, 256, 64, 500);
+  x.shadowColor = 'transparent';
+  const gr = x.createLinearGradient(0, 30, 0, 100); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.45, color); gr.addColorStop(1, color);
+  x.fillStyle = gr; x.fillText(text, 256, 64, 500);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false }));
   s.scale.set(2 * size, 0.5 * size, 1); s.renderOrder = 20;
   return s;
 }
+
+// ---------- particle textures (drawn once) ----------
+const canvasTexture = (n, draw) => {
+  const c = document.createElement('canvas'); c.width = c.height = n;
+  draw(c.getContext('2d'), n);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+};
+const TEX = {
+  // soft round glow (fire, flashes, sparkles)
+  soft: canvasTexture(64, (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.3, 'rgba(255,255,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }),
+  // lumpy smoke puff
+  smoke: canvasTexture(128, (x, n) => {
+    for (let i = 0; i < 14; i++) {
+      const cx = n / 2 + (Math.random() - 0.5) * n * 0.36, cy = n / 2 + (Math.random() - 0.5) * n * 0.36, r = n * (0.16 + Math.random() * 0.2);
+      const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, 'rgba(255,255,255,0.5)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill();
+    }
+  }),
+  // four-pointed sparkle
+  star: canvasTexture(64, (x, n) => {
+    const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.18, 'rgba(255,255,255,0.6)'); g.addColorStop(0.5, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.fillRect(0, 0, n, n);
+    x.fillStyle = 'rgba(255,255,255,0.95)';
+    x.beginPath(); x.moveTo(n / 2, 2); x.lineTo(n / 2 + 3, n / 2 - 3); x.lineTo(n - 2, n / 2); x.lineTo(n / 2 + 3, n / 2 + 3); x.lineTo(n / 2, n - 2); x.lineTo(n / 2 - 3, n / 2 + 3); x.lineTo(2, n / 2); x.lineTo(n / 2 - 3, n / 2 - 3); x.fill();
+  }),
+};
+export const FX_TEX = TEX;
+const _c0 = new THREE.Color(), _c1 = new THREE.Color();
+const rand = (a, b) => a + Math.random() * (b - a);
+const randDir = (up = 0.3) => new THREE.Vector3(Math.random() - 0.5, Math.random() * (1 - up) + up - 0.5 + 0.5 * up, Math.random() - 0.5).normalize();
 
 export class Effects {
   constructor(scene) {
@@ -175,9 +209,112 @@ export class Effects {
     this.warns = new Map();
     this.shake = 0;
     this.particleGeo = new THREE.BoxGeometry(0.25, 0.25, 0.25);
+    // one light that every explosion / muzzle flash borrows for a moment (a fixed number of
+    // lights keeps the shaders from recompiling)
+    this.flashLight = new THREE.PointLight(0xffa040, 0, 28, 1.6);
+    scene.add(this.flashLight);
+    this.flashLeft = 0; this.flashMax = 1; this.flashPower = 0;
   }
 
   add(obj, life, update) { this.scene.add(obj); this.list.push({ obj, life, age: 0, update }); }
+
+  // ---------- particle helpers ----------
+  // one soft sprite particle: pos/vel Vector3, life s, size [start, end], color hex or [from, to],
+  // opacity [start, end], gravity, drag, additive blending, texture name
+  spawn(o) {
+    const m = new THREE.SpriteMaterial({ map: TEX[o.tex || 'soft'], transparent: true, depthWrite: false, blending: o.add ? THREE.AdditiveBlending : THREE.NormalBlending, rotation: Math.random() * 6.28 });
+    const sp = new THREE.Sprite(m);
+    sp.position.copy(o.pos);
+    const v = o.vel ? o.vel.clone() : new THREE.Vector3();
+    const [s0, s1] = o.size || [1, 1], [a0, a1] = o.opacity || [1, 0];
+    const col = Array.isArray(o.color) ? o.color : [o.color ?? 0xffffff, o.color ?? 0xffffff];
+    const g = o.gravity || 0, drag = o.drag || 0, spin = o.spin ?? (Math.random() - 0.5) * 2;
+    sp.scale.setScalar(s0);
+    m.color.setHex(col[0]);
+    this.add(sp, o.life || 1, (p, k, dt) => {
+      v.y -= g * dt; if (drag) v.multiplyScalar(Math.max(0, 1 - drag * dt));
+      p.position.addScaledVector(v, dt);
+      if (o.floor !== undefined && p.position.y < o.floor) { p.position.y = o.floor; v.y = Math.abs(v.y) * 0.3; v.x *= 0.6; v.z *= 0.6; }
+      const e = 1 - (1 - k) * (1 - k);
+      p.scale.setScalar(s0 + (s1 - s0) * e);
+      m.opacity = a0 + (a1 - a0) * k;
+      if (col[0] !== col[1]) m.color.copy(_c0.setHex(col[0]).lerp(_c1.setHex(col[1]), Math.min(1, k * (o.colorSpeed || 1))));
+      m.rotation += spin * dt;
+    });
+    return sp;
+  }
+
+  // a burst of n particles around pos flying out at speed [min, max]
+  burst(pos, n, o) {
+    for (let i = 0; i < n; i++) {
+      const dir = o.dir ? o.dir.clone().add(randDir(0).multiplyScalar(o.spread ?? 0.5)).normalize() : randDir(o.up ?? 0.2);
+      const at = pos.clone(); if (o.jitter) at.add(randDir(0).multiplyScalar(Math.random() * o.jitter));
+      this.spawn({ ...o, pos: at, vel: dir.multiplyScalar(rand(...(o.speed || [2, 5]))), life: rand(...(o.life || [0.6, 1])), size: o.size ? [o.size[0] * rand(0.7, 1.3), o.size[1] * rand(0.7, 1.3)] : [1, 1] });
+    }
+  }
+
+  // flat ring spreading out over the ground
+  groundRing(pos, color, r1, life = 0.6, width = 0.25, opacity = 0.85) {
+    const m = new THREE.Mesh(new THREE.RingGeometry(1 - width, 1, 48), new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    m.rotation.x = -Math.PI / 2; m.position.copy(pos); m.position.y += 0.08; m.userData.own = true;
+    this.add(m, life, (o, k) => { const e = 1 - (1 - k) * (1 - k) * (1 - k); o.scale.setScalar(0.3 + e * r1); o.material.opacity = opacity * (1 - k); });
+  }
+
+  // a dark burn mark that fades away
+  scorch(pos, r, life = 6) {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ map: TEX.soft, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2; m.position.copy(pos); m.position.y += 0.04; m.userData.own = true;
+    this.add(m, life, (o, k) => { o.material.opacity = 0.55 * (1 - k * k); });
+  }
+
+  // borrow the flash light: color, brightness, how long
+  light(pos, color, power, life) {
+    this.flashLight.position.copy(pos); this.flashLight.position.y += 1.5;
+    this.flashLight.color.setHex(color);
+    this.flashPower = power; this.flashLeft = this.flashMax = life;
+  }
+
+  // a big bright glow that pops and fades
+  flare(pos, color, size, life = 0.25) {
+    this.spawn({ pos, color, size: [size * 0.4, size], opacity: [1, 0], life, add: true });
+  }
+
+  // ---------- small effects ----------
+  // somebody got hurt: a burst of sparks and a little ring
+  hitSpark(pos, big = false) {
+    this.burst(pos, big ? 14 : 8, { speed: [3, 7], life: [0.25, 0.45], size: [0.45, 0.05], color: [0xffffff, 0xff3b30], add: true, tex: 'star', gravity: 6 });
+    this.flare(pos, 0xff8a7a, big ? 2.2 : 1.4, 0.18);
+  }
+
+  // a sword swing: a bright crescent sweeping round in front of the swinger
+  swingArc(pos, ry) {
+    const m = new THREE.Mesh(new THREE.RingGeometry(1.1, 2.3, 24, 1, -Math.PI / 2 - 1.1, 2.2), new THREE.MeshBasicMaterial({ map: TEX.soft, color: 0xa8f6ff, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    const g = new THREE.Group(); g.add(m); g.userData.own = true;
+    g.position.copy(pos); g.position.y += 1.15; g.rotation.y = ry;
+    this.add(g, 0.26, (o, k) => { m.rotation.set(-Math.PI / 2 + 0.15, 0, 0.9 - k * 1.8); m.material.opacity = 0.9 * (1 - k * k); m.scale.setScalar(0.9 + k * 0.25); });
+  }
+
+  // somebody died: a puff of smoke and a soul floating up
+  death(pos, color = 0xffffff) {
+    const at = pos.clone(); at.y += 0.9;
+    this.burst(at, 16, { tex: 'smoke', speed: [1, 3.5], life: [0.8, 1.3], size: [1, 2.6], color: [0xffffff, 0x8890a0], opacity: [0.8, 0], drag: 2, up: 0.4 });
+    this.burst(at, 10, { tex: 'star', speed: [2, 5], life: [0.5, 0.9], size: [0.5, 0.1], color: [color, 0xffffff], add: true, gravity: -2 });
+    this.spawn({ tex: 'soft', pos: at.clone(), vel: new THREE.Vector3(0, 2.2, 0), life: 1.6, size: [0.9, 1.6], color: [0xffffff, 0xbfd8ff], opacity: [0.85, 0], add: true });
+  }
+
+  // somebody (re)spawned: a pillar of light, a ring and sparkles rising
+  respawn(pos, color = 0xffffff) {
+    const c = new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.35).getHex();
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.9, 7, 16, 1, true), new THREE.MeshBasicMaterial({ map: TEX.soft, color: c, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    beam.position.copy(pos); beam.position.y += 3.5; beam.userData.own = true;
+    this.add(beam, 0.9, (o, k) => { o.material.opacity = 0.6 * (1 - k); o.scale.set(1 - k * 0.6, 1 + k * 0.4, 1 - k * 0.6); });
+    this.groundRing(pos, c, 3, 0.6, 0.18);
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * 6.28, r = Math.random() * 0.8;
+      this.spawn({ tex: 'star', pos: pos.clone().add(new THREE.Vector3(Math.cos(a) * r, Math.random() * 0.5, Math.sin(a) * r)), vel: new THREE.Vector3(0, rand(2, 4.5), 0), life: rand(0.6, 1), size: [0.45, 0.1], color: c, add: true });
+    }
+  }
+
 
   tnt(id, p, v) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: itemTextures.tnt, transparent: true, alphaTest: 0.1 }));
@@ -189,57 +326,62 @@ export class Effects {
   boom(id, p, camPos) {
     const e = this.tnts.get(id);
     if (e) { this.scene.remove(e.s); this.tnts.delete(id); }
-    const pos = new THREE.Vector3(...p);
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffa020, transparent: true, opacity: 0.9 }));
-    ball.position.copy(pos);
-    this.add(ball, 0.5, (o, k) => { o.scale.setScalar(0.5 + k * 4); o.material.opacity = 0.9 * (1 - k); o.material.color.setHSL(0.1 - k * 0.1, 1, 0.55 - k * 0.3); });
-    for (let i = 0; i < 18; i++) {
-      const m = new THREE.Mesh(this.particleGeo, new THREE.MeshBasicMaterial({ color: i % 3 ? 0xff5a1f : 0x444444 }));
-      m.position.copy(pos);
-      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8 + 0.3, Math.random() - 0.5).normalize().multiplyScalar(6 + Math.random() * 6);
-      this.add(m, 0.9, (o, k, dt) => { v.y -= 20 * dt; o.position.addScaledVector(v, dt); o.rotation.x += dt * 8; o.scale.setScalar(1 - k); });
+    const pos = new THREE.Vector3(...p), c = pos.clone(); c.y += 0.6;
+    this.flare(c, 0xfff6d8, 7, 0.18);
+    // fireball
+    this.burst(c, 16, { speed: [1.5, 4.5], life: [0.35, 0.7], size: [1.6, 4.2], color: [0xfff1a8, 0xff3d00], colorSpeed: 1.6, opacity: [1, 0], add: true, drag: 3, jitter: 0.6, up: 0.4 });
+    // smoke rising after it
+    this.burst(c, 14, { tex: 'smoke', speed: [1, 3], life: [1.6, 2.6], size: [1.8, 5.5], color: [0x3a3a3a, 0x9a9a9a], opacity: [0.75, 0], drag: 1.2, gravity: -1.6, jitter: 0.8, up: 0.5 });
+    // sparks and chunks
+    this.burst(c, 26, { tex: 'star', speed: [7, 15], life: [0.5, 1], size: [0.4, 0.08], color: [0xffffff, 0xff8a00], add: true, gravity: 18, floor: pos.y + 0.05 });
+    for (let i = 0; i < 8; i++) {
+      const m = new THREE.Mesh(this.particleGeo, new THREE.MeshLambertMaterial({ color: i % 2 ? 0x5a4a3a : 0x2b2b2b }));
+      m.position.copy(c);
+      const v = randDir(0.5).multiplyScalar(rand(5, 10));
+      this.add(m, 1.1, (o, k, dt) => { v.y -= 20 * dt; o.position.addScaledVector(v, dt); if (o.position.y < pos.y) { o.position.y = pos.y; v.y *= -0.3; v.x *= 0.5; v.z *= 0.5; } o.rotation.x += dt * 8; o.scale.setScalar(1 - k * k); });
     }
+    this.groundRing(pos, 0xffc070, 6, 0.45, 0.2);
+    this.scorch(pos, 2.4);
+    this.light(c, 0xff8a30, 9, 0.45);
     const d = camPos.distanceTo(pos);
     this.shake = Math.max(this.shake, Math.max(0, 1 - d / 25) * 0.6);
     sfx.boom(Math.max(0.2, 1 - d / 40));
   }
 
-  // King Chess: a puff of smoke where somebody turns into a pawn (or back)
+  // King Chess and friends: a puff of smoke with sparkles
   puff(p, color = 0xffffff) {
-    const pos = new THREE.Vector3(...p);
-    for (let i = 0; i < 14; i++) {
-      const m = new THREE.Mesh(this.particleGeo, new THREE.MeshBasicMaterial({ color, transparent: true }));
-      m.position.set(pos.x, pos.y + 0.3 + Math.random() * 1.4, pos.z);
-      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.6, Math.random() - 0.5).normalize().multiplyScalar(2 + Math.random() * 2);
-      this.add(m, 0.7, (o, k, dt) => { o.position.addScaledVector(v, dt); o.scale.setScalar(1.6 + k * 3); o.material.opacity = 1 - k; });
-    }
+    const pos = new THREE.Vector3(...p); pos.y += 0.9;
+    this.burst(pos, 14, { tex: 'smoke', speed: [1.2, 3], life: [0.7, 1.1], size: [1, 2.6], color: [color, 0xffffff], opacity: [0.85, 0], drag: 2.5, jitter: 0.6, up: 0.3 });
+    this.burst(pos, 12, { tex: 'star', speed: [2, 5], life: [0.4, 0.8], size: [0.55, 0.1], color: [0xffffff, color], add: true, jitter: 0.5 });
   }
 
-  // the tractor hits the ground: dust ring, heavy thud, camera shake nearby
+  // the tractor hits the ground: a ring of dust / snow, a heavy thud, camera shake nearby
   thud(p, camPos) {
     const pos = new THREE.Vector3(...p);
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * Math.PI * 2;
-      const m = new THREE.Mesh(this.particleGeo, new THREE.MeshBasicMaterial({ color: i % 2 ? 0x9a8466 : 0xc8b28a, transparent: true }));
-      m.position.set(pos.x + Math.cos(a) * 1.8, pos.y + 0.2, pos.z + Math.sin(a) * 1.8);
-      m.scale.setScalar(2.5);
-      const v = new THREE.Vector3(Math.cos(a), 0.25 + Math.random() * 0.3, Math.sin(a)).multiplyScalar(5 + Math.random() * 4);
-      this.add(m, 1.1, (o, k, dt) => { v.multiplyScalar(1 - dt * 2.5); o.position.addScaledVector(v, dt); o.scale.setScalar(2.5 + k * 4); o.material.opacity = 1 - k; });
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2;
+      this.spawn({ tex: 'smoke', pos: pos.clone().add(new THREE.Vector3(Math.cos(a) * 1.8, 0.4, Math.sin(a) * 1.8)), vel: new THREE.Vector3(Math.cos(a), 0.25 + Math.random() * 0.3, Math.sin(a)).multiplyScalar(rand(5, 9)), life: rand(0.9, 1.4), size: [1.5, 4.5], color: [0xe6e0d4, 0xbdb5a6], opacity: [0.85, 0], drag: 2.5 });
     }
+    this.groundRing(pos, 0xfff2d0, 7, 0.6, 0.15, 0.6);
+    this.burst(pos.clone().setY(pos.y + 0.3), 10, { speed: [4, 8], life: [0.6, 1], size: [0.35, 0.2], color: 0x8a7a66, gravity: 18, up: 0.6, floor: pos.y });
     const d = camPos.distanceTo(pos);
     this.shake = Math.max(this.shake, Math.max(0, 1 - d / 30) * 0.9);
     noise(0.7, 0.8 * Math.max(0.15, 1 - d / 50), 250); tone(55, 0.5, 'sine', 0.5 * Math.max(0.15, 1 - d / 50), 0, 30);
   }
 
-  // the bus smashes into the tractor
+  // the bus smashes into the tractor: sparks, smoke and flying parts
   crash(p, camPos) {
     const pos = new THREE.Vector3(...p);
-    for (let i = 0; i < 22; i++) {
-      const m = new THREE.Mesh(this.particleGeo, new THREE.MeshBasicMaterial({ color: [0xcc1111, 0x222222, 0xffc20e][i % 3] }));
+    this.flare(pos, 0xffe0a0, 5, 0.2);
+    this.burst(pos, 30, { tex: 'star', speed: [8, 16], life: [0.5, 1], size: [0.45, 0.08], color: [0xffffff, 0xffa000], add: true, gravity: 18 });
+    this.burst(pos, 10, { tex: 'smoke', speed: [1, 3], life: [1.2, 2], size: [1.5, 4], color: [0x444444, 0x999999], opacity: [0.7, 0], drag: 1.5, gravity: -1 });
+    for (let i = 0; i < 16; i++) {
+      const m = new THREE.Mesh(this.particleGeo, new THREE.MeshLambertMaterial({ color: [0xcc1111, 0x222222, 0xffc20e][i % 3] }));
       m.position.copy(pos);
-      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.2, Math.random() - 0.5).normalize().multiplyScalar(8 + Math.random() * 8);
+      const v = randDir(0.4).multiplyScalar(rand(8, 15));
       this.add(m, 1.2, (o, k, dt) => { v.y -= 20 * dt; o.position.addScaledVector(v, dt); o.rotation.x += dt * 10; o.rotation.z += dt * 7; });
     }
+    this.light(pos, 0xffb060, 7, 0.35);
     const d = camPos.distanceTo(pos);
     this.shake = Math.max(this.shake, Math.max(0, 1 - d / 30) * 0.8);
     noise(0.5, 0.9 * Math.max(0.2, 1 - d / 50), 2500); tone(90, 0.4, 'square', 0.2 * Math.max(0.2, 1 - d / 50), 0, 40);
@@ -275,60 +417,103 @@ export class Effects {
     this.add(bus, dur, (o, k, dt, age) => {
       o.position.copy(start).addScaledVector(dir, age * speed);
       for (const w of o.wheels) w.rotation.x += dt * speed / 0.6;
+      if (Math.random() < 0.5) {   // dust kicked up behind the wheels
+        const back = o.position.clone().addScaledVector(dir, -3.5); back.y = 0.4;
+        this.spawn({ tex: 'smoke', pos: back.add(new THREE.Vector3((Math.random() - 0.5) * 2.4, 0, 0)), vel: new THREE.Vector3(0, 1, 0).addScaledVector(dir, -2), life: 0.9, size: [0.8, 2.6], color: 0xd8d2c4, opacity: [0.6, 0], drag: 1.5 });
+      }
       if (!honked && o.position.distanceTo(camPos) < 35) { honked = true; sfx.horn(); }
     });
   }
 
   nukeBoom(p) {
     const pos = new THREE.Vector3(...p);
-    const flash = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: 0xffffee, transparent: true, depthWrite: false }));
-    flash.position.copy(pos);
-    this.add(flash, 2.5, (o, k) => { o.scale.setScalar(5 + k * 70); o.material.opacity = 1 - k; });
-    const cloud = new THREE.Group();
-    const fire = new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true });
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 4.5, 18, 16), fire);
-    stem.position.y = 9; cloud.add(stem);
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(9, 20, 14), fire);
-    cap.scale.y = 0.6; cap.position.y = 19; cloud.add(cap);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(9, 2, 8, 24), fire);
-    ring.rotation.x = Math.PI / 2; ring.position.y = 13; cloud.add(ring);
-    cloud.position.copy(pos);
-    this.add(cloud, 7, (o, k) => {
-      const g = Math.min(1, k * 3);
-      o.scale.set(0.3 + g * 0.9, 0.2 + g, 0.3 + g * 0.9);
-      fire.color.setHSL(0.07 - k * 0.07, 1 - k * 0.8, 0.55 - k * 0.25);
-      fire.opacity = k < 0.7 ? 1 : (1 - k) / 0.3;
+    const flash = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: 0xffffee, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    flash.position.copy(pos); flash.userData.own = true;
+    this.add(flash, 2.2, (o, k) => { o.scale.setScalar(5 + k * 70); o.material.opacity = 1 - k; });
+    this.light(pos.clone().setY(pos.y + 20), 0xffd9a0, 60, 3);
+    // the mushroom cloud: a rising column and a rolling cap of fire that cools into smoke
+    const sprites = [];
+    const mk = (fire) => {
+      const m = new THREE.SpriteMaterial({ map: TEX.smoke, transparent: true, depthWrite: false, blending: fire ? THREE.AdditiveBlending : THREE.NormalBlending, rotation: Math.random() * 6 });
+      m.userData.fire = fire;
+      const s = new THREE.Sprite(m); this.scene.add(s); sprites.push(s); return s;
+    };
+    const parts = [];
+    for (let i = 0; i < 46; i++) {   // cap: on a ring that rolls outward and up
+      const a = Math.random() * 6.28, r = rand(3, 11), h = rand(-2, 3);
+      parts.push({ s: mk(i % 3 !== 0), cap: true, a, r, h, ph: Math.random() * 6, size: rand(7, 12) });
+    }
+    for (let i = 0; i < 26; i++) {   // stem
+      parts.push({ s: mk(i % 2 === 0), cap: false, a: Math.random() * 6.28, r: rand(0.5, 3), h: rand(0, 1), ph: Math.random() * 6, size: rand(5, 8) });
+    }
+    const cloud = new THREE.Group(); cloud.userData.own = true;
+    const fireCol = new THREE.Color(), smokeCol = new THREE.Color(0x9a8e88);   // light enough to see against the night sky
+    this.add(cloud, 9, (o, k, dt, age) => {
+      const rise = Math.min(1, age / 2.2), grow = 1 - Math.pow(1 - rise, 3);
+      const heat = Math.max(0, 1 - age / 4.5);
+      for (const q of parts) {
+        const s = q.s;
+        if (q.cap) {
+          const roll = age * 0.9 + q.ph, rr = q.r * (0.4 + grow * 0.9) + Math.cos(roll) * 2;
+          s.position.set(pos.x + Math.cos(q.a + age * 0.15) * rr, pos.y + 4 + grow * 20 + q.h + Math.sin(roll) * 2.2, pos.z + Math.sin(q.a + age * 0.15) * rr);
+        } else {
+          const hh = q.h + (q.ph / 6) * 22 * grow;
+          s.position.set(pos.x + Math.cos(q.a) * q.r * (1 + grow * 0.3), pos.y + hh, pos.z + Math.sin(q.a) * q.r * (1 + grow * 0.3));
+        }
+        s.scale.setScalar(q.size * (0.35 + grow * 0.8));
+        fireCol.setHSL(0.09 * heat + 0.01, 1, 0.45 + heat * 0.2);
+        s.material.color.copy(fireCol).lerp(smokeCol, 1 - heat);
+        const glowing = s.material.userData.fire && heat > 0.35;
+        if ((s.material.blending === THREE.AdditiveBlending) !== glowing) { s.material.blending = glowing ? THREE.AdditiveBlending : THREE.NormalBlending; s.material.needsUpdate = true; }
+        s.material.opacity = (k < 0.75 ? 1 : (1 - k) / 0.25) * (glowing ? 0.55 : q.cap ? 0.95 : 0.85);
+      }
+      if (k >= 1) for (const sp of sprites) this.scene.remove(sp);
     });
+    // a ring of dust racing over the ground
+    this.groundRing(pos, 0xffe2b0, 90, 2.6, 0.06, 0.9);
+    for (let i = 0; i < 36; i++) {
+      const a = i / 36 * Math.PI * 2;
+      this.spawn({ tex: 'smoke', pos: pos.clone().add(new THREE.Vector3(Math.cos(a) * 3, 1, Math.sin(a) * 3)), vel: new THREE.Vector3(Math.cos(a) * 32, 1.5, Math.sin(a) * 32), life: 2.4, size: [4, 12], color: [0xd9c8a8, 0xa89880], opacity: [0.85, 0], drag: 0.9 });
+    }
     this.shake = 2;
     sfx.nuke();
   }
 
-  // sniper shot: muzzle flash, a fading tracer and a puff where it landed (red on a player)
+  // sniper shot: muzzle flash, a glowing tracer and sparks (or a red mist) where it landed
   shot(from, to, hit) {
     const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to);
     const len = a.distanceTo(b);
     if (len > 0.05) {
-      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, len, 5, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.85, depthWrite: false }));
-      tr.position.copy(a).add(b).multiplyScalar(0.5);
-      tr.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-      this.add(tr, 0.25, (o, k) => { o.material.opacity = 0.85 * (1 - k); });
+      const g = new THREE.Group(); g.userData.own = true;
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, len, 5, 1, true), new THREE.MeshBasicMaterial({ color: 0xfffbe0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, len, 6, 1, true), new THREE.MeshBasicMaterial({ color: 0xffc060, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
+      g.add(core, glow);
+      g.position.copy(a).add(b).multiplyScalar(0.5);
+      g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+      this.add(g, 0.3, (o, k) => { core.material.opacity = 1 - k; glow.material.opacity = 0.35 * (1 - k); glow.scale.set(1 + k * 2, 1, 1 + k * 2); });
     }
-    const fl = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true }));
-    fl.position.copy(a);
-    this.add(fl, 0.08, (o, k) => { o.scale.setScalar(1 + k * 2); o.material.opacity = 1 - k; });
-    for (let i = 0; i < 7; i++) {
-      const m = new THREE.Mesh(this.particleGeo, new THREE.MeshBasicMaterial({ color: hit ? 0xcc1111 : 0x9a8f80 }));
-      m.position.copy(b); m.scale.setScalar(0.35);
-      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).normalize().multiplyScalar(2 + Math.random() * 2);
-      this.add(m, 0.45, (o, k, dt) => { v.y -= 12 * dt; o.position.addScaledVector(v, dt); o.scale.setScalar(0.35 * (1 - k)); });
+    this.flare(a, 0xffd070, 1.2, 0.09);
+    this.light(a, 0xffc070, 3, 0.08);
+    const back = a.clone().sub(b).normalize();
+    if (hit) {
+      this.burst(b, 10, { tex: 'smoke', speed: [1, 3], life: [0.3, 0.6], size: [0.3, 0.9], color: [0xd01818, 0x700000], opacity: [0.9, 0], drag: 4, dir: back, spread: 0.9 });
+      this.hitSpark(b, true);
+    } else {
+      this.burst(b, 10, { tex: 'star', speed: [3, 7], life: [0.25, 0.5], size: [0.3, 0.05], color: [0xffffff, 0xffb040], add: true, gravity: 12, dir: back, spread: 0.8 });
+      this.burst(b, 5, { tex: 'smoke', speed: [0.5, 1.5], life: [0.6, 1], size: [0.4, 1.3], color: [0xb0a898, 0xd8d0c0], opacity: [0.7, 0], drag: 2, dir: back, spread: 0.6 });
     }
   }
 
   floatText(pos, text, color) {
     const s = textSprite(text, color, 1);
-    s.position.copy(pos);
-    const y0 = pos.y;
-    this.add(s, 1.1, (o, k) => { o.position.y = y0 + k * 1.2; o.material.opacity = 1 - k * k; });
+    s.position.copy(pos); s.position.x += (Math.random() - 0.5) * 0.4;
+    const y0 = s.position.y;
+    this.add(s, 1.2, (o, k) => {
+      const pop = k < 0.12 ? 0.5 + (k / 0.12) * 0.75 : k < 0.22 ? 1.25 - ((k - 0.12) / 0.1) * 0.25 : 1;
+      o.scale.set(2 * pop, 0.5 * pop, 1);
+      o.position.y = y0 + (1 - (1 - k) * (1 - k)) * 1.3;
+      o.material.opacity = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
+    });
   }
 
   update(dt) {
@@ -342,6 +527,10 @@ export class Effects {
       } else {
         e.s.scale.setScalar(0.9 + 0.1 * Math.sin(e.t * 30)); // fizzing
       }
+      if (Math.random() < 0.6) {   // the fuse spits sparks
+        const top = e.s.position.clone(); top.y += 0.45;
+        this.spawn({ tex: 'star', pos: top, vel: randDir(0.6).multiplyScalar(rand(1.5, 3)), life: rand(0.2, 0.4), size: [0.3, 0.05], color: [0xffffff, 0xffa020], add: true, gravity: 6 });
+      }
       if (e.t > 4) { this.scene.remove(e.s); this.tnts.delete(id); }
     }
     for (let i = this.list.length - 1; i >= 0; i--) {
@@ -349,8 +538,16 @@ export class Effects {
       f.age += dt;
       const k = Math.min(1, f.age / f.life);
       f.update?.(f.obj, k, dt, f.age);
-      if (f.age >= f.life) { this.scene.remove(f.obj); this.list.splice(i, 1); }
+      if (f.age >= f.life) {
+        this.scene.remove(f.obj); this.list.splice(i, 1);
+        if (f.obj.userData.own) f.obj.traverse((o) => o.geometry?.dispose());
+      }
     }
+    if (this.flashLeft > 0) {
+      this.flashLeft -= dt;
+      const k = Math.max(0, this.flashLeft / this.flashMax);
+      this.flashLight.intensity = this.flashPower * k * k;
+    } else this.flashLight.intensity = 0;
     this.shake = Math.max(0, this.shake - dt * 1.5);
   }
 }

@@ -10,6 +10,7 @@ import swordImg from '../assets/sword.png';
 import rifleImg from '../assets/rifle.png';
 import kingImg from '../assets/king.png';
 import rodImg from '../assets/rod.png';
+import shrimpImg from '../assets/shrimp.png';
 export { default as swordSound } from '../assets/sword-swing.mp3';
 export { default as nukeSiren } from '../assets/nuke-siren.mp3';   // first 20 s of the siren
 export { default as rifleShot } from '../assets/rifle-shot.mp3';
@@ -91,6 +92,13 @@ export const ITEMS = {
     // A giant fish comes head-first out of a cloud, grabs one random person, takes them up and eats them.
     name: 'เบ็ดตกปลา', img: rodImg, cooldown: 75, chance: 0.02, dailyClaims: 2, limited: true,
     desc: 'ลิมิเต็ด: ปลายักษ์ลงมาจากเมฆ กินคนแบบสุ่ม 1 คน',
+  },
+  shrimp: {
+    // admin only (never rolled): thrown like TNT; where it lands the giant fish comes down and
+    // flops about for 10 s: 60 damage around it when it lands, anyone touching it bounces off
+    name: 'เนื้อกุ้ง', img: shrimpImg, cooldown: 2, adminOnly: true,
+    damage: 60, radius: 7, fishTime: 10, drop: 0.35, half: [2.3, 6.6], bounce: 12,
+    desc: 'แอดมินเท่านั้น: โยนแล้วปลายักษ์มานอนดิ้น 60 ดาเมจ',
   },
   nuke: {
     name: 'นิวเคลียร์', img: nukeImg, cooldown: 80, chance: 0.05,

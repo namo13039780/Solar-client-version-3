@@ -15,6 +15,7 @@ export class Server {
     this.players = new Map();
     this.tnts = [];
     this.buses = [];
+    this.shrimps = []; this.bigFish = [];   // admin's shrimp meat and the fish it calls
     this.pending = [];         // delayed actions {at, fn}
     this.snapTimer = 0;
     setMap(0);
@@ -234,7 +235,7 @@ export class Server {
     setMap(pick);
     this.voting = false; this.votes.clear();
     this.mapEnd = now() + MAP_TIME;
-    this.tnts = []; this.buses = [];
+    this.tnts = []; this.buses = []; this.shrimps = []; this.bigFish = [];
     for (const p of this.players.values()) if (p.drv) this.leaveTractor(p, false);
     this.fx({ k: 'map', i: pick });
     this.feed(`🗺️ เปลี่ยนแมพ: ${MAPS[pick].emoji} ${MAPS[pick].name}`);
@@ -444,11 +445,11 @@ export class Server {
     if (!this.canAct(p) || p.grabbing) return;
     const it = ITEMS[p.item];
     if ((p.cd[p.item] || 0) > t) return;
-    if ((p.item === 'nuke' || p.item === 'phone' || p.item === 'rod') && this.inBunker(p)) {   // no room for a bus or a rocket down here
+    if ((p.item === 'nuke' || p.item === 'phone' || p.item === 'rod' || p.item === 'shrimp') && this.inBunker(p)) {   // no room for a bus or a rocket down here
       this.send(p.id, { t: 'fx', k: 'say', id: p.id, s: '🚫 ใช้ในบังเกอร์ไม่ได้' });
       return;
     }
-    if (['nuke', 'phone', 'king', 'rod'].includes(p.item) && this.zone(p) === 'reef') {   // no buses, nukes, pawns or rods underwater
+    if (['nuke', 'phone', 'king', 'rod', 'shrimp'].includes(p.item) && this.zone(p) === 'reef') {   // no buses, nukes, pawns or rods underwater
       this.send(p.id, { t: 'fx', k: 'say', id: p.id, s: '🚫 ใช้ในบ่อปลาไม่ได้' });
       return;
     }
@@ -460,7 +461,7 @@ export class Server {
       if (l < 1e-3) return;
       aim = { x: d[0] / l, y: d[1] / l, z: d[2] / l };
     }
-    p.cd[p.item] = t + it.cooldown;
+    p.cd[p.item] = p.noCd ? t : t + it.cooldown;   // admins can switch their own cooldowns off
     const f = this.fwd(p);
     switch (p.item) {
       case 'tnt': {
@@ -487,6 +488,13 @@ export class Server {
       case 'rifle': this.shoot(p, aim); break;
       case 'king': this.chessKing(p); break;
       case 'rod': this.castRod(p); break;
+      case 'shrimp': {   // thrown in an arc; see tickShrimp / fishSlam
+        this.setAct(p, 'throw', 0.35);
+        const e = { id: nextEnt++, owner: p.id, p: { x: p.pos.x + f.x * 0.8, y: p.pos.y + 1.6, z: p.pos.z + f.z * 0.8 }, v: { x: f.x * 13, y: 7, z: f.z * 13 } };
+        this.shrimps.push(e);
+        this.fx({ k: 'shrimp', id: e.id, p: [e.p.x, e.p.y, e.p.z], v: [e.v.x, e.v.y, e.v.z] });
+        break;
+      }
       case 'water':
         this.setAct(p, 'drink', it.drinkTime);
         p.waterUntil = t + it.drinkTime + it.buff;
@@ -593,6 +601,12 @@ export class Server {
   }
 
   admin(host, m) {
+    if (m.nocd !== undefined) {   // no cooldowns: only ever for the admin themselves
+      host.noCd = !!m.nocd;
+      if (host.noCd) host.cd = {};
+      this.feed(`🛠️ ${host.name} ${host.noCd ? 'ปิด' : 'เปิด'}คูลดาวน์อาวุธของตัวเอง`);
+      return;
+    }
     const o = this.players.get(m.to) || host;
     if (m.heal) {
       if (o.dead) return;
@@ -678,7 +692,7 @@ export class Server {
 
   shave(p, o) {
     const it = ITEMS.clipper;
-    p.cd.clipper = now() + it.cooldown;
+    p.cd.clipper = p.noCd ? 0 : now() + it.cooldown;
     o.hair = Math.floor(Math.random() * 6);
     o.shameUntil = now() + it.shameTime;
     o.shavedBy = p.id;
@@ -730,7 +744,7 @@ export class Server {
     const r = Math.random();
     if (r < ITEMS.nuke.chance) { if (old !== 'nuke') return 'nuke'; }
     else if (r < ITEMS.nuke.chance + ITEMS.king.chance) { if (old !== 'king') return 'king'; }
-    const choices = ITEM_KEYS.filter(k => k !== old && k !== 'nuke' && k !== 'king' && k !== 'rod');
+    const choices = ITEM_KEYS.filter(k => k !== old && k !== 'nuke' && k !== 'king' && k !== 'rod' && !ITEMS[k].adminOnly);
     return choices[Math.floor(Math.random() * choices.length)];
   }
 
@@ -793,6 +807,7 @@ export class Server {
       if (p.bot) this.botThink(p, dt, t);
     }
     this.tickTnt(dt);
+    this.tickShrimp(dt, t);
     this.tickBus(dt);
     this.tickTractor(dt);
     this.lair.tick(dt);
@@ -820,6 +835,50 @@ export class Server {
         this.explode(e);
       }
     }
+  }
+
+  // ---------- shrimp meat (admin item) ----------
+  tickShrimp(dt, t) {
+    for (let i = this.shrimps.length - 1; i >= 0; i--) {
+      const e = this.shrimps[i];
+      e.v.y -= 25 * dt;
+      e.p.x += e.v.x * dt; e.p.y += e.v.y * dt; e.p.z += e.v.z * dt;
+      const g = groundAt(e.p.x, e.p.z, e.p.y + 0.6);
+      if (e.p.y <= g && e.v.y < 0) { this.shrimps.splice(i, 1); this.fishSlam(e, g); }
+    }
+    // the flopping fish: anyone who touches it bounces off
+    const it = ITEMS.shrimp;
+    for (let i = this.bigFish.length - 1; i >= 0; i--) {
+      const F = this.bigFish[i];
+      if (t >= F.until) { this.bigFish.splice(i, 1); continue; }
+      if (t < F.landAt) continue;
+      for (const o of this.players.values()) {
+        if (o.dead || o.drv || this.zone(o) !== 'surface' || t < (F.bounced.get(o.id) || 0)) continue;
+        const q = { x: o.pos.x, y: o.pos.y, z: o.pos.z };
+        if (!pushOutOfTractor(q, { x: F.x, y: F.y, z: F.z, ry: F.ry }, it.half, 2.2, 0.6)) continue;
+        F.bounced.set(o.id, t + 0.8);
+        const dx = o.pos.x - F.x, dz = o.pos.z - F.z, d = Math.hypot(dx, dz) || 1;
+        if (o.bot) o.pos = q;
+        this.launch(o, { x: dx / d * it.bounce, y: 7, z: dz / d * it.bounce });
+      }
+    }
+  }
+
+  fishSlam(e, g) {
+    const it = ITEMS.shrimp, t = now();
+    const F = { id: e.id, x: e.p.x, y: g, z: e.p.z, ry: Math.random() * Math.PI * 2, landAt: t + it.drop, until: t + it.drop + it.fishTime, bounced: new Map() };
+    this.bigFish.push(F);
+    this.fx({ k: 'bigFish', id: F.id, p: [+F.x.toFixed(2), +F.y.toFixed(2), +F.z.toFixed(2)], ry: +F.ry.toFixed(3), drop: it.drop, time: it.fishTime });
+    const owner = this.players.get(e.owner);
+    this.later(it.drop, () => {   // the fish lands: everyone around takes 60 and is thrown clear
+      for (const o of this.players.values()) {
+        if (o.dead || o.id === e.owner || this.zone(o) !== 'surface') continue;
+        const dx = o.pos.x - F.x, dz = o.pos.z - F.z, d = Math.hypot(dx, dz) || 1;
+        if (d > it.radius || o.pos.y - F.y > 4) continue;
+        F.bounced.set(o.id, now() + 0.8);
+        this.damage(o, it.damage, owner, '🦐', { x: dx / d * 16, y: 9, z: dz / d * 16 });
+      }
+    });
   }
 
   explode(e) {
@@ -977,7 +1036,7 @@ export class Server {
         rg: Math.max(0, p.rageUntil - t), rr: Math.max(0, p.regenUntil - t),
         hs: p.hair, sh: Math.max(0, p.shameUntil - t), sun: p.inSun && t < p.shameUntil ? 1 : 0,
         gb: p.grabbedBy || 0, gr: p.grabbing || 0, k: p.kills, d: p.deaths,
-        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, pw: +Math.max(0, (p.pawnUntil || 0) - t).toFixed(1), kg: +Math.max(0, (p.kingUntil || 0) - t).toFixed(1), dv: p.drv ? 1 : 0, lv: p.fight ? Math.max(0, BOSS.lives - p.fight.deaths) : 0, ea: p.eaten ? 1 : 0, sn: +Math.max(0, (p.stunUntil || 0) - t).toFixed(2), wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
+        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, pw: +Math.max(0, (p.pawnUntil || 0) - t).toFixed(1), kg: +Math.max(0, (p.kingUntil || 0) - t).toFixed(1), dv: p.drv ? 1 : 0, lv: p.fight ? Math.max(0, BOSS.lives - p.fight.deaths) : 0, nc: p.noCd ? 1 : 0, ea: p.eaten ? 1 : 0, sn: +Math.max(0, (p.stunUntil || 0) - t).toFixed(2), wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
       });
     }
     this.send(null, {

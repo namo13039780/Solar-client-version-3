@@ -384,6 +384,7 @@ class Game {
         grid.appendChild(b);
       }
       btn($('adminHeal'), () => this.net.send({ t: 'admin', heal: 1, to: $('adminTo').value }));
+      btn($('adminNoCd'), () => this.net.send({ t: 'admin', nocd: this.me && this.me.nc ? 0 : 1 }));   // only ever for yourself
     }
 
     addEventListener('keydown', (e) => {
@@ -503,9 +504,9 @@ class Game {
     const d = [p.x - b.x, p.y - (b.y + (this.crouch ? 1.0 : 1.6)), p.z - b.z];
     this.sendState();
     this.net.send({ t: 'use', d: d.map((v) => +v.toFixed(3)) });
-    this.rifleReadyAt = this.time + it.cooldown;
+    this.rifleReadyAt = this.time + (this.me.nc ? 0.2 : it.cooldown);   // admin with cooldowns off: rapid fire
     sfx.rifleShot(1);
-    setTimeout(() => sfx.rifleReload(0.9), it.reloadDelay * 1000);
+    if (!this.me.nc) setTimeout(() => sfx.rifleReload(0.9), it.reloadDelay * 1000);
     this.recoil = 1;
   }
 
@@ -621,6 +622,7 @@ class Game {
       case 'map': this.buildMap(m.i); this.myVote = -1; this.showCenter(`🗺️ ${MAPS[m.i].emoji} ${MAPS[m.i].name}`, 3); break;
       case 'swing':
         if (m.id !== this.localId && pl) sfx.sword(Math.max(0.1, 1 - cam.distanceTo(pl.pos) / 30));
+        if (pl && (m.id !== this.localId || !this.fps)) this.fx.swingArc(pl.pos, pl.ry);
         break;
       case 'boom': this.fx.boom(m.id, m.p, cam); break;
       case 'tractorLand': this.fx.thud(m.p, cam); break;
@@ -657,7 +659,8 @@ class Game {
       case 'warn': this.fx.warn(m.id, m.p, m.d, m.time, m.len); break;
       case 'bus': this.fx.bus(m.id, m.p, m.d, m.speed, m.len, cam); break;
       case 'hit':
-        if (head) this.fx.floatText(head, '-' + m.n, '#ff5555');
+        if (head) this.fx.floatText(head, '-' + m.n, m.n >= 50 ? '#ff2d2d' : '#ff6b5b');
+        if (pl && !(m.id === this.localId && this.fps)) this.fx.hitSpark(new THREE.Vector3(pl.pos.x, pl.pos.y + 1.1, pl.pos.z), m.n >= 20);
         if (m.id === this.localId) { sfx.hit(); this.hurtFlash = 0.3; }
         break;
       case 'immune': if (head) this.fx.floatText(head, 'อมตะ! 🥴', '#b6ff4d'); break;
@@ -703,6 +706,8 @@ class Game {
         pl = { sm: new Stickman(this.scene, s.c, s.n), pos: new THREE.Vector3(...s.p), ry: s.ry };
         this.players.set(s.id, pl);
       }
+      if (pl.s && !pl.s.dead && s.dead) this.fx.death(pl.pos, new THREE.Color(s.c).getHex());
+      if (pl.s && pl.s.dead && !s.dead) this.fx.respawn(new THREE.Vector3(...s.p), new THREE.Color(s.c).getHex());
       pl.s = s;
       pl.sm.setItem(s.it);
       if (s.id === this.localId) {
@@ -1098,6 +1103,11 @@ class Game {
         $('bossTime').textContent = `⏱ ${Math.floor(bs.tl / 60)}:${String(bs.tl % 60).padStart(2, '0')}`;
         $('bossLives').textContent = me.lv ? (BOSS.lives > 1 ? `ชีวิต ${'❤️'.repeat(me.lv)}${'🖤'.repeat(Math.max(0, BOSS.lives - me.lv))}` : '❤️ ชีวิตเดียว • ตายแล้วโดนเตะออก') : '';
       }
+    }
+    if (this.isAdmin) {
+      const t = me.nc ? '⏱️ คูลดาวน์อาวุธของฉัน: ปิดอยู่ (ใช้รัวได้)' : '⏱️ คูลดาวน์อาวุธของฉัน: เปิดอยู่';
+      if (t !== this.lastNoCd) { $('adminNoCd').textContent = t; $('adminNoCd').classList.toggle('on', !!me.nc); this.lastNoCd = t; }
+      if (me.nc) buffs.push('⏱️ ไม่มีคูลดาวน์ (แอดมิน)');
     }
     const canClaim = rodUnlocked() && !me.dead && me.it !== 'rod' && rodClaims().n < ITEMS.rod.dailyClaims;
     $('bRod').classList.toggle('hidden', !canClaim);

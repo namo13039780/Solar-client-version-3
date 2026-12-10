@@ -7,6 +7,9 @@ import { makeFish } from './fish.js';
 import { makeProp, glowTexture } from './props.js';
 import { eatRise } from './server.js';
 import { sfx } from './fx.js';
+import { itemTextures } from './stickman.js';
+import { ITEMS } from './config.js';
+import { groundAt } from './world.js';
 
 const canvasTex = (w, h, draw, repeat) => {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -18,6 +21,7 @@ const canvasTex = (w, h, draw, repeat) => {
 let seed = 12345;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const add = THREE.AdditiveBlending;
+const rand = (a, b) => a + Math.random() * (b - a);
 
 function labelSprite() {
   const c = document.createElement('canvas'); c.width = 512; c.height = 128;
@@ -72,6 +76,7 @@ export class LairView {
     this.bubbles = new Map();
     this.rods = new Map();
     this.drops = [];
+    this.shrimps = new Map(); this.flops = [];   // admin's shrimp meat and the fish it calls
     this.snow = this.buildSnow();
     this.scene.add(this.snow);
     this.pondView = null;
@@ -282,6 +287,76 @@ export class LairView {
     this.updateBubbles(dt, time);
     this.updateDrops(dt, time);
     this.updateRods(dt, time);
+    this.updateFlops(dt, time, zone);
+  }
+
+  // ---------- shrimp meat: the giant fish drops out of the sky and flops about ----------
+  startFlop(m) {
+    const s = this.shrimps.get(m.id);
+    if (s) { this.scene.remove(s.sp); this.shrimps.delete(m.id); }
+    const f = makeFish({ glow: 0.3 });
+    f.group.scale.setScalar(BOSS.length);
+    f.group.position.set(m.p[0], m.p[1] + 20, m.p[2]); f.group.rotation.y = m.ry;
+    f.inner.rotation.z = Math.PI / 2;   // lying on its side
+    this.scene.add(f.group);
+    this.flops.push({ f, base: new THREE.Vector3(...m.p), t0: this.g.time, drop: m.drop, time: m.time, landed: false, hop: 0, hopLen: 0.6, hopH: 1, yaw: m.ry });
+    sfx.whoosh(0.8);
+  }
+
+  updateFlops(dt, time, zone) {
+    const G = this.g, fx = G.fx, cam = G.camera.position;
+    for (const [id, s] of this.shrimps) {   // shrimp in flight
+      s.t += dt; s.v.y -= 25 * dt;
+      s.sp.position.addScaledVector(s.v, dt);
+      s.sp.material.rotation += dt * 12;
+      if (Math.random() < 0.7) fx.spawn({ tex: 'star', pos: s.sp.position.clone(), life: 0.35, size: [0.35, 0.05], color: [0xffffff, 0xff9a80], add: true });
+      if (s.t > 3 || s.sp.position.y < groundAt(s.sp.position.x, s.sp.position.z, s.sp.position.y + 0.6)) { this.scene.remove(s.sp); this.shrimps.delete(id); }
+    }
+    for (let i = this.flops.length - 1; i >= 0; i--) {
+      const F = this.flops[i], e = G.time - F.t0, g = F.f.group, rest = F.base.y + 0.75;
+      g.visible = zone === 'surface';
+      if (e < F.drop) {   // falling out of the sky
+        const k = e / F.drop;
+        g.position.set(F.base.x, rest + 20 * (1 - k * k), F.base.z);
+        F.f.update(time, 0.05, 1);
+        continue;
+      }
+      if (!F.landed) {    // SLAM
+        F.landed = true;
+        const at = F.base.clone(), d = cam.distanceTo(at);
+        fx.groundRing(at, 0xffffff, ITEMS.shrimp.radius + 1, 0.6, 0.12, 0.9);
+        fx.flare(at.clone().setY(at.y + 1), 0xdff4ff, 8, 0.25);
+        for (let k = 0; k < 26; k++) {
+          const a = k / 26 * Math.PI * 2;
+          fx.spawn({ tex: 'smoke', pos: at.clone().add(new THREE.Vector3(Math.cos(a) * 3, 0.5, Math.sin(a) * 3)), vel: new THREE.Vector3(Math.cos(a) * rand(6, 11), rand(1, 3), Math.sin(a) * rand(6, 11)), life: rand(0.9, 1.5), size: [1.5, 4.5], color: [0xffffff, 0xd8e2ee], opacity: [0.9, 0], drag: 2.2 });
+        }
+        fx.burst(at.clone().setY(at.y + 0.5), 20, { tex: 'soft', speed: [5, 10], life: [0.6, 1], size: [0.35, 0.15], color: 0xcfe9ff, gravity: 18, up: 0.6, floor: at.y });
+        sfx.thump(Math.max(0.2, 1 - d / 50)); sfx.splash(Math.max(0.2, 1 - d / 50));
+        fx.shake = Math.max(fx.shake, Math.max(0, 1 - d / 30) * 1.1);
+      }
+      const left = F.drop + F.time - e;
+      // flopping: hops of random height, rolling and twitching, the tail thrashing
+      F.hop += dt;
+      if (F.hop >= F.hopLen) {
+        F.hop = 0; F.hopLen = rand(0.45, 0.85); F.hopH = rand(0.5, 1.5);
+        if (g.visible && cam.distanceTo(g.position) < 40) {
+          sfx.thump(0.25);
+          fx.burst(F.base.clone().setY(F.base.y + 0.3), 6, { tex: 'smoke', speed: [2, 4], life: [0.6, 0.9], size: [1, 2.4], color: 0xeef3fa, opacity: [0.75, 0], drag: 2.5, up: 0.1, jitter: 4 });
+        }
+      }
+      const hk = F.hop / F.hopLen;
+      g.position.set(F.base.x, rest + Math.sin(hk * Math.PI) * F.hopH, F.base.z);
+      g.rotation.y = F.yaw + Math.sin(time * 5.3) * 0.12;
+      F.f.inner.rotation.z = Math.PI / 2 + Math.sin(time * 9) * 0.3;
+      F.f.inner.rotation.x = Math.sin(time * 6.1) * 0.12;
+      F.f.update(time, 0.2, 3.2);
+      if (left < 0.4) g.scale.setScalar(BOSS.length * Math.max(0.01, left / 0.4));   // poof
+      if (left <= 0) {
+        if (g.visible) fx.puff([F.base.x, F.base.y, F.base.z], 0xdff4ff);
+        this.scene.remove(g); g.traverse((o) => o.geometry?.dispose());
+        this.flops.splice(i, 1);
+      }
+    }
   }
 
   updatePond(dt, time, zone) {
@@ -414,17 +489,12 @@ export class LairView {
     this.g.fx.add(m, 0.6, (o, k) => { o.position.lerpVectors(from.clone().add(this.reef.position), target, k * k); o.material.opacity = 1 - k * 0.5; });
   }
 
-  // a flat ring of foam spreading out (tail whip, belly flop)
+  // a flat ring of foam spreading out (tail whip, belly flop), with bubbles and sand kicked up
   splashRing(at, color, radius) {
-    const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.2, 40), new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-    m.rotation.x = -Math.PI / 2; m.position.set(at.x + REEF.x, 0.1, at.z + REEF.z);
-    this.g.fx.add(m, 0.7, (o, k) => { o.scale.setScalar(1 + k * radius); o.material.opacity = 0.9 * (1 - k); });
-    for (let i = 0; i < 16; i++) {
-      const b = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true }));
-      const a = i / 16 * Math.PI * 2; b.position.set(at.x + REEF.x + Math.sin(a), 0.3, at.z + REEF.z + Math.cos(a));
-      const v = new THREE.Vector3(Math.sin(a) * 6, 3 + Math.random() * 3, Math.cos(a) * 6);
-      this.g.fx.add(b, 0.9, (o, k, dt) => { o.position.addScaledVector(v, dt); v.multiplyScalar(1 - dt * 1.5); o.material.opacity = 1 - k; });
-    }
+    const fx = this.g.fx, w = new THREE.Vector3(at.x + REEF.x, 0, at.z + REEF.z);
+    fx.groundRing(w, color, radius, 0.7, 0.15, 0.8);
+    fx.burst(w.clone().setY(0.4), 14, { tex: 'soft', speed: [3, 7], life: [0.6, 1.1], size: [0.35, 0.1], color: 0xe6fbff, opacity: [0.9, 0], drag: 1.5, gravity: -3, up: 0.5, jitter: radius * 0.3 });
+    fx.burst(w.clone().setY(0.3), 8, { tex: 'smoke', speed: [1.5, 3.5], life: [0.9, 1.4], size: [1, 3], color: 0xd8c49a, opacity: [0.6, 0], drag: 2, up: 0.2, jitter: radius * 0.3 });
   }
 
   // ---------- events from the host ----------
@@ -468,6 +538,7 @@ export class LairView {
       case 'bossHit': {
         if (!reef) break;
         this.boss.flash = 1;
+        fx.hitSpark(new THREE.Vector3(...m.p), m.n >= 20);
         fx.floatText(new THREE.Vector3(m.p[0], m.p[1] + 1.5, m.p[2]), `-${m.n}`, m.by === G.localId ? '#ffe14d' : '#ffffff');
         sfx.fishHit(m.by === G.localId ? 1 : 0.4);
         break;
@@ -503,12 +574,8 @@ export class LairView {
         this.scene.remove(b.g); this.bubbles.delete(m.id);
         if (!reef) break;
         sfx.bubblePop();
-        for (let i = 0; i < 12; i++) {
-          const d = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 5), new THREE.MeshBasicMaterial({ color: 0xe6fbff, transparent: true }));
-          d.position.copy(b.g.position);
-          const v = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize().multiplyScalar(4);
-          fx.add(d, 0.5, (o, k, dt) => { o.position.addScaledVector(v, dt); o.material.opacity = 1 - k; });
-        }
+        fx.burst(b.g.position.clone(), 16, { tex: 'soft', speed: [3, 6], life: [0.3, 0.6], size: [0.3, 0.05], color: 0xe6fbff, add: true });
+        fx.groundRing(b.g.position.clone().setY(b.g.position.y - 0.08), 0xbfefff, 2.2, 0.3, 0.2, 0.7);
         if (m.who) { const pl = G.players.get(m.who); if (pl) fx.floatText(new THREE.Vector3(pl.pos.x, pl.pos.y + 2.4, pl.pos.z), '🫧 ลอย!', '#bfefff'); }
         break;
       }
@@ -539,6 +606,15 @@ export class LairView {
         break;
       }
       case 'rod': this.startRod(m); break;
+      case 'shrimp': {   // the shrimp meat flying in an arc
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: itemTextures.shrimp, transparent: true, alphaTest: 0.1 }));
+        sp.scale.setScalar(0.8); sp.position.set(...m.p);
+        this.scene.add(sp);
+        this.shrimps.set(m.id, { sp, v: new THREE.Vector3(...m.v), t: 0 });
+        sfx.whoosh(0.4);
+        break;
+      }
+      case 'bigFish': this.startFlop(m); break;
       case 'rodBite': {
         const r = this.rods.get(m.id);
         if (r) r.bite = new THREE.Vector3(...m.p);

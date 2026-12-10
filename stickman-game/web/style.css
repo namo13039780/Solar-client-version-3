@@ -147,3 +147,5 @@ body.pc .rb.rodclaim { bottom: 48px; right: 112px; pointer-events: none; }
 #adminItems button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; margin: 0; border-radius: 10px; background: rgba(255,255,255,.1); font-size: 11px; line-height: 1.1; }
 #adminItems img { width: 36px; height: 36px; object-fit: contain; }
 #admin .heal { width: 100%; margin-top: 8px; background: rgba(60,170,90,.6); }
+#admin .nocd { width: 100%; margin-top: 6px; background: rgba(90,110,200,.6); }
+#admin .nocd.on { background: rgba(230,150,30,.8); }
