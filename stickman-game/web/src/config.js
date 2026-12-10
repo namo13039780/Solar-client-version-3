@@ -9,6 +9,7 @@ import clipperImg from '../assets/clipper.png';
 import swordImg from '../assets/sword.png';
 import rifleImg from '../assets/rifle.png';
 import kingImg from '../assets/king.png';
+import rodImg from '../assets/rod.png';
 export { default as swordSound } from '../assets/sword-swing.mp3';
 export { default as nukeSiren } from '../assets/nuke-siren.mp3';   // first 20 s of the siren
 export { default as rifleShot } from '../assets/rifle-shot.mp3';
@@ -27,7 +28,7 @@ export const RADIUS = 0.4;
 export const HEIGHT = 1.8;
 export const ARENA = 44;                 // half size of the play area
 export const RESPAWN_TIME = 3;
-export const MAP_TIME = 600;              // each map lasts 10 minutes
+export const MAP_TIME = 900;              // each map lasts 15 minutes
 export const VOTE_TIME = 30;              // voting for the next map opens in the last 30 s
 
 export const PUNCH = { damage: 10, range: 1.9, cooldown: 0.45, knock: 6 };
@@ -83,6 +84,12 @@ export const ITEMS = {
     pawnTime: 25, punchBonus: 30,
     desc: 'ทุกคนกลายเป็นเบี้ย 25 วิ เดินกับกระโดดได้อย่างเดียว ต่อยเบี้ยแรงขึ้น +30',
   },
+  rod: {
+    // limited: only people who hit SCP-5650 before can get it (2% on respawn, or 2 sure claims a day).
+    // A giant fish comes head-first out of a cloud, grabs one random person, takes them up and eats them.
+    name: 'เบ็ดตกปลา', img: rodImg, cooldown: 75, chance: 0.02, dailyClaims: 2, limited: true,
+    desc: 'ลิมิเต็ด: ปลายักษ์ลงมาจากเมฆ กินคนแบบสุ่ม 1 คน',
+  },
   nuke: {
     name: 'นิวเคลียร์', img: nukeImg, cooldown: 80, chance: 0.05,
     riseTime: 1.4, hangTime: 0.5, fallTime: 0.6, height: 30, flash: 2,
@@ -90,6 +97,24 @@ export const ITEMS = {
   },
 };
 export const ITEM_KEYS = Object.keys(ITEMS);
+
+// timeline of the fishing rod's giant fish (seconds after the cast), shared by host and clients
+export const ROD_T = { cloud: 0.8, dive: 2.4, bite: 3.3, gulp: 4.9, end: 5.8, height: 32 };
+
+// the frozen pond on the Christmas map and SCP-5650 underneath it
+export const POND = { breakCooldown: 300, wait: 15, minPlayers: 2 };
+export const BOSS = {
+  name: 'SCP-5650', hp: 1000, length: 14, y: 2.5,     // swims with its body centre 2.5 m up
+  fightTime: 600, lives: 2,                            // 10 minutes, then the beam; 2 deaths each
+  halfWidth: 0.85, head: 6.2, tail: 4.6,               // body: from 6.2 m in front of its centre to 4.6 m behind
+  speed: 3.2,
+  swipe: { damage: 20, radius: 9, windup: 0.9, time: 1.7 },
+  bubbles: { damage: 8, count: 6, speed: 5.5, radius: 1.3, time: 3 },
+  flop: { damage: 15, radius: 6, rise: 1.2, fall: 0.45, time: 3.2, height: 11 },
+  kiss: { damage: 10, range: 14, pull: 7, time: 3.4, smooch: 2.6 },
+  sardines: { damage: 6, count: 3, radius: 1.6, warn: 1.1, time: 3 },
+  beam: { charge: 2.6, fire: 1.6, time: 4.6 },
+};
 
 // the tractor: falls from the sky when a map starts, anyone can drive it
 export const TRACTOR = {

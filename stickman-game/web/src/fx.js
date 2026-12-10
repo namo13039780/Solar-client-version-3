@@ -77,6 +77,23 @@ function noise(dur, vol = 0.5, cutoff = 800) {
 export const sfx = {
   boom: (vol = 1) => { noise(0.9, 0.9 * vol, 600); tone(70, 0.6, 'sine', 0.5 * vol, 0, 30); },
   punch: () => noise(0.12, 0.4, 1500),
+  // SCP-5650 and the frozen pond
+  splash: (vol = 1) => { noise(0.6, 0.5 * vol, 1800); tone(180, 0.3, 'sine', 0.12 * vol, 0, 60); },
+  crack: (vol = 1) => { noise(0.08, 0.6 * vol, 5000); noise(0.25, 0.35 * vol, 2500); tone(900, 0.15, 'square', 0.05 * vol, 0.05, 300); },
+  freeze: () => { for (let i = 0; i < 6; i++) tone(1200 + i * 260, 0.25, 'sine', 0.06, i * 0.05, 2400 + i * 200); },
+  bubblePop: (vol = 1) => { tone(700, 0.08, 'sine', 0.25 * vol, 0, 1600); noise(0.05, 0.2 * vol, 4000); },
+  burp: () => { tone(110, 0.5, 'sawtooth', 0.12, 0, 70); tone(90, 0.4, 'square', 0.05, 0.1, 60); },
+  kiss: () => { tone(500, 0.12, 'sine', 0.2, 0, 1400); tone(900, 0.18, 'sine', 0.15, 0.12, 300); noise(0.06, 0.3, 3000); },
+  suck: () => { noise(1.8, 0.25, 900); tone(200, 1.8, 'sine', 0.05, 0, 500); },
+  whoosh: (vol = 1) => { noise(0.35, 0.45 * vol, 1200); },
+  thump: (vol = 1) => { noise(0.4, 0.8 * vol, 400); tone(60, 0.5, 'sine', 0.5 * vol, 0, 30); },
+  fishHit: (vol = 1) => { tone(160, 0.1, 'square', 0.1 * vol, 0, 90); noise(0.08, 0.25 * vol, 1200); },
+  beamCharge: () => { tone(120, 2.5, 'sawtooth', 0.08, 0, 900); tone(240, 2.5, 'sine', 0.06, 0, 1800); },
+  beam: () => { noise(1.6, 0.7, 2500); tone(90, 1.6, 'sawtooth', 0.18, 0, 70); },
+  fanfare: () => { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i === 5 ? 0.6 : 0.18, 'triangle', 0.18, i * 0.15)); },
+  chomp: () => { noise(0.15, 0.7, 900); tone(140, 0.2, 'square', 0.15, 0, 60); },
+  fishGulp: () => { tone(300, 0.25, 'sine', 0.25, 0, 90); tone(200, 0.3, 'sine', 0.2, 0.25, 70); },
+  thunder: () => { noise(1.4, 0.6, 300); },
   hatch: (vol = 1) => { tone(330, 0.3, 'square', 0.1 * vol, 0, 160); tone(500, 0.25, 'triangle', 0.08 * vol, 0.12, 260); noise(0.15, 0.25 * vol, 3000); },   // metal lid clang
   hit: () => tone(220, 0.15, 'square', 0.12, 0, 110),
   horn: (vol = 1) => { tone(330, 0.5, 'square', 0.12 * vol); tone(415, 0.5, 'square', 0.1 * vol); tone(330, 0.6, 'square', 0.12 * vol, 0.6); tone(415, 0.6, 'square', 0.1 * vol, 0.6); },

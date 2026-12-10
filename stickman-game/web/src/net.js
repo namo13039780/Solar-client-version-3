@@ -7,6 +7,9 @@ import { PEER_PREFIX, PEER_OPTIONS, COLORS, VERSION } from './config.js';
 // player-chosen text is untrusted: no control characters or markup, max 12 chars
 const cleanName = (n) => String(n ?? '').replace(/[\u0000-\u001f\u007f<>&"'`]/g, '').trim().slice(0, 12) || 'Player';
 
+// the fishing rod is unlocked on this device once you have hit SCP-5650 (see main.js)
+export const rodUnlocked = () => { try { return localStorage.getItem('rodUnlocked') === '1'; } catch (e) { return false; } };
+
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const makeCode = () => Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
 
@@ -29,7 +32,7 @@ export class HostNet {
     try { for (const n of JSON.parse(localStorage.getItem('whitelist') || '[]')) this.server.whitelist.add(String(n)); } catch (e) { /* bad data */ }
     this.server.onWhitelist = (names) => { try { localStorage.setItem('whitelist', JSON.stringify(names)); } catch (e) { /* storage off */ } };
     this.code = '';
-    this.server.addPlayer(this.localId, name, color);
+    this.server.addPlayer(this.localId, name, color).rod = rodUnlocked();
     for (let i = 0; i < bots; i++) this.server.addBot();
     this.timer = setInterval(() => this.server.tick(1 / 30), 1000 / 30);
     if (online) this.open(0);
@@ -62,7 +65,7 @@ export class HostNet {
           if (this.conns.size >= 7) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 500); return; }
           this.conns.set(conn.peer, conn);
           conn.send({ t: 'welcome', id: conn.peer, code: this.code });
-          this.server.addPlayer(conn.peer, name, COLORS.includes(m.color) ? m.color : COLORS[0]);
+          this.server.addPlayer(conn.peer, name, COLORS.includes(m.color) ? m.color : COLORS[0]).rod = m.rod === 1;
         } else if (this.conns.has(conn.peer)) {
           this.server.onMessage(conn.peer, m);
         }
@@ -107,7 +110,7 @@ export class ClientNet {
       const conn = peer.connect(PEER_PREFIX + this.code, { serialization: 'json', reliable: true });
       this.conn = conn;
       const timeout = setTimeout(() => { if (!this.localId) onStatus?.('error', 'เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง'); }, 15000);
-      conn.on('open', () => conn.send({ t: 'hello', name, color, v: VERSION }));
+      conn.on('open', () => conn.send({ t: 'hello', name, color, v: VERSION, rod: rodUnlocked() ? 1 : 0 }));
       conn.on('data', (m) => {
         if (m.t === 'welcome') { clearTimeout(timeout); this.localId = m.id; onStatus?.('ready', this.code); }
         else if (m.t === 'full') onStatus?.('error', 'ห้องเต็มแล้ว');

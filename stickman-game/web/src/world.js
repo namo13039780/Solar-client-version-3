@@ -14,9 +14,29 @@ export const BUNKER = { x: 0, z: 120, w: 24, d: 16, h: 4.5 };
 export const BUNKER_EXIT = { x: 0, z: BUNKER.z + BUNKER.d / 2 - 1.2 };   // the ladder up
 export const HATCH_TOP = 0.25;
 export function inBunker(x, z) { return Math.abs(x - BUNKER.x) < BUNKER.w / 2 + 4 && Math.abs(z - BUNKER.z) < BUNKER.d / 2 + 4; }
+// SCP-5650's lair: a big round underwater arena under the Christmas pond, also outside the arena.
+export const REEF = { x: 0, z: -150, r: 26 };
+export function inReef(x, z) { return Math.hypot(x - REEF.x, z - REEF.z) < REEF.r + 8; }
+// which part of the world a spot is in: the bunker and the reef are closed off from the surface
+export function zoneAt(x, z) { return inBunker(x, z) ? 'bunker' : inReef(x, z) ? 'reef' : 'surface'; }
+// the frozen pond of the current map (or null): { x, z, r }
+export function pond() { return MAPS[mapIndex].pond || null; }
+export function inPond(x, z, extra = 0) { const p = pond(); return !!p && Math.hypot(x - p.x, z - p.z) < p.r + extra; }
+function buildReef() {
+  const b0 = BOXES.length;
+  // a few rocks to hide behind (drawn as rocks, the colliders are boxes)
+  for (let k = 0; k < 5; k++) {
+    const a = k / 5 * Math.PI * 2 + 0.4, x = REEF.x + Math.sin(a) * 16, z = REEF.z + Math.cos(a) * 16;
+    box(x, z, 2.6, 2.6, 1.7, '#5b6b78', 0, { hidden: true }); prop('rock', x, z, { s: 1.6, reef: true });
+  }
+  for (let i = b0; i < BOXES.length; i++) BOXES[i].reef = true;
+}
 let shelterRoof = '#c0392b', shelterPost = '#7a5230';
 
-function box(x, z, w, d, h, color, y = 0) { BOXES.push({ x, z, w, d, h, y, color }); }
+export const PROPS = [];      // client-only decorations { type, x, z, ... } (their colliders are hidden boxes)
+function box(x, z, w, d, h, color, y = 0, opts) { BOXES.push({ x, z, w, d, h, y, color, ...opts }); }
+function gift(x, z, w, d, h, color, ribbon, y = 0) { box(x, z, w, d, h, color, y, { ribbon }); }
+function prop(type, x, z, o) { PROPS.push({ type, x, z, ...o }); }
 function tree(x, z) { TREES.push([x, z]); box(x, z, 0.8, 0.8, 3, MAPS[mapIndex].trunk || '#6b4423'); }
 function shelter(x, z) {
   SHELTERS.push([x, z]);
@@ -49,30 +69,49 @@ function mirror4(fn) { for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1
 
 export const MAPS = [
   {
-    name: 'สนามโรงเรียน', emoji: '🏫', sky: 0x8fd3ff, ground: ['#5fbf4a', '#57b043'], outside: 0x3f8a33, leaves: 'round',
-    hatches: [[13, 18], [-21, 6], [6, -21]],
+    // the old school field, snowed in for Christmas: a giant tree in the middle, gift-box towers,
+    // candy canes with fairy lights, snowmen, a sleigh and a frozen pond with SCP-5650 under it
+    name: 'ลานคริสต์มาส', emoji: '🎄', sky: 0xc6daf0, ground: ['#f4f8fc', '#e9f0f7'], outside: 0xdde7f1, leaves: 'xmas',
+    roof: '#f6f1ea', post: '#8b5a2b', trunk: '#5b3a1e', fog: 80, snow: true, fence: 0xd94040,
+    pond: { x: 0, z: 25, r: 7 },
+    hatches: [[20, 22], [-22, -1], [2, -22]],
     build() {
-      box(0, 0, 10, 10, 2, '#8a8f99');
-      for (let i = 0; i < 4; i++) {
-        const h = 1.6 - 0.4 * i, o = 5 + 0.4 + 0.8 * i;
-        box(0, o, 4, 0.8, h, '#a3a8b2'); box(0, -o, 4, 0.8, h, '#a3a8b2');
-        box(o, 0, 0.8, 4, h, '#a3a8b2'); box(-o, 0, 0.8, 4, h, '#a3a8b2');
-      }
-      box(0, 0, 3, 3, 1.2, '#6d727c', 2);
+      // the giant Christmas tree on a snowy plinth; you can stand under its lowest branches
+      box(0, 0, 10, 10, 0.4, '#ffffff');
+      box(0, 0, 1.6, 1.6, 14, '#5b3a1e', 0.4, { hidden: true });
+      box(0, 0, 6, 6, 3, '#1f6b3a', 2.6, { hidden: true }); box(0, 0, 4.4, 4.4, 3, '#1f6b3a', 5.6, { hidden: true });
+      box(0, 0, 3, 3, 3, '#1f6b3a', 8.6, { hidden: true });
+      prop('bigtree', 0, 0);
+      for (const [x, z, w, d, h, c, r] of [[3.4, 2.4, 1.4, 1.4, 1.2, '#d62d2d', '#ffd54a'], [-3.2, 3.2, 1.8, 1.2, 1, '#2f9e4f', '#ffffff'],
+        [2.9, -3.3, 1.2, 1.2, 1.5, '#3d6fd8', '#ffffff'], [-3.5, -2.6, 1.6, 1.6, 1.2, '#f2b632', '#d62d2d'], [0.4, 4, 1, 1, 0.8, '#b04ad6', '#ffd54a']]) gift(x, z, w, d, h, c, r, 0.4);
+      // gift-box towers in the corners, with smaller gifts to climb them
       mirror4((sx, sz) => {
-        const cx = sx * 28, cz = sz * 28;
-        box(cx, cz, 8, 8, 3, '#b5835a');
-        box(cx - sx * 5, cz, 2, 2, 1, '#d9a066');
-        box(cx - sx * 5, cz - sz * 2.2, 2, 2, 2, '#c98f55');
+        const cx = sx * 28, cz = sz * 28, c = sx > 0 ? (sz > 0 ? '#d62d2d' : '#2f9e4f') : (sz > 0 ? '#3d6fd8' : '#f2b632');
+        gift(cx, cz, 8, 8, 3, c, '#ffffff');
+        gift(cx, cz, 3.4, 3.4, 1.6, '#ffffff', c, 3);
+        gift(cx - sx * 5, cz, 2, 2, 1, '#2f9e4f', '#ffd54a');
+        gift(cx - sx * 5, cz - sz * 2.2, 2, 2, 2, '#d62d2d', '#ffffff');
       });
-      for (const [x, z] of [[12, 5], [14, 5], [13, 7], [-12, -6], [-15, 10], [8, -15], [-6, 18], [20, -8], [-20, -18], [17, 18], [-25, 3], [26, 0], [3, 26], [-3, -26]]) box(x, z, 1.6, 1.6, 1.2, '#d9a066');
-      box(13, 6, 1.6, 1.6, 1.2, '#c98f55', 1.2);
-      box(-14, 0, 1, 8, 1.4, '#9aa0a8'); box(14, -2, 1, 6, 1.4, '#9aa0a8');
-      box(0, 16, 8, 1, 1.4, '#9aa0a8'); box(0, -16, 8, 1, 1.4, '#9aa0a8');
-      for (const [x, z] of [[-34, 12], [-34, -12], [34, 12], [34, -10], [10, 36], [-12, 36], [12, -36], [-10, -36], [-22, 24], [22, -24]]) tree(x, z);
-      for (const [x, z] of [[-22, -32], [22, 34], [-38, 0], [38, 2]]) shelter(x, z);
-      decor(0, 22, ARENA * 2, 6, '#555a60');                                     // road
-      for (let i = -ARENA + 2; i < ARENA; i += 6) decor(i, 22, 3, 0.3, '#ffffff');
+      const gc = [['#d62d2d', '#ffd54a'], ['#2f9e4f', '#ffffff'], ['#3d6fd8', '#ffd54a'], ['#f2b632', '#d62d2d'], ['#b04ad6', '#ffffff']];
+      [[12, 5], [14, 5], [13, 7], [-12, -6], [-15, 10], [8, -15], [-6, 16], [20, -8], [-20, -18], [17, 15], [-25, 3], [26, 0], [-3, -26], [11, -30]]
+        .forEach(([x, z], i) => gift(x, z, 1.6, 1.6, 1.2, gc[i % 5][0], gc[i % 5][1]));
+      gift(13, 6, 1.6, 1.6, 1.2, '#ffffff', '#d62d2d', 1.2);
+      // snow banks to hide behind
+      box(-14, 0, 1.2, 8, 1.4, '#f7fbff'); box(14, -2, 1.2, 6, 1.4, '#f7fbff'); box(0, -16, 8, 1.2, 1.4, '#f7fbff');
+      // candy canes in a ring, fairy lights strung between them
+      for (let k = 0; k < 8; k++) {
+        const a = (k + 0.5) / 8 * Math.PI * 2, x = Math.sin(a) * 12, z = Math.cos(a) * 12;
+        box(x, z, 0.5, 0.5, 3.2, '#ffffff', 0, { hidden: true }); prop('cane', x, z, { ry: a });
+      }
+      prop('lights', 0, 0, { r: 12, n: 8, h: 3 });
+      // snowmen
+      for (const [x, z] of [[9, -9], [-10, 9], [-24, -10], [23, 9], [-8, -34], [32, -18]]) {
+        box(x, z, 1.3, 1.3, 2.3, '#ffffff', 0, { hidden: true }); prop('snowman', x, z, { ry: Math.atan2(-x, -z) });
+      }
+      box(-31, 12, 2.2, 4.4, 1.5, '#c62828', 0, { hidden: true }); prop('sleigh', -31, 12);   // Santa's sleigh
+      for (const [x, z] of [[-34, 22], [-36, -14], [35, 14], [34, -10], [12, 37], [-14, 37], [13, -37], [-10, -38], [-22, 27], [22, -26], [36, 32], [-36, -30]]) tree(x, z);
+      for (const [x, z] of [[-22, -33], [24, 36], [-39, 0], [39, 2]]) shelter(x, z);   // gingerbread huts (shade)
+      decor(0, 25, 18, 18, '#dfe9f3');                                           // trodden snow around the pond
     },
   },
   {
@@ -157,12 +196,13 @@ export const MAPS = [
 export let mapIndex = 0;
 export function setMap(i) {
   mapIndex = ((i % MAPS.length) + MAPS.length) % MAPS.length;
-  BOXES.length = 0; TREES.length = 0; SHELTERS.length = 0; DECOR.length = 0; HATCHES.length = 0;
+  BOXES.length = 0; TREES.length = 0; SHELTERS.length = 0; DECOR.length = 0; HATCHES.length = 0; PROPS.length = 0;
   const m = MAPS[mapIndex];
   shelterRoof = m.roof || '#c0392b'; shelterPost = m.post || '#7a5230';
   m.build();
   for (const [x, z] of m.hatches) { HATCHES.push([x, z]); box(x, z, 2.4, 2.4, HATCH_TOP, '#59606a'); }
   buildBunker();
+  buildReef();
 }
 setMap(0);
 
@@ -218,6 +258,11 @@ export function stepBody(b, dt) {
     if (b.p.y - g < 0.02) { b.p.y = g; b.v.y = 0; b.onGround = true; }
   }
   if (inBunker(b.p.x, b.p.z)) return;   // the bunker's own walls keep you in
+  if (inReef(b.p.x, b.p.z)) {           // the reef is round: keep inside its rim
+    const dx = b.p.x - REEF.x, dz = b.p.z - REEF.z, d = Math.hypot(dx, dz), lim = REEF.r - (b.r || RADIUS);
+    if (d > lim) { b.p.x = REEF.x + dx / d * lim; b.p.z = REEF.z + dz / d * lim; }
+    return;
+  }
   const lim = ARENA - (b.r ? b.r - RADIUS : 0);
   b.p.x = Math.max(-lim, Math.min(lim, b.p.x));
   b.p.z = Math.max(-lim, Math.min(lim, b.p.z));

@@ -117,3 +117,17 @@ body.pawn .rb.atk, body.pawn .rb.item, body.pawn .rb.scope, body.pawn .rb.crouch
   .screen .logo + .panel { margin: 14px auto 16px; }
 }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* SCP-5650 boss bar (only in the reef) and the daily fishing rod button */
+#bossBar { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); width: min(420px, 60vw); z-index: 6; text-align: center; color: #fff; font-weight: 800; text-shadow: 0 1px 3px #000; pointer-events: none; }
+#bossBar .bn { font-size: 15px; margin-bottom: 3px; }
+#bossBar .bw { position: relative; height: 16px; border-radius: 8px; background: rgba(0,0,0,0.55); border: 2px solid rgba(255,255,255,0.8); overflow: hidden; }
+#bossHp { height: 100%; width: 100%; background: linear-gradient(#ffb15c, #e0521f); transition: width 0.2s; }
+#bossHpText { position: absolute; inset: 0; font-size: 12px; line-height: 13px; }
+#bossLives { font-size: 13px; margin-top: 3px; }
+#bossTime { font-size: 12px; opacity: 0.9; margin-left: 6px; }
+.rb.rodclaim { right: 196px; bottom: 182px; width: 62px; height: 62px; font-size: 26px; background: rgba(40,120,200,0.75); }
+.rb.rodclaim span { display: block; font-size: 10px; line-height: 1; }
+body.pc .rb.rodclaim { bottom: 48px; right: 112px; pointer-events: none; }
+/* the feed stays readable over the bright snow */
+#feed > div { display: table; background: rgba(0,0,0,.32); padding: 1px 7px; border-radius: 7px; margin-bottom: 2px; }

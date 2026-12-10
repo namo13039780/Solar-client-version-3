@@ -1,10 +1,14 @@
 // Client: menu, input (touch + keyboard), local movement, rendering and HUD.
 import * as THREE from 'three';
-import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA, VOTE_TIME, HEIGHT, VERSION, RELEASE_API, TRACTOR } from './config.js';
-import { BOXES, TREES, DECOR, MAPS, setMap, mapIndex, stepBody, raycast, surfaceColor, pushOutOfTractor, groundAt, inBunker, HATCHES, BUNKER, BUNKER_EXIT, HATCH_TOP } from './world.js';
+import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA, VOTE_TIME, HEIGHT, VERSION, RELEASE_API, TRACTOR, BOSS, POND } from './config.js';
+import { BOXES, TREES, DECOR, MAPS, setMap, mapIndex, stepBody, raycast, surfaceColor, pushOutOfTractor, groundAt, inBunker, HATCHES, BUNKER, BUNKER_EXIT, HATCH_TOP, zoneAt, pond, inPond, PROPS } from './world.js';
+import { LairView } from './lairView.js';
+import { pushOutOfFish } from './boss.js';
+import { makeProp, giftMaterial, bow, xmasPine, blink } from './props.js';
+import { rodUnlocked } from './net.js';
 import { makeTractor } from './tractor.js';
 import { makeRifle } from './rifle.js';
-import { nukeHeight } from './server.js';
+import { nukeHeight, eatRise } from './server.js';
 import { Stickman, itemTextures } from './stickman.js';
 import { Effects, sfx, unlockAudio, engineSound } from './fx.js';
 import { HostNet, ClientNet } from './net.js';
@@ -15,6 +19,12 @@ const $ = (id) => document.getElementById(id);
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault());
 // PC = a mouse and no touch screen: mouse-look controls and no on-screen joystick
+// fishing rod claims used today on this device ({ d: date, n: used })
+function rodClaims() {
+  const d = new Date().toLocaleDateString('en-CA');
+  try { const c = JSON.parse(localStorage.getItem('rodClaims') || 'null'); if (c && c.d === d) return c; } catch (e) { /* bad data */ }
+  return { d, n: 0 };
+}
 const isPC = !matchMedia('(pointer: coarse)').matches && !('ontouchstart' in window);
 if (isPC) document.body.classList.add('pc');
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -103,6 +113,9 @@ class Game {
     this.initScene();
     this.initInput();
     this.fx = new Effects(this.scene);
+    this.pd = null; this.bs = null; this.eatAnim = null; this.zone = 'surface';   // pond / boss snapshots
+    this.lair = new LairView(this);
+    this.lair.buildPond(this.surfaceGroup);
     this.tractor = { obj: makeTractor(), pos: new THREE.Vector3(), ry: 0, rx: 0, rz: 0, speed: 0, ready: false };
     this.tractor.obj.visible = false;
     this.scene.add(this.tractor.obj);
@@ -168,6 +181,7 @@ class Game {
     s.add(g);
     s.background = new THREE.Color(m.sky);
     s.fog = new THREE.Fog(m.sky, m.fog || 60, (m.fog || 60) + 70);
+    this.mapSky = m.sky; this.mapFog = m.fog || 60;
     const flat = (w, d, mat, x, y, z) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat); p.rotation.x = -Math.PI / 2; p.position.set(x, y, z); p.receiveShadow = true; g.add(p); return p; };
 
     // checkered ground so movement is readable
@@ -211,14 +225,16 @@ class Game {
       const tag = new THREE.Sprite(tagMat); tag.scale.set(2, 0.58, 1); tag.position.set(x0 + 1.25, 2.4, z0 + 1.25); sg.add(tag);
     }
 
-    const fenceMat = new THREE.MeshLambertMaterial({ color: i === 4 ? 0x2b2222 : 0xffffff });
+    const fenceMat = new THREE.MeshLambertMaterial({ color: m.fence || (i === 4 ? 0x2b2222 : 0xffffff) });
     for (const [w, d, px, pz] of [[ARENA * 2, 0.3, 0, ARENA + 0.6], [ARENA * 2, 0.3, 0, -ARENA - 0.6], [0.3, ARENA * 2, ARENA + 0.6, 0], [0.3, ARENA * 2, -ARENA - 0.6, 0]]) {
       const f = new THREE.Mesh(new THREE.BoxGeometry(w, 1, d), fenceMat); f.position.set(px, 0.5, pz); g.add(f);
     }
     const geo = new THREE.BoxGeometry(1, 1, 1), mats = {};
     for (const b of BOXES) {
-      const mt = mats[b.color] || (mats[b.color] = new THREE.MeshLambertMaterial({ color: b.color }));
+      if (b.hidden) continue;   // colliders of props that are drawn their own way
+      const mt = b.ribbon ? giftMaterial(b.color, b.ribbon) : mats[b.color] || (mats[b.color] = new THREE.MeshLambertMaterial({ color: b.color }));
       const mesh = new THREE.Mesh(geo, mt);
+      if (b.ribbon) { const bw = bow(b.ribbon, Math.min(2.2, 0.6 + Math.min(b.w, b.d) * 0.35)); bw.position.set(b.x, b.y + b.h, b.z); sg.add(bw); }
       mesh.scale.set(b.w, b.h, b.d); mesh.position.set(b.x, b.y + b.h / 2, b.z);
       mesh.castShadow = !b.bunker; mesh.receiveShadow = true;
       (b.bunker ? bg : sg).add(mesh);
@@ -226,7 +242,9 @@ class Game {
     // tree tops in the map's style
     for (const [tx, tz] of TREES) {
       const t = new THREE.Group(); t.position.set(tx, 0, tz); g.add(t);
-      if (m.leaves === 'round') {
+      if (m.leaves === 'xmas') {
+        t.add(xmasPine());
+      } else if (m.leaves === 'round') {
         const l = new THREE.Mesh(new THREE.IcosahedronGeometry(2.2, 0), new THREE.MeshLambertMaterial({ color: 0x2f8f3a })); l.position.y = 4.2; t.add(l);
       } else if (m.leaves === 'palm') {
         const lm = new THREE.MeshLambertMaterial({ color: 0x3fa34d });
@@ -243,6 +261,15 @@ class Game {
       }
       t.traverse(o => { if (o.isMesh) o.castShadow = true; });
     }
+    for (const p of PROPS) {   // Christmas tree, candy canes, snowmen... (the reef's own are drawn by LairView)
+      if (p.reef) continue;
+      const o = makeProp(p);
+      if (!o) continue;
+      o.position.set(p.x, 0, p.z);
+      o.traverse(c => { if (c.isMesh) c.castShadow = true; });
+      sg.add(o);
+    }
+    this.lair?.buildPond(sg);
   }
 
   // ---------- input ----------
@@ -300,6 +327,7 @@ class Game {
     btn($('bScope'), () => this.toggleScope());
     btn($('bCrouch'), () => this.toggleCrouch());
     btn($('bCar'), () => this.toggleCar());
+    btn($('bRod'), () => this.claimRod());
     btn($('bView'), () => { this.fps = !this.fps; localStorage.setItem('view', this.fps ? 'fp' : 'tp'); });
 
     addEventListener('keydown', (e) => {
@@ -310,6 +338,7 @@ class Game {
       if (e.code === 'KeyE' || e.code === 'KeyK') this.action('use');
       if (e.code === 'KeyC' || e.code === 'ControlLeft') this.toggleCrouch();
       if (e.code === 'KeyG') this.toggleCar();
+      if (e.code === 'KeyH') this.claimRod();
       if (e.code === 'KeyV') { this.fps = !this.fps; localStorage.setItem('view', this.fps ? 'fp' : 'tp'); }
       const n = '12345'.indexOf(e.key);
       if (n >= 0 && this.vote) { this.myVote = n; this.net.send({ t: 'vote', m: n }); this.lastVoteKey = ''; }   // vote with 1-5
@@ -474,6 +503,7 @@ class Game {
         this.mapTime = m.mt; this.vote = m.vote;
         this.applySnap(m.ps);
         this.trS = m.tr || null;
+        this.pd = m.pd || null; this.bs = m.bs || null;
         break;
       case 'veh':
         this.driving = !!m.on;
@@ -502,7 +532,14 @@ class Game {
         this.net.close();
         setTimeout(() => location.reload(), 5000);
         break;
-      case 'newItem': this.showCenter(`ได้ไอเทมใหม่: ${ITEMS[m.item].name}!`, 2.5); break;
+      case 'newItem':
+        this.showCenter(`ได้ไอเทมใหม่: ${ITEMS[m.item].name}!`, 2.5);
+        if (m.claim) { const c = rodClaims(); c.n++; try { localStorage.setItem('rodClaims', JSON.stringify(c)); } catch (e) { /* storage off */ } }
+        break;
+      case 'unlock':
+        try { localStorage.setItem('rodUnlocked', '1'); } catch (e) { /* storage off */ }
+        setTimeout(() => this.showCenter('🎣 ปลดล็อคอาวุธลิมิเต็ด: เบ็ดตกปลา!\nสุ่มได้ 2% ตอนเกิดใหม่ • กดขอเบ็ดได้วันละ 2 ครั้ง', 5), 2500);
+        break;
       case 'feed':
         this.feed.unshift({ msg: m.msg, until: this.time + 5 });
         this.feed.length = Math.min(this.feed.length, 5);
@@ -512,6 +549,8 @@ class Game {
   }
 
   onFx(m) {
+    if (this.lair.onFx(m, this.zone)) return;
+    if (m.k === 'center') { if (m.id === this.localId) this.showCenter(m.s, m.sec || 3); return; }
     const cam = this.camera.position;
     const pl = this.players.get(m.id);
     const head = pl ? new THREE.Vector3(pl.pos.x, pl.pos.y + 2.2, pl.pos.z) : null;
@@ -574,7 +613,7 @@ class Game {
         // the bomb lands in front of the thrower so they get to watch the mushroom cloud
         const ry = pl ? pl.ry : 0;
         this.fx.nukeBoom([m.p[0] + Math.sin(ry) * 22, m.p[1], m.p[2] + Math.cos(ry) * 22]);
-        if (inBunker(this.body.p.x, this.body.p.z)) {   // underground: only the rumble gets through
+        if (this.zone !== 'surface') {   // underground / underwater: only the rumble gets through
           this.fx.shake = Math.max(this.fx.shake, 1.2); sfx.boom(0.6);
           break;
         }
@@ -616,6 +655,18 @@ class Game {
 
   showCenter(msg, sec) { this.centerMsg = msg; this.centerUntil = this.time + sec; }
 
+  flashScreen(color, sec) {
+    const f = $('flash');
+    f.style.background = color; f.style.transition = 'none'; f.style.opacity = '0.9';
+    setTimeout(() => { f.style.transition = 'opacity 0.8s'; f.style.opacity = '0'; setTimeout(() => { f.style.background = ''; }, 900); }, sec * 1000);
+  }
+
+  // ask the host for today's sure fishing rod (2 a day once unlocked)
+  claimRod() {
+    if (!this.net || !this.me || this.me.dead || !rodUnlocked() || this.me.it === 'rod' || rodClaims().n >= ITEMS.rod.dailyClaims) return;
+    this.net.send({ t: 'claimRod' });
+  }
+
   // ---------- per-frame ----------
   loop() {
     requestAnimationFrame(this.loop);
@@ -624,6 +675,8 @@ class Game {
     this.updateLocal(dt);
     this.updateTractor(dt);
     this.updatePlayers(dt);
+    this.lair.update(dt, this.time, this.zone);
+    blink(this.time);
     this.fx.update(dt);
     this.updateCamera(dt);
     this.updateHud();
@@ -649,13 +702,18 @@ class Game {
     if (this.crouch && this.jumpQueued) { this.crouch = false; this.jumpQueued = false; }   // jump = stand up
 
     const grabbed = me.gb && this.time - this.launchedAt > 0.6;
-    if (this.nukeAnim && !me.dead) {
+    if (this.eatAnim && !me.dead) {   // in the giant fish's mouth, going up
+      const e = this.time - this.eatAnim.t0, [x0, y0, z0] = this.eatAnim.base;
+      b.p.x = x0; b.p.z = z0; b.p.y = y0 + eatRise(e);
+      b.v.x = b.v.y = b.v.z = 0; this.mv = 0;
+      if (e > 4) this.eatAnim = null;
+    } else if (this.nukeAnim && !me.dead) {
       const e = this.time - this.nukeAnim.t0;
       b.p.y = this.nukeAnim.y0 + nukeHeight(e, ITEMS.nuke);
       b.v.x = b.v.y = b.v.z = 0; this.mv = 0;
       if (e >= this.nukeAnim.total) { b.p.y = this.nukeAnim.y0; this.nukeAnim = null; }
     } else if (me.dead) {
-      this.nukeAnim = null;
+      this.nukeAnim = null; this.eatAnim = null;
       b.v.x = b.v.z = 0; this.mv = 0;
       if (this.driving) { this.driving = false; delete b.r; delete b.step; }
     } else if (this.driving) {
@@ -714,9 +772,18 @@ class Game {
         let d = want - this.ry; d = Math.atan2(Math.sin(d), Math.cos(d));
         this.ry += d * Math.min(1, dt * 12);
       }
+      // the whirlpool turns you round and round (and a nuke can't go in: it pushes you out)
+      const P = pond();
+      if (P && this.pd && this.pd[0] && inPond(b.p.x, b.p.z) && b.p.y < 1.5) {
+        const dx = b.p.x - P.x, dz = b.p.z - P.z, d = Math.hypot(dx, dz) || 1;
+        if (me.it === 'nuke') { b.p.x += dx / d * 5 * dt; b.p.z += dz / d * 5 * dt; }
+        else { b.p.x += (-dz / d * 1.1 - dx / d * 0.25) * dt; b.p.z += (dx / d * 1.1 - dz / d * 0.25) * dt; }
+      }
       stepBody(b, dt);
       const tr = this.tractor;
       if (tr.ready) pushOutOfTractor(b.p, { x: tr.pos.x, y: tr.pos.y, z: tr.pos.z, ry: tr.ry }, TRACTOR.half, TRACTOR.height);
+      const bs = this.bs;
+      if (bs && !bs.sk.startsWith('d') && this.zone === 'reef') pushOutOfFish(b.p, bs.p[0], bs.p[1], bs.p[2], bs.ry);
       this.mv = Math.hypot(b.v.x, b.v.z) / BASE_SPEED;
     }
     this.jumpQueued = false;
@@ -759,9 +826,15 @@ class Game {
   }
 
   updatePlayers(dt) {
-    const myZone = inBunker(this.body.p.x, this.body.p.z);
-    if (this.bunkerGroup) { this.bunkerGroup.visible = myZone; this.surfaceGroup.visible = !myZone; }
-    if (this.tractor.obj) this.tractor.obj.visible = this.tractor.obj.visible && !myZone;
+    const myZone = this.zone = zoneAt(this.body.p.x, this.body.p.z);
+    if (this.bunkerGroup) { this.bunkerGroup.visible = myZone === 'bunker'; this.surfaceGroup.visible = myZone === 'surface'; }
+    if (this.tractor.obj) this.tractor.obj.visible = this.tractor.obj.visible && myZone === 'surface';
+    // underwater the sky turns into deep blue water
+    const reef = myZone === 'reef', bg = reef ? 0x0b4c78 : this.mapSky;
+    if (this.scene.background.getHex() !== bg) {
+      this.scene.background.setHex(bg); this.scene.fog.color.setHex(reef ? 0x0f5d8c : this.mapSky);
+      this.scene.fog.near = reef ? 6 : this.mapFog; this.scene.fog.far = reef ? 62 : this.mapFog + 70;
+    }
     for (const [id, pl] of this.players) {
       const s = pl.s;
       const isMe = id === this.localId;
@@ -791,7 +864,7 @@ class Game {
       pl.camo = (pl.camo || 0) + ((pl.still > ITEMS.rifle.camoDelay ? 1 : 0) - (pl.camo || 0)) * Math.min(1, dt * 3);
       if (pl.camo > 0.01) { st.camo = pl.camo; st.camoColor = surfaceColor(pl.pos.x, pl.pos.y, pl.pos.z); }
       pl.sm.update(dt, st, !isMe);
-      if (!isMe && inBunker(pl.pos.x, pl.pos.z) !== myZone) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; }   // other side of the bunker walls
+      if (!isMe && zoneAt(pl.pos.x, pl.pos.z) !== myZone) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; }   // other side of the bunker walls / under the ice
       if (isMe && (this.fps || this.scoped) && !s.dead && !this.driving) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; }
     }
   }
@@ -864,7 +937,7 @@ class Game {
       this.camera.updateProjectionMatrix();
     }
     this.eyeH += ((this.crouch ? 1.05 : 1.62) - this.eyeH) * Math.min(1, dt * 10);
-    if ((this.fps || this.scoped) && !(me && me.dead) && !this.nukeAnim && !this.driving) {
+    if ((this.fps || this.scoped) && !(me && me.dead) && !this.nukeAnim && !this.eatAnim && !this.driving) {
       const cam = this.camera;
       cam.rotation.order = 'YXZ';
       cam.position.set(p.x + Math.sin(this.yaw) * 0.12, p.y + this.eyeH, p.z + Math.cos(this.yaw) * 0.12);
@@ -874,7 +947,7 @@ class Game {
       this.sun.target.position.set(p.x, 0, p.z);
       return;
     }
-    const dist = this.nukeAnim ? 14 : this.driving ? 10 : me && me.wb > 0 ? 7.5 : 6;
+    const dist = this.nukeAnim || this.eatAnim ? 14 : this.zone === 'reef' && !this.fps ? 7.5 : this.driving ? 10 : me && me.wb > 0 ? 7.5 : 6;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const lift = this.driving ? 2.6 : 1.6;
@@ -919,6 +992,27 @@ class Game {
     if (me.pw > 0) buffs.push(`♟️ เป็นเบี้ย • เดิน/กระโดดได้อย่างเดียว • ${Math.ceil(me.pw)}s`);
     if (me.kg > 0) buffs.push(`♚ King • ต่อยเบี้ยแรงขึ้น +${ITEMS.king.punchBonus} • ${Math.ceil(me.kg)}s`);
     if (inBunker(this.body.p.x, this.body.p.z) && !me.dead) buffs.push('☢️ อยู่ในบังเกอร์ • นิวเคลียร์ทำอะไรไม่ได้');
+    if (this.eatAnim) buffs.push('🐟 โดนปลายักษ์คาบ!');
+    const P = pond(), pd = this.pd;
+    if (P && pd && pd[0] && inPond(this.body.p.x, this.body.p.z) && !me.dead) {
+      buffs.push(me.it === 'nuke' ? '☢️ ถือนิวเคลียร์ลงน้ำวนไม่ได้' : pd[3] > 0 ? `🌀 ดำลงไปสู้บอสใน ${Math.ceil(pd[3])} วิ (มีคนเพิ่มจะนับใหม่)` : `🌀 รอเพื่อนอีกคน (${pd[2]}/${POND.minPlayers})`);
+    }
+    // boss bar
+    const bs = this.bs, inReef = this.zone === 'reef';
+    $('bossBar').classList.toggle('hidden', !(bs && inReef));
+    if (bs && inReef) {
+      const key = `${bs.hp}|${bs.tl}|${me.lv}`;
+      if (key !== this.lastBossKey) {
+        this.lastBossKey = key;
+        $('bossHp').style.width = (bs.hp / BOSS.hp * 100) + '%';
+        $('bossHpText').textContent = `${bs.hp} / ${BOSS.hp}`;
+        $('bossTime').textContent = `⏱ ${Math.floor(bs.tl / 60)}:${String(bs.tl % 60).padStart(2, '0')}`;
+        $('bossLives').textContent = me.lv ? `ชีวิต ${'❤️'.repeat(me.lv)}${'🖤'.repeat(Math.max(0, 2 - me.lv))}` : '';
+      }
+    }
+    const canClaim = rodUnlocked() && !me.dead && me.it !== 'rod' && rodClaims().n < ITEMS.rod.dailyClaims;
+    $('bRod').classList.toggle('hidden', !canClaim);
+    if (canClaim) { const left = ITEMS.rod.dailyClaims - rodClaims().n, txt = `${isPC ? 'H ' : ''}ขอเบ็ด ${left}`; if (txt !== this.lastRodTxt) { $('bRod').querySelector('span').textContent = txt; this.lastRodTxt = txt; } }
     if (this.driving) buffs.push(`🚜 กำลังขับรถไถ • ${isPC ? 'กด G' : 'กดปุ่ม 🚜'} เพื่อลง`);
     if (this.hasRifle()) {
       const camo = this.players.get(this.localId)?.camo || 0;
