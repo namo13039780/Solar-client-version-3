@@ -26,6 +26,18 @@ public class EffectScreenshots implements FabricClientGameTest {
             context.takeScreenshot("01_item_glow");
             cmd(sp, "kill @e[type=item]");
 
+            // which render type shows the sprite colors as drawn
+            context.runOnClient(mc -> NParticle.config.explosionStyle = "Anime");
+            for (int mode = 0; mode <= 4; mode++) {
+                int m = mode;
+                context.runOnClient(mc -> com.nparticle.fx.Sprites.renderMode = m);
+                context.runOnClient(mc -> Demo.explosion(false));
+                context.waitTicks(4);
+                context.takeScreenshot("00_rendermode_" + m);
+                context.waitTicks(30);
+            }
+            context.runOnClient(mc -> com.nparticle.fx.Sprites.renderMode = 0);
+
             // explosion styles
             for (String style : new String[]{"Classic", "Neon", "Anime", "Pixel"}) {
                 context.runOnClient(mc -> NParticle.config.explosionStyle = style);

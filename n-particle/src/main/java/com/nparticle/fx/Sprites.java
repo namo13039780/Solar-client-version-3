@@ -105,6 +105,36 @@ public final class Sprites {
         ALL.clear();
     }
 
+    /** Which render type to draw with; picked from screenshots. 0 = emissive entity, others are tried by the test. */
+    public static int renderMode = 0;
+    private static final Map<String, java.lang.reflect.Method> RT = new HashMap<>();
+
+    private static net.minecraft.client.renderer.rendertype.RenderType renderType(Identifier tex, boolean flat) {
+        String name = switch (renderMode) {
+            case 1 -> "entityTranslucent";
+            case 2 -> "eyes";
+            case 3 -> "text";
+            case 4 -> "textIntensity";
+            default -> null;
+        };
+        if (name != null) {
+            try {
+                java.lang.reflect.Method m = RT.computeIfAbsent(name, n -> {
+                    try {
+                        return RenderTypes.class.getMethod(n, Identifier.class);
+                    } catch (NoSuchMethodException e) {
+                        NParticle.LOGGER.warn("No render type {}", n);
+                        return null;
+                    }
+                });
+                if (m != null) return (net.minecraft.client.renderer.rendertype.RenderType) m.invoke(null, tex);
+            } catch (ReflectiveOperationException e) {
+                NParticle.LOGGER.warn("Render type {} failed", name, e);
+            }
+        }
+        return RenderTypes.entityTranslucentEmissive(tex, false);
+    }
+
     private static final int FULL_BRIGHT = 0xF000F0;
     private static final int NO_OVERLAY = 10 << 16;
 
@@ -142,7 +172,7 @@ public final class Sprites {
             }
             if (!s.tex.equals(current)) {
                 current = s.tex;
-                vc = buffers.getBuffer(RenderTypes.entityTranslucentEmissive(current, false));
+                vc = buffers.getBuffer(renderType(current, s.mode == Mode.FLAT));
             }
             int argb = ((int) (Math.min(1f, alpha) * 255) << 24) | s.color;
             quad(vc, m, x, y, z, a, b, c, d, argb, s.mode == Mode.FLAT);
