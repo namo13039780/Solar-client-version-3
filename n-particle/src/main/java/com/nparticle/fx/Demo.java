@@ -34,16 +34,6 @@ public final class Demo {
         });
     }
 
-    public static void trails() {
-        Minecraft mc = Minecraft.getInstance();
-        Player p = mc.player;
-        // draw a pearl arc and an eye of ender spiral in front of the player
-        for (int i = 0; i < 20; i++) {
-            double t = i / 20.0;
-            double x = -2 + t * 4, y = p.getY() + 1.5 + Math.sin(t * Math.PI) * 1.5, z = p.getZ() + 5;
-            Fx.p(Fx.dust(i % 2 == 0 ? 0x9B30FF : 0x30E0C0, 1.3f), x, y, z);
-        }
-    }
 
     private Demo() { }
 }

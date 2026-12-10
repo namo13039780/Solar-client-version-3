@@ -2,7 +2,6 @@ package com.nparticle.fx;
 
 import com.nparticle.NParticle;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -59,83 +58,91 @@ public final class ExplosionFx {
         }
     }
 
-    /** Fire, smoke and lava, bigger than vanilla. */
+    /** Wide flat ring of light that races outward along the ground. */
+    private static void shockwave(double x, double y, double z, int color, float maxSize, int life) {
+        Sprites.add("shock", x, y, z, life).flat().size(1.5f, maxSize).color(color).alpha(1f, 0f);
+        Sprites.add("ring", x, y + 0.05, z, life).flat().size(1f, maxSize * 0.8f).color(0xFFFFFF).alpha(0.9f, 0f);
+    }
+
+    private static void flash(double x, double y, double z, int color, float size) {
+        Sprites.add("glow", x, y, z, 5).size(size, size * 1.4f).color(color).alpha(1f, 0f);
+    }
+
+    /** Soft fireballs, dark smoke rising out of the middle, and a warm shockwave. */
     private static void classic(double x, double y, double z, boolean crystal) {
-        Fx.burst(ParticleTypes.FLAME, x, y, z, Fx.n(60), 0.45);
-        Fx.burst(ParticleTypes.LARGE_SMOKE, x, y, z, Fx.n(35), 0.25);
-        Fx.burst(ParticleTypes.LAVA, x, y, z, Fx.n(12), 0.3);
-        if (crystal) Fx.burst(ParticleTypes.SOUL_FIRE_FLAME, x, y, z, Fx.n(40), 0.4);
-        Anim.play(8, age -> {
-            Fx.ring(ParticleTypes.CLOUD, x, y - 0.5, z, 0.8 + age * 0.7, Fx.n(18), 0.08, 0);
-            if (age < 4) Fx.burst(ParticleTypes.LARGE_SMOKE, x, y + age * 0.4, z, Fx.n(6), 0.1);
-        });
+        flash(x, y, z, 0xFFF4D0, 9);
+        int tint = crystal ? 0xFFB0F0 : 0xFFFFFF;
+        for (int i = 0; i < Fx.n(9); i++) {
+            double ox = Fx.rand(1.6), oy = Fx.RNG.nextDouble() * 1.4, oz = Fx.rand(1.6);
+            Sprites.add("fire_soft_" + (i % 2), x + ox, y + oy, z + oz, 16 + Fx.RNG.nextInt(8))
+                    .size(2.5f, 5.5f + Fx.RNG.nextFloat() * 2).color(tint).alpha(1f, 0f).vel(ox * 0.02, 0.02, oz * 0.02)
+                    .spin(Fx.RNG.nextFloat() * 6, Fx.rand(0.03f));
+        }
+        for (int i = 0; i < Fx.n(7); i++) {
+            Sprites.add("cloud_" + (i % 2), x + Fx.rand(0.8), y + 0.5 + Fx.RNG.nextDouble(), z + Fx.rand(0.8), 30 + Fx.RNG.nextInt(15))
+                    .size(1.5f, 3.2f).color(0x4A4648).alpha(0.9f, 0f).vel(Fx.rand(0.03), 0.06, Fx.rand(0.03)).drag(0.95)
+                    .spin(Fx.RNG.nextFloat() * 6, Fx.rand(0.02f));
+        }
+        shockwave(x, y - 0.4, z, crystal ? 0xFFB0F0 : 0xFFE6A0, 16, 14);
     }
 
-    /** Glowing magenta and cyan rings with sparks. */
+    /** Glowing purple and white clouds with grey smoke and a white flash (the end crystal look). */
     private static void neon(double x, double y, double z, boolean crystal) {
-        int a = crystal ? 0xFF40C0 : 0xFF3CF0, b = crystal ? 0xFFFFFF : 0x3CE6FF;
-        Fx.burst(ParticleTypes.END_ROD, x, y, z, Fx.n(40), 0.5);
-        Fx.burst(ParticleTypes.ELECTRIC_SPARK, x, y, z, Fx.n(40), 0.8);
-        Fx.burst(ParticleTypes.LARGE_SMOKE, x, y, z, Fx.n(12), 0.08);
-        Anim.play(12, age -> {
-            double r = 0.5 + age * 0.55;
-            Fx.ring(Fx.dust(age % 2 == 0 ? a : b, 2f), x, y - 0.4, z, r, Fx.n(34), 0, 0);
-            if (age < 8) {
-                // a glowing ball that grows, then fades
-                for (int i = 0; i < Fx.n(16); i++) {
-                    double u = Fx.RNG.nextDouble() * 2 - 1, t = Fx.RNG.nextDouble() * Math.PI * 2, s = Math.sqrt(1 - u * u);
-                    double rr = 0.4 + age * 0.3;
-                    Fx.p(Fx.dust(Fx.mix(a, b, Fx.RNG.nextFloat()), 2.5f), x + Math.cos(t) * s * rr, y + u * rr, z + Math.sin(t) * s * rr);
-                }
-            }
-        });
+        flash(x, y, z, 0xFFFFFF, 10);
+        int[] cols = {0xC040FF, 0xE070FF, 0xFFFFFF, 0x9040FF};
+        for (int i = 0; i < Fx.n(12); i++) {
+            double ox = Fx.rand(2), oy = Fx.RNG.nextDouble() * 2, oz = Fx.rand(2);
+            Sprites.add("cloud_" + (i % 2), x + ox, y + oy, z + oz, 18 + Fx.RNG.nextInt(10))
+                    .size(3f, 6f + Fx.RNG.nextFloat() * 2).color(cols[i % cols.length]).alpha(1f, 0f)
+                    .vel(ox * 0.025, 0.015, oz * 0.025).spin(Fx.RNG.nextFloat() * 6, Fx.rand(0.03f));
+        }
+        for (int i = 0; i < Fx.n(6); i++) {
+            Sprites.add("cloud_" + (i % 2), x + Fx.rand(0.7), y + 0.6 + Fx.RNG.nextDouble(), z + Fx.rand(0.7), 26)
+                    .size(1.8f, 3.4f).color(0x6A6670).alpha(0.95f, 0f).vel(0, 0.05, 0).drag(0.96);
+        }
+        for (int i = 0; i < Fx.n(14); i++) {
+            Sprites.add("star", x, y + 0.5, z, 10 + Fx.RNG.nextInt(8)).size(0.6f, 0.1f).color(0xF0C0FF)
+                    .vel(Fx.rand(0.6), Fx.rand(0.5) + 0.2, Fx.rand(0.6)).drag(0.85);
+        }
+        shockwave(x, y - 0.4, z, 0xE8B0FF, 16, 14);
     }
 
-    /** Big cartoon fireball, white flash and a wide shockwave ring. */
+    /** Comic-book fireballs with black ink edges, cartoon smoke, and a bright yellow shockwave. */
     private static void anime(double x, double y, double z, boolean crystal) {
-        int core = crystal ? 0xFFD0FF : 0xFFF4A0, mid = crystal ? 0xFF60D0 : 0xFFA020, edge = crystal ? 0xA040FF : 0xF04010;
-        Fx.burst(ParticleTypes.END_ROD, x, y, z, Fx.n(30), 0.6);
-        Fx.burst(ParticleTypes.FIREWORK, x, y, z, Fx.n(30), 0.5);
-        Anim.play(16, age -> {
-            if (age < 9) {
-                // the fireball: bright inside, orange then red outside
-                double rr = 0.6 + age * 0.35;
-                for (int i = 0; i < Fx.n(26); i++) {
-                    double u = Fx.RNG.nextDouble() * 2 - 1, t = Fx.RNG.nextDouble() * Math.PI * 2, s = Math.sqrt(1 - u * u);
-                    double k = Fx.RNG.nextDouble();
-                    int col = k < 0.3 ? core : k < 0.7 ? mid : edge;
-                    double d = rr * (0.3 + 0.7 * Math.sqrt(k));
-                    Fx.p(Fx.dust(col, 4f), x + Math.cos(t) * s * d, y + Math.abs(u) * d * 0.9, z + Math.sin(t) * s * d);
-                }
-            } else {
-                Fx.burst(ParticleTypes.LARGE_SMOKE, x, y + 1 + (age - 9) * 0.3, z, Fx.n(5), 0.06);
-            }
-            // wide flat shockwave
-            double r = 1 + age * 0.6;
-            Fx.ring(Fx.dust(0xFFFFFF, 2.2f), x, y - 0.3, z, r, Fx.n(40), 0, 0);
-            if (age % 3 == 0) Fx.ring(ParticleTypes.CLOUD, x, y - 0.4, z, r * 0.8, Fx.n(14), 0.05, 0.01);
-        });
+        flash(x, y + 0.5, z, 0xFFFBE0, 8);
+        int tint = crystal ? 0xFFC0F8 : 0xFFFFFF;
+        double[][] spots = {{-1.3, 1.2, 0}, {1.4, 1.5, 0.3}, {0, 2.2, -0.4}, {0.2, 0.9, 0.9}, {-0.4, 2.6, 0.5}};
+        for (int i = 0; i < spots.length; i++) {
+            double[] o = spots[i];
+            Sprites.add("fire_toon_" + (i % 3), x + o[0], y + o[1] - 0.6, z + o[2], 14 + i * 2)
+                    .size(1.2f, 3.6f + (i % 2)).color(tint).alpha(1.4f, 0f).vel(o[0] * 0.03, 0.03, o[2] * 0.03)
+                    .spin(Fx.RNG.nextFloat() * 6, Fx.rand(0.02f));
+        }
+        for (int i = 0; i < Fx.n(4); i++) {
+            Sprites.add("smoke_toon_" + (i % 2), x + Fx.rand(0.8), y + 2.5 + Fx.RNG.nextDouble(), z + Fx.rand(0.8), 34)
+                    .size(1.2f, 2.8f).alpha(1.2f, 0f).fadeIn(0.25f).vel(Fx.rand(0.02), 0.045, Fx.rand(0.02)).drag(0.97);
+        }
+        shockwave(x, y - 0.3, z, crystal ? 0xFFD0FF : 0xFFE070, 20, 12);
     }
 
-    /** Blocky white and grey clouds shaped like a pixel-art mushroom cloud. */
+    /** Pixel-art mushroom cloud made of blocky white puffs. */
     private static void pixel(double x, double y, double z, boolean crystal) {
-        int light = 0xF2F2F2, dark = crystal ? 0xC8A0D8 : 0xB4B4B4;
-        Anim.play(14, age -> {
-            double top = Math.min(age, 8) * 0.45;
-            // stem
-            for (int i = 0; i < Fx.n(6); i++) {
-                Fx.p(Fx.dust(dark, 4f), x + Fx.rand(0.5), y + Fx.RNG.nextDouble() * top, z + Fx.rand(0.5));
-            }
-            // cap, made of blocky puffs on a grid
-            double capR = 0.8 + Math.min(age, 10) * 0.22;
-            for (int i = 0; i < Fx.n(22); i++) {
-                double gx = Math.round(Fx.rand(capR) * 2) / 2.0, gz = Math.round(Fx.rand(capR) * 2) / 2.0;
-                if (gx * gx + gz * gz > capR * capR) continue;
-                double gy = Math.round(Fx.RNG.nextDouble() * capR) / 2.0;
-                Fx.p(Fx.dust(Fx.RNG.nextInt(3) == 0 ? dark : light, 4f), x + gx, y + top + gy, z + gz);
-            }
-            if (age < 4) Fx.ring(Fx.dust(light, 3f), x, y - 0.3, z, 0.8 + age * 0.8, Fx.n(16), 0, 0);
-        });
+        int dark = crystal ? 0xD8B8E8 : 0xC8C8C8;
+        for (int i = 0; i < Fx.n(6); i++) {
+            Sprites.add("pixel_cloud_" + (i % 2), x + Fx.rand(0.3), y + i * 0.45, z + Fx.rand(0.3), 40)
+                    .size(1.2f, 1.6f).color(i % 2 == 0 ? 0xFFFFFF : dark).alpha(1.3f, 0f).vel(0, 0.04, 0).drag(0.95);
+        }
+        for (int i = 0; i < Fx.n(10); i++) {
+            double a = Fx.RNG.nextDouble() * Math.PI * 2, r = 0.6 + Fx.RNG.nextDouble() * 1.2;
+            Sprites.add("pixel_cloud_" + (i % 2), x + Math.cos(a) * r, y + 2.6 + Fx.rand(0.4), z + Math.sin(a) * r, 44)
+                    .size(1.4f, 2.4f).color(i % 3 == 0 ? dark : 0xFFFFFF).alpha(1.3f, 0f)
+                    .vel(Math.cos(a) * 0.03, 0.035, Math.sin(a) * 0.03).drag(0.95);
+        }
+        for (int i = 0; i < Fx.n(8); i++) {
+            double a = Math.PI * 2 * i / 8;
+            Sprites.add("pixel_cloud_" + (i % 2), x, y - 0.3, z, 24).size(1f, 1.4f).color(0xFFFFFF).alpha(1f, 0f)
+                    .vel(Math.cos(a) * 0.25, 0, Math.sin(a) * 0.25).drag(0.88);
+        }
     }
 
     public static void clear() {

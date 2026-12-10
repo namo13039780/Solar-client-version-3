@@ -32,10 +32,12 @@ public final class PlaceAnim {
     private static final List<Pending> PENDING = new ArrayList<>();
     private static final List<Playing> PLAYING = new ArrayList<>();
     private static final long LENGTH_MS = 380;
+    /** A Good Place has real block place animations; when it is installed, N Particle leaves placing to it. */
+    public static final boolean A_GOOD_PLACE = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("a_good_place");
 
     /** Called when you right-click a block: remember where a placed block would go. */
     public static void onUseBlock(Minecraft mc, ItemStack held, BlockHitResult hit) {
-        if ("Off".equals(NParticle.config.blockPlace) || mc.level == null) return;
+        if ("Off".equals(NParticle.config.blockPlace) || mc.level == null || A_GOOD_PLACE) return;
         if (!(held.getItem() instanceof BlockItem)) return;
         BlockPos on = hit.getBlockPos(), next = on.relative(hit.getDirection());
         PENDING.add(new Pending(on, mc.level.getBlockState(on), 6));
@@ -105,7 +107,6 @@ public final class PlaceAnim {
             ShapeRenderer.renderShape(pose, lines, Shapes.create(-s, -s, -s, s, s, s),
                     cx - cam.x, cy - cam.y, cz - cam.z, color, 3.0f);
         }
-        buffers.endLastBatch();
     }
 
     public static void clear() {

@@ -4,7 +4,6 @@ import com.nparticle.NConfig;
 import com.nparticle.NParticle;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -38,7 +37,11 @@ public final class ItemGlow {
             case 1 -> 0xFFEE55;
             case 2 -> 0x55FFFF;
             case 3 -> 0xD055FF;
-            case 4 -> (tick % 2 == 0) ? 0xB070FF : 0xF4ECFF;
+            case 4 -> switch (Math.floorMod(tick, 3)) {
+                case 0 -> 0xFF6EE6;
+                case 1 -> 0xA860FF;
+                default -> 0xFFFFFF;
+            };
             default -> 0xFFFFFF;
         };
     }
@@ -73,14 +76,13 @@ public final class ItemGlow {
             };
             if ((time + e.getId()) % every != 0) continue;
             int col = color(tier, (int) (time / every));
-            // soft glow on the ground
-            Fx.p(Fx.dust(col, tier == 0 ? 0.6f : 0.9f), x + Fx.rand(0.25), y + 0.05, z + Fx.rand(0.25));
-            // a thin beam of light going up for rare things
-            if (tier >= 2) {
-                Fx.p(Fx.dust(col, 0.7f), x + Fx.rand(0.04), y + 0.2 + Fx.RNG.nextDouble() * 1.3, z + Fx.rand(0.04));
-                if (Fx.RNG.nextInt(3) == 0) Fx.p(ParticleTypes.END_ROD, x + Fx.rand(0.15), y + 0.3, z + Fx.rand(0.15), 0, 0.02, 0);
-            } else if (Fx.RNG.nextInt(4) == 0) {
-                Fx.p(Fx.dust(col, 0.5f), x + Fx.rand(0.1), y + 0.3 + Fx.RNG.nextDouble() * 0.4, z + Fx.rand(0.1));
+            // little glowing squares drifting up from the item
+            float sz = tier == 0 ? 0.06f : 0.08f;
+            Sprites.add("square", x + Fx.rand(0.25), y + 0.1 + Fx.RNG.nextDouble() * 0.2, z + Fx.rand(0.25), 22 + Fx.RNG.nextInt(16))
+                    .size(sz, sz * 0.4f).color(col).alpha(1f, 0.1f).vel(Fx.rand(0.004), 0.025 + Fx.RNG.nextDouble() * 0.02, Fx.rand(0.004));
+            if (tier >= 2 && Fx.RNG.nextInt(2) == 0) {
+                Sprites.add("square", x + Fx.rand(0.15), y + 0.3, z + Fx.rand(0.15), 26).size(0.05f, 0.02f).color(0xFFFFFF)
+                        .alpha(1f, 0f).vel(0, 0.035, 0);
             }
         }
         WAS_ON_GROUND.clear();
@@ -89,11 +91,11 @@ public final class ItemGlow {
 
     private static void land(Entity e, int tier, double x, double y, double z) {
         int col = color(tier, 0);
-        Fx.ring(Fx.dust(col, 0.8f), x, y + 0.05, z, 0.35, Fx.n(10 + tier * 4), 0, 0);
-        if (tier >= 1) {
-            Anim.play(6, age -> Fx.ring(Fx.dust(color(tier, age), 0.7f), x, y + 0.05, z, 0.35 + age * 0.12, Fx.n(8 + tier * 3), 0, 0));
+        Sprites.add("ring", x, y + 0.03, z, 10).flat().size(0.3f, 1.2f + tier * 0.15f).color(col).alpha(1f, 0f);
+        for (int i = 0; i < Fx.n(4 + tier * 2); i++) {
+            Sprites.add("square", x, y + 0.1, z, 14 + Fx.RNG.nextInt(8)).size(0.08f, 0.03f).color(i % 2 == 0 ? col : 0xFFFFFF)
+                    .vel(Fx.rand(0.06), 0.06 + Fx.RNG.nextDouble() * 0.05, Fx.rand(0.06)).drag(0.92);
         }
-        if (tier >= 2) Fx.burst(ParticleTypes.END_ROD, x, y + 0.2, z, Fx.n(4 + tier * 2), 0.08);
         if (tier >= 3 && NParticle.config.rareDropSound) Fx.soundAt("rare_drop", 0.6f, tier == 4 ? 1.2f : 1f, x, y, z);
     }
 

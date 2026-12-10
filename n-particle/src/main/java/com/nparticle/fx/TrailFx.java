@@ -3,7 +3,6 @@ package com.nparticle.fx;
 import com.nparticle.NConfig;
 import com.nparticle.NParticle;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
@@ -55,33 +54,35 @@ public final class TrailFx {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
+    /** White glowing dots behind the pearl, and purple pixel puffs left hanging in the air. */
     private static void pearl(Entity e, long time) {
-        int steps = Math.min(8, Fx.n(2 + (int) (moved(e) * 3)));
-        along(e, steps, (x, y, z, i) -> {
-            Fx.p(Fx.dust(i % 2 == 0 ? 0x9B30FF : 0x30E0C0, 1.3f), x + Fx.rand(0.05), y + Fx.rand(0.05), z + Fx.rand(0.05));
-            if (Fx.RNG.nextInt(3) == 0) Fx.p(ParticleTypes.REVERSE_PORTAL, x, y, z, Fx.rand(0.03), Fx.rand(0.03), Fx.rand(0.03));
-        });
-        if (time % 3 == 0) Fx.p(ParticleTypes.END_ROD, e.getX(), e.getY() + 0.1, e.getZ(), Fx.rand(0.02), Fx.rand(0.02), Fx.rand(0.02));
+        int steps = Math.min(6, 2 + (int) (moved(e) * 2));
+        along(e, steps, (x, y, z, i) -> Sprites.add("glow", x, y, z, 9).size(0.32f, 0.08f).color(0xFFFFFF).alpha(1f, 0.3f));
+        if (time % 3 == 0) {
+            Sprites.add("pixel_cloud_" + (time % 2), e.getX() + Fx.rand(0.4), e.getY() - 0.4 + Fx.rand(0.3), e.getZ() + Fx.rand(0.4), 40)
+                    .size(0.35f, 0.6f).color(0x6A2CC8).alpha(1f, 0f).vel(0, -0.01, 0);
+        }
     }
 
     private static void eye(Entity e, long time) {
         double x = e.getX(), y = e.getY() + 0.25, z = e.getZ();
-        // two sparks circling the eye, leaving a glowing green-cyan helix
         for (int k = 0; k < 2; k++) {
             double a = time * 0.6 + k * Math.PI;
-            Fx.p(Fx.dust(k == 0 ? 0x40FFB0 : 0xB0FFF0, 1.1f), x + Math.cos(a) * 0.35, y, z + Math.sin(a) * 0.35);
+            Sprites.add("glow", x + Math.cos(a) * 0.35, y, z + Math.sin(a) * 0.35, 14).size(0.3f, 0.05f)
+                    .color(k == 0 ? 0x40FFB0 : 0xD0FFF0).alpha(1f, 0.2f);
         }
-        Fx.p(ParticleTypes.END_ROD, x + Fx.rand(0.1), y, z + Fx.rand(0.1), 0, -0.02, 0);
-        if (time % 2 == 0) Fx.p(ParticleTypes.GLOW, x + Fx.rand(0.2), y + Fx.rand(0.2), z + Fx.rand(0.2), 0, 0, 0);
+        if (time % 3 == 0) {
+            Sprites.add("pixel_cloud_" + (time % 2), x + Fx.rand(0.3), y - 0.3, z + Fx.rand(0.3), 30)
+                    .size(0.3f, 0.5f).color(0x1F8A6A).alpha(1f, 0f);
+        }
     }
 
     private static void arrow(Entity e, boolean spectral) {
         double m = moved(e);
         if (m < 0.15) return; // stuck in the ground or a wall
-        int col = spectral ? 0xFFE060 : 0xE8F8FF;
-        int steps = Math.min(6, Fx.n(1 + (int) (m * 1.5)));
-        along(e, steps, (x, y, z, i) -> Fx.p(Fx.dust(i % 3 == 0 ? 0x80D8FF : col, 0.7f), x, y - 0.25, z));
-        if (Fx.RNG.nextInt(3) == 0) Fx.p(ParticleTypes.CRIT, e.getX(), e.getY(), e.getZ(), 0, 0, 0);
+        int col = spectral ? 0xFFE060 : 0xFFFFFF;
+        int steps = Math.min(5, 1 + (int) (m * 1.5));
+        along(e, steps, (x, y, z, i) -> Sprites.add("glow", x, y - 0.25, z, 7).size(0.25f, 0.05f).color(col).alpha(0.9f, 0.1f));
     }
 
     private static void shotFlash(Minecraft mc, Entity arrow) {
@@ -110,13 +111,12 @@ public final class TrailFx {
         double ul = Math.sqrt(ux * ux + uy * uy + uz * uz);
         ux /= ul; uy /= ul; uz /= ul;
         double wx = vy * uz - vz * uy, wy = vz * ux - vx * uz, wz = vx * uy - vy * ux;
-        int count = Fx.n(16);
-        for (int i = 0; i < count; i++) {
-            double a = Math.PI * 2 * i / count, ca = Math.cos(a) * 0.45, sa = Math.sin(a) * 0.45;
-            Fx.p(Fx.dust(0xFFFFFF, 0.9f), x + ux * ca + wx * sa, y + uy * ca + wy * sa, z + uz * ca + wz * sa);
+        Sprites.add("ring", x, y, z, 7).size(0.4f, 1.4f).color(0xFFFFFF).alpha(1f, 0f);
+        Sprites.add("glow", x, y, z, 4).size(0.8f, 1.2f).color(0xE8F4FF).alpha(0.9f, 0f);
+        for (int i = 0; i < Fx.n(6); i++) {
+            Sprites.add("square", x, y, z, 10).size(0.07f, 0.02f).color(0xFFFFFF)
+                    .vel(vx * 0.2 + Fx.rand(0.1), vy * 0.2 + Fx.rand(0.1), vz * 0.2 + Fx.rand(0.1)).drag(0.9);
         }
-        Fx.burst(ParticleTypes.ELECTRIC_SPARK, x, y, z, Fx.n(8), 0.25);
-        Fx.p(ParticleTypes.END_ROD, x, y, z, vx * 0.1, vy * 0.1, vz * 0.1);
     }
 
     public static void clear() {

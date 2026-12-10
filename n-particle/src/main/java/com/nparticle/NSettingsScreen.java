@@ -45,7 +45,13 @@ public class NSettingsScreen extends Screen {
             case 0 -> {
                 cycle("Explosion style", NConfig.EXPLOSION_STYLES, () -> c.explosionStyle, v -> c.explosionStyle = v);
                 cycle("Block highlight", NConfig.HIGHLIGHTS, () -> c.blockHighlight, v -> c.blockHighlight = v);
-                cycle("Block place animation", NConfig.PLACE_STYLES, () -> c.blockPlace, v -> c.blockPlace = v);
+                if (com.nparticle.fx.PlaceAnim.A_GOOD_PLACE) {
+                    addRenderableWidget(Button.builder(Component.literal("Block place animation: §eA Good Place"), b -> { })
+                            .bounds(x, y, w, 20).build()).active = false;
+                    y += 24;
+                } else {
+                    cycle("Block place animation", NConfig.PLACE_STYLES, () -> c.blockPlace, v -> c.blockPlace = v);
+                }
                 cycle("Particle amount", NConfig.AMOUNTS, () -> c.amount, v -> c.amount = v);
             }
             case 1 -> {

@@ -4,7 +4,6 @@ import com.nparticle.NConfig;
 import com.nparticle.NParticle;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -67,30 +66,26 @@ public final class MovementFx {
 
     static void jump(Player p) {
         double x = p.getX(), y = p.getY() + 0.05, z = p.getZ();
-        Anim.play(6, age -> {
-            double r = 0.3 + age * 0.18;
-            Fx.ring(Fx.dust(age < 3 ? 0xFFFFFF : 0xD8E8FF, 1.1f - age * 0.12f), x, y, z, r, Fx.n(18), 0, 0);
-        });
-        Fx.ring(ParticleTypes.CLOUD, x, y, z, 0.25, Fx.n(6), 0.06, 0.01);
+        Sprites.add("ring", x, y, z, 9).flat().size(0.5f, 1.9f).color(0xFFFFFF).alpha(1f, 0f);
+        Sprites.add("glow", x, y + 0.05, z, 6).flat().size(1.2f, 1.6f).color(0xDDEEFF).alpha(0.5f, 0f);
     }
 
-    /** Three rings in the potion's color that rise around the player and spread out. */
+    /** Glowing rings in the potion's color stacked around the player, rising and spreading, with little sparks. */
     static void potion(Player p, int argb) {
         int col = argb & 0xFFFFFF;
-        if (col == 0) col = 0x3060FF;
-        int light = Fx.mix(col, 0xFFFFFF, 0.5f);
-        final int c = col;
-        Anim.play(24, age -> {
-            double x = p.getX(), z = p.getZ(), base = p.getY();
-            for (int k = 0; k < 3; k++) {
-                double y = base + 0.15 + k * 0.65 + age * 0.03;
-                double r = 0.55 + Math.sin((age + k * 4) * 0.25) * 0.08 + age * 0.008;
-                Fx.ring(Fx.dust(k == 1 ? light : c, 1.0f), x, y, z, r, Fx.n(20), 0, 0);
-            }
-            if (age % 4 == 0) {
-                Fx.p(ParticleTypes.END_ROD, x + Fx.rand(0.6), base + Fx.RNG.nextDouble() * 2, z + Fx.rand(0.6), 0, 0.03, 0);
-            }
-        });
+        if (col == 0) col = 0x3FA9FF;
+        int bright = Fx.mix(col, 0xFFFFFF, 0.25f);
+        double x = p.getX(), y = p.getY(), z = p.getZ();
+        for (int k = 0; k < 4; k++) {
+            Sprites.add("ring", x, y + 0.15 + k * 0.55, z, 26 + k * 3).flat().follow(p)
+                    .size(1.25f, 1.55f + k * 0.12f).color(k == 3 ? Fx.mix(col, 0xFFFFFF, 0.5f) : bright)
+                    .alpha(1f, 0f).fadeIn(0.12f).vel(0, 0.012 + k * 0.004, 0).spin(k * 0.7f, 0.05f);
+        }
+        for (int i = 0; i < Fx.n(14); i++) {
+            double a = Fx.RNG.nextDouble() * Math.PI * 2, r = 0.55 + Fx.RNG.nextDouble() * 0.15;
+            Sprites.add("square", x + Math.cos(a) * r, y + Fx.RNG.nextDouble() * 2, z + Math.sin(a) * r, 18 + Fx.RNG.nextInt(14))
+                    .size(0.09f, 0.04f).color(i % 3 == 0 ? 0xFFFFFF : bright).alpha(1f, 0.2f).vel(0, 0.02, 0);
+        }
     }
 
     public static void clear() {

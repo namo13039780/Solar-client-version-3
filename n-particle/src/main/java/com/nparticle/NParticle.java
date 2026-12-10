@@ -7,6 +7,7 @@ import com.nparticle.fx.ExplosionFx;
 import com.nparticle.fx.ItemGlow;
 import com.nparticle.fx.MovementFx;
 import com.nparticle.fx.PlaceAnim;
+import com.nparticle.fx.Sprites;
 import com.nparticle.fx.TrailFx;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -49,6 +50,7 @@ public class NParticle implements ClientModInitializer {
                 CombatFx.tick(mc);
                 PlaceAnim.tick(mc);
                 Anim.tick();
+                Sprites.tick();
             } catch (RuntimeException e) {
                 LOGGER.error("Effect tick failed", e);
             }
@@ -77,5 +79,6 @@ public class NParticle implements ClientModInitializer {
         MovementFx.clear();
         CombatFx.clear();
         PlaceAnim.clear();
+        Sprites.clear();
     }
 }

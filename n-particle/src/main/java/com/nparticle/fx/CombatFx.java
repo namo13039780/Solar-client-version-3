@@ -30,22 +30,18 @@ public final class CombatFx {
         return false;
     }
 
-    /** Spiral of wind rising around the target, with a burst of gusts. */
+    /** White wind swirls spinning around the target and a flat gust ring, like a burst of wind. */
     static void wind(Entity target) {
         double x = target.getX(), y = target.getY(), z = target.getZ();
         double h = Math.max(1, target.getBbHeight());
+        for (int k = 0; k < 3; k++) {
+            Sprites.add("swirl", x, y + 0.2 + k * h * 0.35, z, 12 + k * 2).flat()
+                    .size(1.4f + k * 0.2f, 2.8f + k * 0.3f).color(0xFFFFFF).alpha(0.95f, 0f).spin(k * 2f, 0.45f).vel(0, 0.03, 0);
+        }
+        Sprites.add("swirl", x, y + h * 0.5, z, 10).size(1.6f, 3f).color(0xEAF6FF).alpha(0.9f, 0f).spin(0, -0.5f);
+        Sprites.add("ring", x, y + 0.1, z, 10).flat().size(1f, 4.5f).color(0xFFFFFF).alpha(1f, 0f);
+        Sprites.add("glow", x, y + h * 0.5, z, 4).size(2f, 3f).color(0xFFFFFF).alpha(0.9f, 0f);
         Fx.p(ParticleTypes.GUST, x, y + h * 0.5, z, 0, 0, 0);
-        Fx.ring(ParticleTypes.SMALL_GUST, x, y + 0.2, z, 0.9, Fx.n(6), 0, 0);
-        Anim.play(14, age -> {
-            for (int k = 0; k < 3; k++) {
-                double a = age * 0.9 + k * Math.PI * 2 / 3;
-                double r = 1.1 - age * 0.04;
-                double yy = y + age * h * 0.12;
-                Fx.p(Fx.dust(k == 0 ? 0xFFFFFF : 0xCFEFFF, 1.4f), x + Math.cos(a) * r, yy, z + Math.sin(a) * r);
-                Fx.p(ParticleTypes.CLOUD, x + Math.cos(a) * r, yy, z + Math.sin(a) * r, -Math.sin(a) * 0.08, 0.04, Math.cos(a) * 0.08);
-            }
-            if (age < 5) Fx.ring(Fx.dust(0xFFFFFF, 1.8f), x, y + 0.1, z, 0.6 + age * 0.5, Fx.n(24), 0, 0);
-        });
     }
 
     /** Iron golems are made of metal: every hit throws sparks and a bright flash. */
@@ -71,15 +67,15 @@ public final class CombatFx {
         // hit point: the side of the golem facing you, at chest height
         double gx = golem.getX(), gy = golem.getY() + golem.getBbHeight() * 0.6, gz = golem.getZ();
         double dx = mc.player.getX() - gx, dz = mc.player.getZ() - gz, d = Math.max(0.01, Math.sqrt(dx * dx + dz * dz));
-        double x = gx + dx / d * 0.7, y = gy, z = gz + dz / d * 0.7;
-        Fx.p(Fx.dust(0xFFFFFF, 4f), x, y, z);
-        Fx.p(Fx.dust(0xFFF0B0, 3f), x + Fx.rand(0.1), y + Fx.rand(0.1), z + Fx.rand(0.1));
-        Fx.burst(ParticleTypes.ELECTRIC_SPARK, x, y, z, Fx.n(18), 0.6);
-        Fx.burst(ParticleTypes.WAX_OFF, x, y, z, Fx.n(10), 0.5);
-        for (int i = 0; i < Fx.n(8); i++) {
-            Fx.p(ParticleTypes.LAVA, x, y, z, dx / d * 0.2 + Fx.rand(0.2), 0.2, dz / d * 0.2 + Fx.rand(0.2));
+        double x = gx + dx / d * 0.75, y = gy, z = gz + dz / d * 0.75;
+        Sprites.add("glow", x, y, z, 4).size(1.8f, 2.6f).color(0xFFFFFF).alpha(1f, 0f);
+        Sprites.add("star", x, y, z, 5).size(1.2f, 0.4f).color(0xFFFFE0).alpha(1f, 0.3f).spin(0, 0.3f);
+        for (int i = 0; i < Fx.n(16); i++) {
+            int col = i % 3 == 0 ? 0xFFFFFF : i % 3 == 1 ? 0xFFD060 : 0xFF9030;
+            Sprites.add("square", x, y, z, 10 + Fx.RNG.nextInt(10)).size(0.1f, 0.05f).color(col).alpha(1f, 0.6f)
+                    .vel(dx / d * 0.15 + Fx.rand(0.25), 0.1 + Fx.RNG.nextDouble() * 0.2, dz / d * 0.15 + Fx.rand(0.25))
+                    .gravity(0.03).drag(0.94);
         }
-        Fx.burst(ParticleTypes.CRIT, x, y, z, Fx.n(10), 0.5);
     }
 
     public static void clear() {

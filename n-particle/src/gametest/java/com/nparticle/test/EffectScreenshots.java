@@ -58,8 +58,10 @@ public class EffectScreenshots implements FabricClientGameTest {
             cmd(sp, "kill @e[type=iron_golem]");
 
             // trails
-            context.runOnClient(mc -> Demo.trails());
-            context.waitTicks(10);
+            cmd(sp, "execute at @p run summon ender_pearl ~-2 ~1.5 ~3 {Motion:[0.25,0.55,0.35]}");
+            cmd(sp, "execute at @p run summon eye_of_ender ~1.5 ~1.5 ~4");
+            cmd(sp, "execute at @p run summon arrow ~3 ~1.5 ~3 {Motion:[-0.9,0.3,0.6]}");
+            context.waitTicks(8);
             context.takeScreenshot("06_trails");
             context.waitTicks(40);
 

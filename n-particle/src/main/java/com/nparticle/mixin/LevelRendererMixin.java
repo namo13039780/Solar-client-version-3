@@ -3,6 +3,7 @@ package com.nparticle.mixin;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.nparticle.fx.Highlight;
 import com.nparticle.fx.PlaceAnim;
+import com.nparticle.fx.Sprites;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
@@ -30,6 +31,9 @@ public abstract class LevelRendererMixin {
                                           LevelRenderState state, CallbackInfo ci) {
         if (!translucent && state.cameraRenderState != null && state.cameraRenderState.pos != null) {
             PlaceAnim.render(buffers, pose, state.cameraRenderState.pos);
+            if (state.cameraRenderState.orientation != null) {
+                Sprites.render(buffers, pose, state.cameraRenderState.pos, state.cameraRenderState.orientation);
+            }
         }
     }
 }
