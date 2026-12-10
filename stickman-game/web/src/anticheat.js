@@ -4,7 +4,7 @@
 // leaving the arena and message spam. Bad updates are rejected (the cheater is pulled
 // back), and players who keep cheating are kicked and banned from the room.
 import { BASE_SPEED, JUMP_V, GRAVITY, ITEMS, ARENA, RADIUS, HEIGHT, TRACTOR } from './config.js';
-import { BOXES, groundAt, inBunker } from './world.js';
+import { BOXES, groundAt, zoneAt, arena } from './world.js';
 
 const KICK_SCORE = 12;          // violation points before a kick
 const DECAY_PER_SEC = 0.5;      // points forgiven per second of clean play
@@ -50,7 +50,7 @@ export class AntiCheat {
     a.budget = Math.min(a.budget + speed * dt, speed * 1.2 + SLACK);   // movement allowance builds up over time
 
     // outside the arena
-    if (((Math.abs(q.x) > ARENA + 1 || Math.abs(q.z) > ARENA + 1) && !inBunker(q.x, q.z)) || q.y < -1 || q.y > 60) return this.reject(p, 'ออกนอกแมพ', 3);
+    if (((Math.abs(q.x) > arena + 1 || Math.abs(q.z) > arena + 1) && zoneAt(q.x, q.z) === 'surface') || q.y < -1 || q.y > 60) return this.reject(p, 'ออกนอกแมพ', 3);
 
     const dist = Math.hypot(q.x - a.last.x, q.z - a.last.z);
     if (!grace && dist > a.budget + SLACK) return this.reject(p, dist > 15 ? 'วาร์ป' : 'วิ่งเร็วเกิน', dist > 15 ? 3 : 2);

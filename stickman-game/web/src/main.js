@@ -1,10 +1,11 @@
 // Client: menu, input (touch + keyboard), local movement, rendering and HUD.
 import * as THREE from 'three';
 import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA, VOTE_TIME, HEIGHT, VERSION, RELEASE_API, TRACTOR, BOSS, POND } from './config.js';
-import { BOXES, TREES, DECOR, MAPS, setMap, mapIndex, stepBody, raycast, surfaceColor, pushOutOfTractor, groundAt, inBunker, HATCHES, BUNKER, BUNKER_EXIT, HATCH_TOP, zoneAt, pond, inPond, PROPS } from './world.js';
+import { BOXES, TREES, DECOR, MAPS, setMap, mapIndex, stepBody, raycast, surfaceColor, pushOutOfTractor, groundAt, inBunker, HATCHES, BUNKER, BUNKER_EXIT, HATCH_TOP, zoneAt, pond, inPond, PROPS, arena } from './world.js';
+import { makeNightSky } from './sky.js';
 import { LairView } from './lairView.js';
 import { pushOutOfFish } from './boss.js';
-import { makeProp, giftMaterial, bow, xmasPine, blink } from './props.js';
+import { makeProp, giftMaterial, bow, xmasPine, blink, makeRod } from './props.js';
 import { rodUnlocked } from './net.js';
 import { makeTractor } from './tractor.js';
 import { makeRifle } from './rifle.js';
@@ -151,7 +152,8 @@ class Game {
       this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
     });
 
-    s.add(new THREE.HemisphereLight(0xffffff, 0x557744, 1.6));
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x557744, 1.6);
+    s.add(this.hemi);
     // first-person hand + held item, drawn on top of the world
     s.add(this.camera);
     const vm = this.viewModel = new THREE.Group();
@@ -164,7 +166,9 @@ class Game {
     this.vmArm = arm;
     this.vmRifle = makeRifle({ onTop: true });
     this.vmRifle.rotation.y = Math.PI; this.vmRifle.position.set(-0.02, 0, 0.12); this.vmRifle.scale.setScalar(0.5);
-    vm.add(arm, fist, this.vmItem, this.vmRifle);
+    this.vmRod = makeRod(true);
+    this.vmRod.scale.setScalar(0.38); this.vmRod.position.set(0, -0.05, 0);
+    vm.add(arm, fist, this.vmItem, this.vmRifle, this.vmRod);
     vm.position.set(0.34, -0.3, -0.7);
     this.camera.add(vm);
     const sun = this.sun = new THREE.DirectionalLight(0xffffff, 1.8);
@@ -194,15 +198,25 @@ class Game {
     s.background = new THREE.Color(m.sky);
     s.fog = new THREE.Fog(m.sky, m.fog || 60, (m.fog || 60) + 70);
     this.mapSky = m.sky; this.mapFog = m.fog || 60;
+    // night maps: moonlight, a starry sky with aurora, glowing lamps
+    if (m.night) {
+      this.hemi.color.setHex(0x9fb4ff); this.hemi.groundColor.setHex(0x1c2440); this.hemi.intensity = 1.25;
+      this.sun.color.setHex(0xbcccff); this.sun.intensity = 0.9;
+      if (!this.nightSky) { this.nightSky = makeNightSky(); s.add(this.nightSky); }
+    } else {
+      this.hemi.color.setHex(0xffffff); this.hemi.groundColor.setHex(0x557744); this.hemi.intensity = 1.6;
+      this.sun.color.setHex(0xffffff); this.sun.intensity = 1.8;
+    }
+    this.night = !!m.night;
     const flat = (w, d, mat, x, y, z) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat); p.rotation.x = -Math.PI / 2; p.position.set(x, y, z); p.receiveShadow = true; g.add(p); return p; };
 
     // checkered ground so movement is readable
     const c = document.createElement('canvas'); c.width = c.height = 256;
     const x = c.getContext('2d');
     for (let a = 0; a < 8; a++) for (let b = 0; b < 8; b++) { x.fillStyle = m.ground[(a + b) % 2]; x.fillRect(a * 32, b * 32, 32, 32); }
-    const gt = new THREE.CanvasTexture(c); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(ARENA / 4, ARENA / 4); gt.colorSpace = THREE.SRGBColorSpace;
+    const gt = new THREE.CanvasTexture(c); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(arena / 4, arena / 4); gt.colorSpace = THREE.SRGBColorSpace;
     gt.anisotropy = Math.min(this.gfx.aniso, this.renderer.capabilities.getMaxAnisotropy());   // sharp ground into the distance
-    flat(ARENA * 2 + 2, ARENA * 2 + 2, new THREE.MeshLambertMaterial({ map: gt }), 0, 0, 0);
+    flat(arena * 2 + 2, arena * 2 + 2, new THREE.MeshLambertMaterial({ map: gt }), 0, 0, 0);
     flat(400, 400, new THREE.MeshLambertMaterial({ color: m.outside }), 0, -0.02, 0);
     // the bunker room is only drawn while you are inside it (and the surface only while you are not)
     const bg = this.bunkerGroup = new THREE.Group(), sg = this.surfaceGroup = new THREE.Group();
@@ -239,7 +253,7 @@ class Game {
     }
 
     const fenceMat = new THREE.MeshLambertMaterial({ color: m.fence || (i === 4 ? 0x2b2222 : 0xffffff) });
-    for (const [w, d, px, pz] of [[ARENA * 2, 0.3, 0, ARENA + 0.6], [ARENA * 2, 0.3, 0, -ARENA - 0.6], [0.3, ARENA * 2, ARENA + 0.6, 0], [0.3, ARENA * 2, -ARENA - 0.6, 0]]) {
+    for (const [w, d, px, pz] of [[arena * 2, 0.3, 0, arena + 0.6], [arena * 2, 0.3, 0, -arena - 0.6], [0.3, arena * 2, arena + 0.6, 0], [0.3, arena * 2, -arena - 0.6, 0]]) {
       const f = new THREE.Mesh(new THREE.BoxGeometry(w, 1, d), fenceMat); f.position.set(px, 0.5, pz); g.add(f);
     }
     const geo = new THREE.BoxGeometry(1, 1, 1), mats = {};
@@ -279,8 +293,13 @@ class Game {
       const o = makeProp(p);
       if (!o) continue;
       o.position.set(p.x, 0, p.z);
-      o.traverse(c => { if (c.isMesh) c.castShadow = true; });
+      o.traverse(c => { if (c.isMesh && c.material.blending !== THREE.AdditiveBlending && !c.material.isMeshBasicMaterial) c.castShadow = true; });
       sg.add(o);
+      // at night the lamps and the big tree really light up the snow (lamps only on high graphics)
+      if (m.night && (p.type === 'bigtree' || (p.type === 'lamp' && this.gfx.shadow >= 4096))) {
+        const l = new THREE.PointLight(p.type === 'lamp' ? 0xffc070 : 0xffd9a0, p.type === 'lamp' ? 18 : 60, p.type === 'lamp' ? 13 : 26, 1.6);
+        l.position.set(p.x, p.type === 'lamp' ? 3.6 : 7, p.z); sg.add(l);
+      }
     }
     this.lair?.buildPond(sg);
   }
@@ -689,6 +708,10 @@ class Game {
     this.updateTractor(dt);
     this.updatePlayers(dt);
     this.lair.update(dt, this.time, this.zone);
+    if (this.nightSky) {
+      this.nightSky.visible = this.night && this.zone === 'surface';
+      if (this.nightSky.visible) this.nightSky.userData.update(this.time, this.camera, this.renderer.getPixelRatio());
+    }
     blink(this.time);
     this.fx.update(dt);
     this.updateCamera(dt);
@@ -915,7 +938,15 @@ class Game {
     this.vmRifle.visible = rifle;
     this.vmArm.visible = !rifle; this.vmArm.parent.children[1].visible = !rifle;   // arm + fist
     if (this.vmItemKind !== me.it) { this.vmItem.material.map = itemTextures[me.it]; this.vmItem.material.needsUpdate = true; this.vmItemKind = me.it; }
-    this.vmItem.visible = !rifle && !(me.it === 'mask' && me.mk > 0) && !me.gr;
+    const rod = me.it === 'rod' && !me.gr;
+    this.vmRod.visible = rod;
+    if (rod) {   // leaning forward; swung back and over when casting
+      let tilt = -0.55;
+      if (me.act === 'cast') { const k = 1 - Math.min(1, (me.at || 0) / 0.8); tilt = k < 0.35 ? -0.55 - k / 0.35 * 1.0 : -1.55 + Math.min(1, (k - 0.35) / 0.25) * 1.9; }
+      this.vmRod.rotation.set(tilt, 0, -0.15);
+      for (const d of this.vmRod.userData.dangle) d.visible = me.act !== 'cast';
+    }
+    this.vmItem.visible = !rifle && !rod && !(me.it === 'mask' && me.mk > 0) && !me.gr;
     this.vmItem.material.rotation = me.it === 'sword' ? (this.punchT > 0 ? -0.6 + (0.25 - this.punchT) * 8 : 0.5) : 0;
     this.vmArmMat.color.set(me.rg > 0 ? 0x111111 : (this.players.get(this.localId)?.s.c || '#fff'));
     this.vmArm.scale.y = me.wb > 0 ? 1.8 : 1;
@@ -956,7 +987,7 @@ class Game {
       cam.position.set(p.x + Math.sin(this.yaw) * 0.12, p.y + this.eyeH, p.z + Math.cos(this.yaw) * 0.12);
       cam.rotation.set(this.fpPitch + this.recoil * (this.scoped ? 0.03 : 0.06), this.yaw + Math.PI, me && me.db > 0 ? Math.sin(this.time * 1.3) * 0.12 : 0);
       if (this.fx.shake > 0) { const k = this.fx.shake; cam.position.x += (Math.random() - 0.5) * k; cam.position.y += (Math.random() - 0.5) * k; }
-      this.sun.position.set(p.x + 30, 50, p.z + 20);
+      if (this.night) this.sun.position.set(p.x - 40, 46, p.z - 40); else this.sun.position.set(p.x + 30, 50, p.z + 20);
       this.sun.target.position.set(p.x, 0, p.z);
       return;
     }
@@ -983,7 +1014,7 @@ class Game {
       const s = this.fx.shake;
       this.camera.position.x += (Math.random() - 0.5) * s; this.camera.position.y += (Math.random() - 0.5) * s;
     }
-    this.sun.position.set(p.x + 30, 50, p.z + 20);
+    if (this.night) this.sun.position.set(p.x - 40, 46, p.z - 40); else this.sun.position.set(p.x + 30, 50, p.z + 20);
     this.sun.target.position.set(p.x, 0, p.z);
   }
 

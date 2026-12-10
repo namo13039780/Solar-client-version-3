@@ -200,8 +200,47 @@ function rock(s) {
   return g;
 }
 
+// a Victorian street lamp: the light is a glowing lantern + halo (a real light only on "high")
+function lamp() {
+  const g = new THREE.Group(), iron = lam(0x2b2b33);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 3.6, 8), iron); post.position.y = 1.8; g.add(post);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 0.3, 8), iron); base.position.y = 0.15; g.add(base);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.35, 6), iron); cap.position.y = 4.35; g.add(cap);
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.2, 0.55, 6), new THREE.MeshBasicMaterial({ color: 0xffe2a0 })); glass.position.y = 3.9; g.add(glass);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffc56b, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
+  halo.scale.setScalar(3.2); halo.position.y = 3.9; g.add(halo);
+  // a warm pool of light on the snow
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(3.4, 24), new THREE.MeshBasicMaterial({ map: glowTexture(), color: 0xffb860, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
+  pool.rotation.x = -Math.PI / 2; pool.position.y = 0.05; g.add(pool);
+  g.userData.light = 3.9;
+  return g;
+}
+
+// the fishing rod as a 3D model: along +y, handle at the origin, tip at ROD_LEN
+export const ROD_LEN = 1.9;
+export function makeRod(onTop = false) {
+  const g = new THREE.Group();
+  const o = onTop ? { depthTest: false } : {};
+  const mk = (geo, color) => { const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, ...o })); if (onTop) m.renderOrder = 52; return m; };
+  const cork = mk(new THREE.CylinderGeometry(0.035, 0.03, 0.42, 8), 0xc4925a); cork.position.y = 0.05; g.add(cork);
+  const butt = mk(new THREE.SphereGeometry(0.04, 8, 6), 0x2a2a30); butt.position.y = -0.17; g.add(butt);
+  const blank = mk(new THREE.CylinderGeometry(0.006, 0.022, ROD_LEN - 0.25, 8), 0x26262e); blank.position.y = 0.25 + (ROD_LEN - 0.25) / 2; g.add(blank);
+  for (const y of [0.32, 0.9, 1.4]) { const w = mk(new THREE.CylinderGeometry(0.025, 0.025, 0.05, 8), 0xd4a22a); w.position.y = y; g.add(w); }
+  const reel = mk(new THREE.CylinderGeometry(0.07, 0.07, 0.06, 14), 0xe8b830); reel.rotation.z = Math.PI / 2; reel.position.set(0.07, 0.3, 0); g.add(reel);
+  const knob = mk(new THREE.SphereGeometry(0.025, 6, 5), 0x2a2a30); knob.position.set(0.11, 0.33, 0.04); g.add(knob);
+  for (const y of [0.7, 1.1, 1.5, 1.8]) { const r = mk(new THREE.TorusGeometry(0.025, 0.006, 5, 10), 0xd8dde6); r.position.set(0, y, 0.03); g.add(r); }
+  // line hanging from the tip with a bobber
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, ROD_LEN, 0.03), new THREE.Vector3(0, ROD_LEN - 0.6, 0.03)]), new THREE.LineBasicMaterial({ color: 0xffffff, ...o }));
+  g.add(line);
+  const bob = mk(new THREE.SphereGeometry(0.05, 10, 8), 0xe23030); bob.position.set(0, ROD_LEN - 0.62, 0.03); g.add(bob);
+  const bobTop = mk(new THREE.SphereGeometry(0.03, 8, 6), 0xffffff); bobTop.position.set(0, ROD_LEN - 0.57, 0.03); g.add(bobTop);
+  g.userData.dangle = [line, bob, bobTop];
+  return g;
+}
+
 export function makeProp(p) {
   switch (p.type) {
+    case 'lamp': return lamp();
     case 'bigtree': return bigTree();
     case 'cane': return candyCane(p.ry || 0);
     case 'lights': return lightRing(p.r, p.n, p.h);

@@ -31,6 +31,8 @@ function buildReef() {
   }
   for (let i = b0; i < BOXES.length; i++) BOXES[i].reef = true;
 }
+// half size of the current map's play area (most maps use ARENA, some are bigger)
+export let arena = ARENA;
 let shelterRoof = '#c0392b', shelterPost = '#7a5230';
 
 export const PROPS = [];      // client-only decorations { type, x, z, ... } (their colliders are hidden boxes)
@@ -69,13 +71,15 @@ function mirror4(fn) { for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1
 
 export const MAPS = [
   {
-    // the old school field, snowed in for Christmas: a giant tree in the middle, gift-box towers,
-    // candy canes with fairy lights, snowmen, a sleigh and a frozen pond with SCP-5650 under it
-    name: 'ลานคริสต์มาส', emoji: '🎄', sky: 0xc6daf0, ground: ['#f4f8fc', '#e9f0f7'], outside: 0xdde7f1, leaves: 'xmas',
-    roof: '#f6f1ea', post: '#8b5a2b', trunk: '#5b3a1e', fog: 80, snow: true, fence: 0xd94040,
-    pond: { x: 0, z: 25, r: 7 },
-    hatches: [[20, 22], [-22, -1], [2, -22]],
+    // the old school field, snowed in for Christmas on a clear night: aurora and stars overhead,
+    // a giant tree in the middle, gift-box towers, candy canes with fairy lights, snowmen, street
+    // lamps, a sleigh and a frozen pond with SCP-5650 under it. A bit bigger than the other maps.
+    name: 'ลานคริสต์มาส', emoji: '🎄', sky: 0x1f3570, ground: ['#f4f8fc', '#e9f0f7'], outside: 0xc9d6e6, leaves: 'xmas',
+    roof: '#f6f1ea', post: '#8b5a2b', trunk: '#5b3a1e', fog: 85, night: true, fence: 0xd94040, size: 52,
+    pond: { x: 0, z: 29, r: 7.5 },
+    hatches: [[23, 26], [-25, -1], [2, -25]],
     build() {
+      const S = 1.15;   // the layout of the old school, spread out over the bigger map
       // the giant Christmas tree on a snowy plinth; you can stand under its lowest branches
       box(0, 0, 10, 10, 0.4, '#ffffff');
       box(0, 0, 1.6, 1.6, 14, '#5b3a1e', 0.4, { hidden: true });
@@ -86,7 +90,7 @@ export const MAPS = [
         [2.9, -3.3, 1.2, 1.2, 1.5, '#3d6fd8', '#ffffff'], [-3.5, -2.6, 1.6, 1.6, 1.2, '#f2b632', '#d62d2d'], [0.4, 4, 1, 1, 0.8, '#b04ad6', '#ffd54a']]) gift(x, z, w, d, h, c, r, 0.4);
       // gift-box towers in the corners, with smaller gifts to climb them
       mirror4((sx, sz) => {
-        const cx = sx * 28, cz = sz * 28, c = sx > 0 ? (sz > 0 ? '#d62d2d' : '#2f9e4f') : (sz > 0 ? '#3d6fd8' : '#f2b632');
+        const cx = sx * 32, cz = sz * 32, c = sx > 0 ? (sz > 0 ? '#d62d2d' : '#2f9e4f') : (sz > 0 ? '#3d6fd8' : '#f2b632');
         gift(cx, cz, 8, 8, 3, c, '#ffffff');
         gift(cx, cz, 3.4, 3.4, 1.6, '#ffffff', c, 3);
         gift(cx - sx * 5, cz, 2, 2, 1, '#2f9e4f', '#ffd54a');
@@ -94,24 +98,30 @@ export const MAPS = [
       });
       const gc = [['#d62d2d', '#ffd54a'], ['#2f9e4f', '#ffffff'], ['#3d6fd8', '#ffd54a'], ['#f2b632', '#d62d2d'], ['#b04ad6', '#ffffff']];
       [[12, 5], [14, 5], [13, 7], [-12, -6], [-15, 10], [8, -15], [-6, 16], [20, -8], [-20, -18], [17, 15], [-25, 3], [26, 0], [-3, -26], [11, -30]]
-        .forEach(([x, z], i) => gift(x, z, 1.6, 1.6, 1.2, gc[i % 5][0], gc[i % 5][1]));
-      gift(13, 6, 1.6, 1.6, 1.2, '#ffffff', '#d62d2d', 1.2);
+        .forEach(([x, z], i) => gift(x * S, z * S, 1.6, 1.6, 1.2, gc[i % 5][0], gc[i % 5][1]));
+      gift(13 * S, 6 * S, 1.6, 1.6, 1.2, '#ffffff', '#d62d2d', 1.2);
       // snow banks to hide behind
-      box(-14, 0, 1.2, 8, 1.4, '#f7fbff'); box(14, -2, 1.2, 6, 1.4, '#f7fbff'); box(0, -16, 8, 1.2, 1.4, '#f7fbff');
+      box(-14 * S, 0, 1.2, 8, 1.4, '#f7fbff'); box(14 * S, -2 * S, 1.2, 6, 1.4, '#f7fbff'); box(0, -16 * S, 8, 1.2, 1.4, '#f7fbff');
       // candy canes in a ring, fairy lights strung between them
       for (let k = 0; k < 8; k++) {
-        const a = (k + 0.5) / 8 * Math.PI * 2, x = Math.sin(a) * 12, z = Math.cos(a) * 12;
+        const a = (k + 0.5) / 8 * Math.PI * 2, x = Math.sin(a) * 13, z = Math.cos(a) * 13;
         box(x, z, 0.5, 0.5, 3.2, '#ffffff', 0, { hidden: true }); prop('cane', x, z, { ry: a });
       }
-      prop('lights', 0, 0, { r: 12, n: 8, h: 3 });
+      prop('lights', 0, 0, { r: 13, n: 8, h: 3 });
       // snowmen
       for (const [x, z] of [[9, -9], [-10, 9], [-24, -10], [23, 9], [-8, -34], [32, -18]]) {
-        box(x, z, 1.3, 1.3, 2.3, '#ffffff', 0, { hidden: true }); prop('snowman', x, z, { ry: Math.atan2(-x, -z) });
+        box(x * S, z * S, 1.3, 1.3, 2.3, '#ffffff', 0, { hidden: true }); prop('snowman', x * S, z * S, { ry: Math.atan2(-x, -z) });
       }
-      box(-31, 12, 2.2, 4.4, 1.5, '#c62828', 0, { hidden: true }); prop('sleigh', -31, 12);   // Santa's sleigh
-      for (const [x, z] of [[-34, 22], [-36, -14], [35, 14], [34, -10], [12, 37], [-14, 37], [13, -37], [-10, -38], [-22, 27], [22, -26], [36, 32], [-36, -30]]) tree(x, z);
-      for (const [x, z] of [[-22, -33], [24, 36], [-39, 0], [39, 2]]) shelter(x, z);   // gingerbread huts (shade)
-      decor(0, 25, 18, 18, '#dfe9f3');                                           // trodden snow around the pond
+      box(-36, 13, 2.2, 4.4, 1.5, '#c62828', 0, { hidden: true }); prop('sleigh', -36, 13);   // Santa's sleigh
+      // street lamps round the edge (they light up the snow at night)
+      for (let k = 0; k < 10; k++) {
+        const a = (k + 0.25) / 10 * Math.PI * 2, x = Math.sin(a) * 44, z = Math.cos(a) * 44;
+        box(x, z, 0.35, 0.35, 4, '#2b2b33', 0, { hidden: true }); prop('lamp', x, z);
+      }
+      for (const [x, z] of [[-39, 25], [-41, -16], [40, 16], [39, -12], [14, 43], [-16, 43], [15, -43], [-12, -44], [-25, 31], [25, -30], [41, 37], [-41, -35],
+        [48, 0], [-48, 6], [0, 48], [6, -48], [47, 26], [-47, -24], [28, 47], [-30, -47], [47, -38], [-38, 47]]) tree(x, z);
+      for (const [x, z] of [[-25, -38], [28, 41], [-45, 0], [45, 2]]) shelter(x, z);   // gingerbread huts (shade)
+      decor(0, 29, 20, 20, '#dfe9f3');                                           // trodden snow around the pond
     },
   },
   {
@@ -198,6 +208,7 @@ export function setMap(i) {
   mapIndex = ((i % MAPS.length) + MAPS.length) % MAPS.length;
   BOXES.length = 0; TREES.length = 0; SHELTERS.length = 0; DECOR.length = 0; HATCHES.length = 0; PROPS.length = 0;
   const m = MAPS[mapIndex];
+  arena = m.size || ARENA;
   shelterRoof = m.roof || '#c0392b'; shelterPost = m.post || '#7a5230';
   m.build();
   for (const [x, z] of m.hatches) { HATCHES.push([x, z]); box(x, z, 2.4, 2.4, HATCH_TOP, '#59606a'); }
@@ -263,14 +274,14 @@ export function stepBody(b, dt) {
     if (d > lim) { b.p.x = REEF.x + dx / d * lim; b.p.z = REEF.z + dz / d * lim; }
     return;
   }
-  const lim = ARENA - (b.r ? b.r - RADIUS : 0);
+  const lim = arena - (b.r ? b.r - RADIUS : 0);
   b.p.x = Math.max(-lim, Math.min(lim, b.p.x));
   b.p.z = Math.max(-lim, Math.min(lim, b.p.z));
 }
 
 export function randomSpawn(r = RADIUS + 0.3) {
   for (let i = 0; i < 80; i++) {
-    const x = (Math.random() * 2 - 1) * (ARENA - 4 - r), z = (Math.random() * 2 - 1) * (ARENA - 4 - r);
+    const x = (Math.random() * 2 - 1) * (arena - 4 - r), z = (Math.random() * 2 - 1) * (arena - 4 - r);
     if (groundAt(x, z, Infinity, r) === 0) return { x, y: 0, z };
   }
   return { x: 20, y: 0, z: 20 };

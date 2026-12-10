@@ -195,26 +195,61 @@ export class LairView {
     iceMesh.rotation.x = -Math.PI / 2; iceMesh.position.y = 0.035; iceMesh.receiveShadow = true; g.add(iceMesh);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(P.r + 0.1, 0.35, 8, 48), new THREE.MeshLambertMaterial({ color: 0xffffff }));
     rim.rotation.x = -Math.PI / 2; rim.scale.z = 0.5; g.add(rim);
-    // the whirlpool: water, two spinning foam spirals and a dark eye
+    // the whirlpool: a water shader spinning into a glowing blue eye, foam spiralling in,
+    // broken ice bobbing round the edge, mist and a light from the deep
     const pool = new THREE.Group(); pool.visible = false; g.add(pool);
-    const water = new THREE.Mesh(new THREE.CircleGeometry(P.r, 48), new THREE.MeshPhongMaterial({ color: 0x1b6fa8, shininess: 80, transparent: true, opacity: 0.92 }));
-    water.rotation.x = -Math.PI / 2; water.position.y = 0.32; pool.add(water);
-    const spiral = (arms, light) => canvasTex(256, 256, (x, w, h) => {
-      x.clearRect(0, 0, w, h); x.translate(w / 2, h / 2);
-      for (let a = 0; a < arms; a++) {
-        x.strokeStyle = light; x.lineWidth = 7; x.lineCap = 'round'; x.beginPath();
-        for (let k = 0; k <= 60; k++) { const t = k / 60, r = 10 + t * 115, th = a / arms * Math.PI * 2 + t * 4.2; const px = Math.cos(th) * r, py = Math.sin(th) * r; if (k) x.lineTo(px, py); else x.moveTo(px, py); }
-        x.stroke();
-      }
-      const gr = x.createRadialGradient(0, 0, 0, 0, 0, 60); gr.addColorStop(0, 'rgba(5,20,40,1)'); gr.addColorStop(1, 'rgba(5,20,40,0)');
-      x.fillStyle = gr; x.beginPath(); x.arc(0, 0, 60, 0, 7); x.fill();
+    const waterMat = new THREE.ShaderMaterial({
+      uniforms: { t: { value: 0 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: `varying vec2 vUv; uniform float t;
+        void main(){
+          vec2 p = vUv * 2. - 1.; float r = length(p);
+          float a = atan(p.y, p.x);
+          float sw = a + 2.6 / (r + 0.12) - t * 2.4;
+          float arms = sin(sw * 5.) * .5 + .5;
+          float fine = sin(sw * 14. + r * 26. - t * 3.) * .5 + .5;
+          float ripples = sin(r * 40. - t * 6.) * .5 + .5;
+          float depth = smoothstep(0.02, 0.95, r);
+          vec3 deep = vec3(0.0, 0.03, 0.1), mid = vec3(0.03, 0.27, 0.52), light = vec3(0.3, 0.75, 0.98);
+          vec3 col = mix(deep, mid, depth);
+          col = mix(col, light, arms * 0.32 * depth + ripples * 0.05);
+          float foam = smoothstep(0.62, 0.95, arms * 0.65 + fine * 0.45) * smoothstep(0.08, 0.6, r);
+          col = mix(col, vec3(0.9, 0.97, 1.), foam * 0.6);
+          col += vec3(0.15, 0.65, 1.0) * 0.9 * smoothstep(0.32, 0.0, r) * (0.8 + 0.2 * sin(t * 3.));   // light from below
+          col = mix(col, vec3(0.92, 0.98, 1.), smoothstep(0.86, 1.0, r) * 0.75);                         // foam ring at the edge
+          gl_FragColor = vec4(col, 1.);
+          #include <colorspace_fragment>
+        }`,
     });
-    const s1 = new THREE.Mesh(new THREE.CircleGeometry(P.r, 48), new THREE.MeshBasicMaterial({ map: spiral(5, 'rgba(220,245,255,0.75)'), transparent: true, depthWrite: false }));
-    const s2 = new THREE.Mesh(new THREE.CircleGeometry(P.r * 0.8, 48), new THREE.MeshBasicMaterial({ map: spiral(3, 'rgba(160,220,255,0.55)'), transparent: true, depthWrite: false }));
-    s1.rotation.x = s2.rotation.x = -Math.PI / 2; s1.position.y = 0.34; s2.position.y = 0.36;
-    pool.add(s1, s2);
+    const water = new THREE.Mesh(new THREE.CircleGeometry(P.r, 64), waterMat);
+    water.rotation.x = -Math.PI / 2; water.position.y = 0.3; pool.add(water);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x3fb4ff, transparent: true, opacity: 0.8, depthWrite: false, blending: add }));
+    glow.scale.setScalar(5); glow.position.y = 0.9; pool.add(glow);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 2.6, 7, 24, 1, true), new THREE.MeshBasicMaterial({ map: glowTexture(), color: 0x49b8ff, transparent: true, opacity: 0.14, depthWrite: false, blending: add, side: THREE.DoubleSide }));
+    beam.position.y = 3.8; pool.add(beam);
+    // foam flecks spiralling into the eye
+    const nF = 120, fp = new Float32Array(nF * 3), fs = [];
+    for (let i = 0; i < nF; i++) fs.push({ a: Math.random() * 6.28, r: 0.6 + Math.random() * (P.r - 0.8) });
+    const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.BufferAttribute(fp, 3));
+    const foam = new THREE.Points(fg, new THREE.PointsMaterial({ color: 0xffffff, size: 0.22, map: glowTexture(), transparent: true, depthWrite: false }));
+    pool.add(foam);
+    // chunks of the broken ice floating round the edge
+    const chunkMat = new THREE.MeshPhongMaterial({ color: 0xd8f2ff, shininess: 120, specular: 0xffffff, transparent: true, opacity: 0.92 });
+    const chunks = [];
+    for (let i = 0; i < 11; i++) {
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.5 + Math.random() * 0.5, 0.6 + Math.random() * 0.5, 0.22, 5), chunkMat);
+      c.userData = { a: i / 11 * 6.28 + Math.random() * 0.3, r: P.r - 0.8 - Math.random() * 1.2, sp: 0.25 + Math.random() * 0.2, ph: Math.random() * 6 };
+      pool.add(c); chunks.push(c);
+    }
+    // mist hanging over the water
+    const mist = [];
+    for (let i = 0; i < 7; i++) {
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xcfe8ff, transparent: true, opacity: 0.22, depthWrite: false }));
+      m.scale.setScalar(4 + Math.random() * 3); m.userData = { a: Math.random() * 6.28, r: 1 + Math.random() * (P.r - 2) };
+      pool.add(m); mist.push(m);
+    }
     const label = labelSprite(); label.position.y = 4.2; g.add(label);
-    this.pondView = { g, iceMesh, pool, s1, s2, label, P, open: false };
+    this.pondView = { g, iceMesh, pool, waterMat, glow, beam, foam, fs, chunks, mist, label, P, open: false };
   }
 
   // ---------- per frame ----------
@@ -254,7 +289,24 @@ export class LairView {
     if (!v || !pd) return;
     const [open, ready, n, count] = pd;
     v.iceMesh.visible = !open; v.pool.visible = !!open;
-    if (open) { v.s1.rotation.z += dt * 1.6; v.s2.rotation.z += dt * 2.6; }
+    if (open && zone === 'surface') {
+      v.waterMat.uniforms.t.value = time;
+      v.glow.material.opacity = 0.6 + 0.25 * Math.sin(time * 3);
+      v.beam.rotation.y += dt * 0.6; v.beam.material.opacity = 0.1 + 0.05 * Math.sin(time * 2);
+      const fp = v.foam.geometry.attributes.position.array;
+      v.fs.forEach((f, i) => {
+        f.a += dt * (2.2 / (f.r + 0.6) + 0.4); f.r -= dt * 0.55;
+        if (f.r < 0.4) { f.r = v.P.r - 0.3; f.a = Math.random() * 6.28; }
+        fp.set([Math.cos(f.a) * f.r, 0.34 - (1 - f.r / v.P.r) * 0.05, Math.sin(f.a) * f.r], i * 3);
+      });
+      v.foam.geometry.attributes.position.needsUpdate = true;
+      for (const c of v.chunks) {
+        const u = c.userData; u.a += dt * u.sp;
+        c.position.set(Math.cos(u.a) * u.r, 0.33 + Math.sin(time * 1.5 + u.ph) * 0.05, Math.sin(u.a) * u.r);
+        c.rotation.set(Math.sin(time + u.ph) * 0.12, u.a * 2, Math.cos(time * 1.2 + u.ph) * 0.1);
+      }
+      for (const m of v.mist) { const u = m.userData; u.a += dt * 0.5; m.position.set(Math.cos(u.a) * u.r, 0.9 + Math.sin(time + u.a) * 0.2, Math.sin(u.a) * u.r); }
+    }
     const me = this.g.body.p, dme = Math.hypot(me.x - v.P.x, me.z - v.P.z), near = dme < 30 && dme > v.P.r + 1 && zone === 'surface';
     v.label.visible = near;
     if (!near) return;
@@ -556,46 +608,89 @@ export class LairView {
   // ---------- the fishing rod's giant fish ----------
   startRod(m) {
     const G = this.g;
-    const fish = makeFish({ glow: 0.22 });
+    const fish = makeFish({ glow: 0.38 });
     fish.group.scale.setScalar(30); fish.group.visible = false; fish.group.rotation.x = Math.PI / 2;
+    // a puffy storm cloud made of soft sprites, with lightning glowing inside
     const cloud = new THREE.Group();
-    const cm = new THREE.MeshLambertMaterial({ color: 0x8a8f9c, transparent: true, opacity: 0.95 });
-    for (let i = 0; i < 16; i++) {
-      const s = new THREE.Mesh(new THREE.SphereGeometry(3 + Math.random() * 3.5, 12, 10), cm);
-      const a = i / 16 * Math.PI * 2, r = i < 6 ? 2 : 6 + Math.random() * 4;
-      s.position.set(Math.sin(a) * r, (Math.random() - 0.5) * 2.5, Math.cos(a) * r); s.scale.y = 0.6; cloud.add(s);
+    const puffs = [];
+    for (let i = 0; i < 30; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: i % 3 ? 0x5d6577 : 0x7c8597, transparent: true, opacity: 0.95, depthWrite: false }));
+      const a = Math.random() * 6.28, r = Math.random() * 11;
+      sp.position.set(Math.cos(a) * r, (Math.random() - 0.5) * 3, Math.sin(a) * r); sp.scale.setScalar(9 + Math.random() * 8);
+      cloud.add(sp); puffs.push(sp);
     }
+    const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xcfe0ff, transparent: true, opacity: 0, depthWrite: false, blending: add }));
+    flash.scale.setScalar(30); cloud.add(flash);
     cloud.scale.setScalar(0.01);
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0xffffff }));
-    this.scene.add(fish.group, cloud, line);
-    this.rods.set(m.id, { t0: G.time, a: m.a, v: m.v, fish, cloud, line, cm, done: {} });
+    // the fishing line (a thin glowing tube rebuilt each frame) and its bobber
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xf4fbff });
+    const line = new THREE.Mesh(new THREE.BufferGeometry(), lineMat);
+    const bob = new THREE.Group();
+    const b1 = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), new THREE.MeshBasicMaterial({ color: 0xff3030 }));
+    const b2 = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff })); b2.position.y = 0.16;
+    bob.add(b1, b2);
+    // a light beam from the cloud onto the victim, and a target ring round their feet
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.4, 1, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xff6a6a, transparent: true, opacity: 0, depthWrite: false, blending: add, side: THREE.DoubleSide }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.7, 40), new THREE.MeshBasicMaterial({ color: 0xff4040, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    const bolt = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 9 }, () => new THREE.Vector3())), new THREE.LineBasicMaterial({ color: 0xe8f0ff, transparent: true, opacity: 0 }));
+    this.scene.add(fish.group, cloud, line, bob, beam, ring, bolt);
+    this.rods.set(m.id, { t0: G.time, a: m.a, v: m.v, fish, cloud, puffs, flash, line, bob, beam, ring, bolt, done: {} });
     const vp = G.players.get(m.v);
     if (m.v === G.localId) G.showCenter('⚠️ ปลายักษ์กำลังลงมากินคุณ!\nรีบหนีเข้าบังเกอร์!', 2.5);
     else if (vp) G.fx.floatText(new THREE.Vector3(vp.pos.x, vp.pos.y + 2.6, vp.pos.z), '🎯 เป้าหมายปลายักษ์!', '#ff6b6b');
     sfx.whoosh(0.6);
   }
 
+  // droplets falling off the fish / splashing out of its mouth
+  drops3(at, n, up) {
+    for (let i = 0; i < n; i++) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(0.12 + Math.random() * 0.12, 6, 5), new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true }));
+      d.position.copy(at).add(new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 3));
+      const v = new THREE.Vector3((Math.random() - 0.5) * 8, up * (2 + Math.random() * 6), (Math.random() - 0.5) * 8);
+      this.g.fx.add(d, 1.2, (o, k, dt) => { v.y -= 20 * dt; o.position.addScaledVector(v, dt); o.material.opacity = 1 - k; });
+    }
+  }
+
   updateRods(dt, time) {
-    const G = this.g, cam = G.camera.position;
+    const G = this.g, cam = G.camera.position, T = ROD_T, L = 30;
+    const tip = new THREE.Vector3();
     for (const [id, r] of this.rods) {
-      const e = G.time - r.t0, T = ROD_T, L = 30;
+      const e = G.time - r.t0;
       const vp = G.players.get(r.v), caster = G.players.get(r.a);
       if (!r.spot) r.spot = new THREE.Vector3();
       if (vp && !r.bite) r.spot.set(vp.pos.x, vp.pos.y, vp.pos.z);   // follows the victim until it bites
-      const cloudY = T.height + 10;
-      // cloud
-      const ck = Math.min(1, Math.max(0, (e - T.cloud) / 0.8)), fade = Math.max(0, Math.min(1, (T.end - e) / 0.7));
-      r.cloud.position.set(r.spot.x, cloudY, r.spot.z);
-      r.cloud.scale.setScalar(Math.max(0.01, ck * (0.9 + 0.1 * Math.sin(e * 3))));
-      r.cm.opacity = 0.95 * fade;
-      r.cm.color.setHex(e > T.cloud + 0.6 && e < T.dive && Math.random() < 0.06 ? 0xffffff : 0x8a8f9c);   // lightning flickers
+      const cloudY = T.height + 10, cc = new THREE.Vector3(r.spot.x, cloudY, r.spot.z);
+      // the cloud gathers, spins and flashes
+      const ck = Math.min(1, Math.max(0, (e - T.cloud * 0.5) / 0.9)), fade = Math.max(0, Math.min(1, (T.end - e) / 0.8));
+      r.cloud.position.copy(cc); r.cloud.rotation.y += dt * 0.35;
+      r.cloud.scale.setScalar(Math.max(0.01, ck));
+      for (const p of r.puffs) p.material.opacity = 0.95 * fade;
+      const storm = e > T.cloud && e < T.gulp + 0.4;
+      r.flash.material.opacity = storm && Math.random() < 0.08 ? 0.9 : r.flash.material.opacity * 0.85;
       if (e > T.cloud + 0.5 && !r.done.thunder) { r.done.thunder = 1; sfx.thunder(); }
-      // fishing line from the caster up into the cloud
-      r.line.visible = e < T.dive && !!caster;
-      if (caster) {
-        const a = r.line.geometry.attributes.position.array;
-        a.set([caster.pos.x, caster.pos.y + 1.4, caster.pos.z, r.spot.x, cloudY * Math.min(1, e / 0.6), r.spot.z]);
-        r.line.geometry.attributes.position.needsUpdate = true;
+      // a lightning bolt now and then
+      if (storm && e < T.dive && Math.random() < 0.05) {
+        const pts = r.bolt.geometry.attributes.position.array, sx = cc.x + (Math.random() - 0.5) * 16, sz = cc.z + (Math.random() - 0.5) * 16;
+        for (let i = 0; i < 9; i++) pts.set([sx + (Math.random() - 0.5) * 3 * (i > 0), cloudY - i * 4.5, sz + (Math.random() - 0.5) * 3 * (i > 0)], i * 3);
+        r.bolt.geometry.attributes.position.needsUpdate = true; r.bolt.material.opacity = 1;
+      } else r.bolt.material.opacity *= 0.8;
+      // target beam and ring on the victim
+      const aim = e > T.cloud && e < T.bite ? Math.min(1, (e - T.cloud) / 0.6) : 0;
+      r.beam.material.opacity = aim * (0.13 + 0.06 * Math.sin(e * 14));
+      const bh = cloudY - r.spot.y; r.beam.scale.set(1, bh, 1); r.beam.position.set(r.spot.x, r.spot.y + bh / 2, r.spot.z);
+      r.ring.material.opacity = aim * 0.8; r.ring.position.set(r.spot.x, r.spot.y + 0.06, r.spot.z);
+      r.ring.scale.setScalar(1 + 0.15 * Math.sin(e * 10)); r.ring.rotation.z += dt * 2;
+      // fishing line: the bobber flies up into the cloud, the line stays taut until the fish comes
+      const showLine = e < T.dive + 0.1 && !!caster;
+      r.line.visible = r.bob.visible = showLine;
+      if (showLine) {
+        caster.sm.rodTip(tip);
+        const k = Math.min(1, e / 0.8), end = tip.clone().lerp(cc, k); end.y = tip.y + (cc.y - tip.y) * k + Math.sin(k * Math.PI) * 4;
+        r.bob.position.copy(end);
+        const mid = tip.clone().lerp(end, 0.5); mid.y -= (1 - k) * 1.5 + 0.8;
+        r.line.geometry.dispose();
+        r.line.geometry = new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(tip, mid, end), 24, 0.03, 4, false);
       }
       // the fish: dives head first, bites, carries its catch up, swallows
       let snoutY = null;
@@ -603,10 +698,18 @@ export class LairView {
       if (e >= T.dive && e < T.bite) { const k = (e - T.dive) / (T.bite - T.dive); snoutY = top + (mouthY - top) * k * k; if (!r.done.dive) { r.done.dive = 1; sfx.whoosh(); } }
       else if (e >= T.bite && e < T.gulp) {
         snoutY = (r.bite ? r.bite.y + 1.3 : mouthY) + (r.miss ? (e - T.bite) / (T.gulp - T.bite) * T.height : eatRise(e - T.bite));
-        if (!r.done.bite) { r.done.bite = 1; if (!r.miss) { sfx.chomp(); if (cam.distanceTo(r.spot) < 30) G.fx.shake = Math.max(G.fx.shake, 0.6); } }
+        if (!r.done.bite) {
+          r.done.bite = 1;
+          if (!r.miss) {
+            sfx.chomp(); this.drops3(r.spot.clone().setY(r.spot.y + 1.5), 26, 1);
+            G.fx.floatText(r.spot.clone().setY(r.spot.y + 3), '💥 งั่บ!', '#ffe14d');
+            if (cam.distanceTo(r.spot) < 30) G.fx.shake = Math.max(G.fx.shake, 0.6);
+          }
+        }
+        if (Math.random() < 0.5) this.drops3(new THREE.Vector3(r.spot.x, snoutY + 2, r.spot.z), 1, -0.2);   // water dripping off it
       } else if (e >= T.gulp && e < T.end) {
         snoutY = (r.bite ? r.bite.y : r.spot.y) + 1.3 + T.height + (e - T.gulp) * 25;
-        if (!r.done.gulp) { r.done.gulp = 1; if (!r.miss) sfx.fishGulp(); }
+        if (!r.done.gulp) { r.done.gulp = 1; if (!r.miss) { sfx.fishGulp(); r.flash.material.opacity = 1; } }
       }
       r.fish.group.visible = snoutY !== null;
       if (snoutY !== null) {
@@ -614,8 +717,9 @@ export class LairView {
         r.fish.update(time, e > T.bite ? 0.09 : 0.04, 2.2);
       }
       if (e > T.end + 0.2) {
-        this.scene.remove(r.fish.group, r.cloud, r.line);
+        this.scene.remove(r.fish.group, r.cloud, r.line, r.bob, r.beam, r.ring, r.bolt);
         r.fish.group.traverse((o) => o.geometry?.dispose());
+        r.line.geometry.dispose();
         this.rods.delete(id);
       }
     }

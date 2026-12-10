@@ -3,7 +3,7 @@
 import { ITEMS, ITEM_KEYS, FIRST_ITEM, MAX_HP, PUNCH, RESPAWN_TIME, BASE_SPEED, JUMP_V, HEIGHT, MAP_TIME, VOTE_TIME, TRACTOR, ROD_T } from './config.js';
 import { Lair } from './boss.js';
 import { AntiCheat } from './anticheat.js';
-import { stepBody, randomSpawn, groundAt, inShade, raycast, pushOutOfTractor, TREES, SHELTERS, MAPS, setMap, mapIndex, inBunker, zoneAt, pond, inPond, HATCHES, BUNKER, BUNKER_EXIT, HATCH_TOP } from './world.js';
+import { stepBody, randomSpawn, groundAt, inShade, raycast, pushOutOfTractor, TREES, SHELTERS, MAPS, setMap, mapIndex, arena, inBunker, zoneAt, pond, inPond, HATCHES, BUNKER, BUNKER_EXIT, HATCH_TOP } from './world.js';
 
 const now = () => performance.now() / 1000;
 const BOT_NAMES = ['บอทสมชาย', 'บอทมานี', 'บอทปิติ', 'บอทชูใจ', 'บอทวีระ'];
@@ -71,7 +71,7 @@ export class Server {
     const sx = Math.cos(tr.ry), sz = -Math.sin(tr.ry);   // the tractor's left side
     for (const k of [1, -1, 0]) {
       const x = tr.p.x + sx * 2.4 * k - Math.sin(tr.ry) * (k ? 0 : 4), z = tr.p.z + sz * 2.4 * k - Math.cos(tr.ry) * (k ? 0 : 4);
-      if (Math.abs(x) < 43 && Math.abs(z) < 43 && groundAt(x, z, tr.p.y + 0.5, 0.5) <= tr.p.y + 0.5) { p.pos = { x, y: groundAt(x, z, tr.p.y + 0.5, 0.5), z }; break; }
+      if (Math.abs(x) < arena - 1 && Math.abs(z) < arena - 1 && groundAt(x, z, tr.p.y + 0.5, 0.5) <= tr.p.y + 0.5) { p.pos = { x, y: groundAt(x, z, tr.p.y + 0.5, 0.5), z }; break; }
     }
     p.v = { x: 0, y: 0, z: 0 };
     this.teleport(p);

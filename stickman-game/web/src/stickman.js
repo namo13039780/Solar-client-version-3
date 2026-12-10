@@ -5,6 +5,7 @@ import { ITEMS, MAX_HP, BASE_SPEED } from './config.js';
 import { ANIM, makeSkeleton } from './anim.js';
 import { makeRifle } from './rifle.js';
 import { makePawn } from './pawn.js';
+import { makeRod, ROD_LEN } from './props.js';
 
 const loader = new THREE.TextureLoader();
 export const itemTextures = {};
@@ -435,6 +436,7 @@ export class Stickman {
       this.pawn.position.y = moving ? Math.abs(Math.sin(this.hop)) * 0.28 : 0;
       this.pawn.rotation.z = moving ? Math.sin(this.hop) * 0.08 : 0;
       this.itemSprite.visible = false;
+      if (this.rod) this.rod.visible = false;
       this.aura.visible = false;
       this.drawTag(s.hp, '♟️');
       this.tag.visible = showTag;
@@ -444,6 +446,7 @@ export class Stickman {
     if (s.dead) {
       this.placeLines();
       this.itemSprite.visible = false;
+      if (this.rod) this.rod.visible = false;
       this.body.rotation.set(0, 0, 0);
       this.drawTag(0, '💀');
       this.tag.visible = showTag;
@@ -459,6 +462,7 @@ export class Stickman {
     else if (act === 'wear') { pose.armR = [-2.7, 0.4, -1.6]; pose.armL = [-2.7, -0.4, -1.6]; }
     else if (act === 'shave') pose.armR = [-1.5 + Math.sin(t * 40) * 0.15, 0.2, -0.6];
     else if (act === 'king') pose.armR = [-2.9, 0.2, -0.3];   // holds the King up high
+    else if (act === 'cast') { const k = 1 - Math.min(1, at / 0.8); pose.armR = [-2.9 + Math.max(0, k - 0.35) * 2.4, 0.25, 0]; }   // fishing rod: back over the shoulder, then whip forward
     else if (act === 'nuke') { pose.armR = [-3.0, 0.25, 0]; pose.armL = [-3.0, -0.25, 0]; pose.legL = [-0.3, 0.05, 0.5]; pose.legR = [0.3, -0.05, 0.3]; }
     if (dragging && !act) pose.armR = [0.7, -0.1, 0];
     if (s.sun && !act) pose.armL = { a: [0.55, 0.75, 0.25], b: [-0.95, 0.1, 0.3] };   // hand over the forehead
@@ -499,6 +503,7 @@ export class Stickman {
     const swingK = act === 'swing' ? 1 - Math.min(1, at / 0.3) : -1;
     this.itemSprite.material.rotation = this.item === 'sword' ? (swingK >= 0 ? 0.6 - swingK * 2.2 : 0.3) : 0;
     this.itemSprite.visible = !!this.item && this.item !== 'rifle' && !s.gr && !s.dv && !(this.item === 'mask' && s.mk > 0);
+    this.holdRod(s, act, at);
 
     let extra = '';
     if (drunk) extra = '🥴'; else if (buffed) extra = '💧';
@@ -512,9 +517,34 @@ export class Stickman {
     this.tag.visible = showTag && camo < 0.7;
   }
 
+  // the fishing rod in the right hand: leaning forward, swung back and over when casting
+  holdRod(s, act, at) {
+    const has = this.item === 'rod' && this.itemSprite.visible;
+    if (has && !this.rod) { this.rod = makeRod(); this.scene.add(this.rod); }
+    if (!this.rod) return;
+    this.rod.visible = has;
+    if (!has) return;
+    this.itemSprite.visible = false;
+    let tilt = 0.75;
+    if (act === 'cast') {
+      const k = 1 - Math.min(1, at / 0.8);
+      tilt = k < 0.35 ? 0.75 - (k / 0.35) * 1.45 : -0.7 + Math.min(1, (k - 0.35) / 0.25) * 2.0;
+    }
+    this.bones.hand_R.getWorldPosition(this.rod.position);
+    this.rod.rotation.set(tilt, this.group.rotation.y, 0, 'YXZ');
+    for (const d of this.rod.userData.dangle) d.visible = act !== 'cast';
+  }
+
+  // world position of the rod's tip (where the line of a cast starts)
+  rodTip(out) {
+    if (this.rod && this.rod.visible) return this.rod.localToWorld(out.set(0, ROD_LEN, 0));
+    return out.copy(this.group.position).setY(this.group.position.y + 2.2);
+  }
+
   dispose() {
     this.mixer.stopAllAction();
     this.scene.remove(this.group);
     this.scene.remove(this.itemSprite);
+    if (this.rod) this.scene.remove(this.rod);
   }
 }
