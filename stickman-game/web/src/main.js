@@ -7,6 +7,7 @@ import { LairView } from './lairView.js';
 import { pushOutOfFish } from './boss.js';
 import { makeProp, giftMaterial, bow, xmasPine, blink, makeRod } from './props.js';
 import { rodUnlocked } from './net.js';
+import { adminKey, checkKey } from './admin.js';
 import { makeTractor } from './tractor.js';
 import { makeRifle } from './rifle.js';
 import { nukeHeight, eatRise } from './server.js';
@@ -65,6 +66,16 @@ $('btnSolo').onclick = () => start('solo');
 $('gfx').value = gfxLevel();
 $('gfx').onchange = (e) => { try { localStorage.setItem('gfx', e.target.value); } catch (er) { /* storage off */ } };
 $('bExit').onclick = () => { if (confirm('ออกจากเกม?')) location.reload(); };
+// admin key: checked on the spot, kept only on this device
+$('adminKeyMsg').textContent = adminKey() ? '✅ เครื่องนี้เป็นแอดมิน' : '';
+$('adminKeySave').onclick = async () => {
+  const d = $('adminKeyIn').value.trim();
+  if (!d) { try { localStorage.removeItem('adminKey'); } catch (e) { /* storage off */ } $('adminKeyMsg').textContent = 'ลบรหัสแอดมินออกจากเครื่องนี้แล้ว'; return; }
+  if (await checkKey(d)) {
+    try { localStorage.setItem('adminKey', d); } catch (e) { /* storage off */ }
+    $('adminKeyIn').value = ''; $('adminKeyMsg').textContent = '✅ เครื่องนี้เป็นแอดมินแล้ว';
+  } else $('adminKeyMsg').textContent = '❌ รหัสไม่ถูกต้อง';
+};
 
 // ---------------- version + update check ----------------
 try { const mm = sessionStorage.getItem('menuMsg'); if (mm) { $('menuMsg').textContent = '⚠️ ' + mm; sessionStorage.removeItem('menuMsg'); } } catch (e) { /* storage off */ }
@@ -361,9 +372,8 @@ class Game {
     btn($('bCar'), () => this.toggleCar());
     btn($('bRod'), () => this.claimRod());
     btn($('bView'), () => { this.fps = !this.fps; localStorage.setItem('view', this.fps ? 'fp' : 'tp'); });
-    // admin panel: only the room's host has it (the host's server refuses it from anyone else)
-    if (this.mode !== 'join') {
-      $('bAdmin').classList.remove('hidden');
+    // admin panel: shown once the host has checked this device's admin key ('adminOk')
+    {
       btn($('bAdmin'), () => this.toggleAdmin());
       btn($('adminClose'), () => this.toggleAdmin(false));
       const grid = $('adminItems');
@@ -385,7 +395,7 @@ class Game {
       if (e.code === 'KeyC' || e.code === 'ControlLeft') this.toggleCrouch();
       if (e.code === 'KeyG') this.toggleCar();
       if (e.code === 'KeyH') this.claimRod();
-      if (e.code === 'KeyP' && this.mode !== 'join') this.toggleAdmin();
+      if (e.code === 'KeyP' && this.isAdmin) this.toggleAdmin();
       if (e.code === 'KeyV') { this.fps = !this.fps; localStorage.setItem('view', this.fps ? 'fp' : 'tp'); }
       const n = '12345'.indexOf(e.key);
       if (n >= 0 && this.vote) { this.myVote = n; this.net.send({ t: 'vote', m: n }); this.lastVoteKey = ''; }   // vote with 1-5
@@ -582,6 +592,11 @@ class Game {
       case 'newItem':
         this.showCenter(`ได้ไอเทมใหม่: ${ITEMS[m.item].name}!`, 2.5);
         if (m.claim) { const c = rodClaims(); c.n++; try { localStorage.setItem('rodClaims', JSON.stringify(c)); } catch (e) { /* storage off */ } }
+        break;
+      case 'adminOk':
+        this.isAdmin = true;
+        $('bAdmin').classList.remove('hidden');
+        this.showCenter('🛠️ คุณเป็นแอดมิน', 2);
         break;
       case 'unlock':
         try { localStorage.setItem('rodUnlocked', '1'); } catch (e) { /* storage off */ }

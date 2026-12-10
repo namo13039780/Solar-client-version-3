@@ -19,6 +19,8 @@ export { default as teleportSound } from '../assets/teleport.mp3';         // Ki
 
 // build number from CI (GitHub run number); "dev" for local builds
 export const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
+// public half of the admin key: only the device holding the private half can prove it is the admin
+export const ADMIN_PUB = { x: 'JxuSxX2WZz5h0K-rZOSsGsYrxp6ihQOHNThDctEKSUo', y: '71lOHDaAcoRFCxF2R9xCAsZNGiFXksoNx5LzFc7Ax4w' };
 export const RELEASE_API = 'https://api.github.com/repos/namo13039780/Solar-client-version-3/releases/tags/stickman-apk';
 export const MAX_HP = 100;
 export const GRAVITY = 25;

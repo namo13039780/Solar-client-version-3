@@ -320,9 +320,9 @@ export class Server {
       case 'bunker': this.useBunker(p); break;
       case 'claimRod': this.claimRod(p); break;
       case 'admin':
-        // only the room's own host (the phone/PC running this server) may use it; anyone else
-        // sending it is trying to cheat
-        if (id !== 'host') { this.violation(p, 'พยายามใช้คำสั่งแอดมิน', 4); break; }
+        // only a player who proved they hold the admin key (see admin.js) may use it; anyone
+        // else sending it is trying to cheat
+        if (!p.admin) { this.violation(p, 'พยายามใช้คำสั่งแอดมิน', 4); break; }
         this.admin(p, m);
         break;
       case 'veh': if (p.drv) this.leaveTractor(p); else this.enterTractor(p); break;
@@ -583,7 +583,15 @@ export class Server {
     this.feed(`♚ ${p.name} ใช้ King Chess! ทุกคนกลายเป็นเบี้ย ♟️`);
   }
 
-  // ---------- admin (room host only) ----------
+  // ---------- admin (whoever proved they hold the admin key, host or not) ----------
+  setAdmin(id) {
+    const p = this.players.get(id);
+    if (!p || p.admin) return;
+    p.admin = true;
+    this.send(id, { t: 'adminOk' });
+    this.feed(`🛠️ ${p.name} เป็นแอดมิน`);
+  }
+
   admin(host, m) {
     const o = this.players.get(m.to) || host;
     if (m.heal) {

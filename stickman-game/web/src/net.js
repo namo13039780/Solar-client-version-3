@@ -3,6 +3,7 @@
 import { Peer } from 'peerjs';
 import { Server } from './server.js';
 import { PEER_PREFIX, PEER_OPTIONS, COLORS, VERSION } from './config.js';
+import { makeNonce, signAdmin, verifyAdmin } from './admin.js';
 
 // player-chosen text is untrusted: no control characters or markup, max 12 chars
 const cleanName = (n) => String(n ?? '').replace(/[\u0000-\u001f\u007f<>&"'`]/g, '').trim().slice(0, 12) || 'Player';
@@ -34,6 +35,9 @@ export class HostNet {
     this.code = '';
     this.server.addPlayer(this.localId, name, color).rod = rodUnlocked();
     for (let i = 0; i < bots; i++) this.server.addBot();
+    // the host's own device holds the admin key? (checked the same way as for anyone joining)
+    const n = makeNonce();
+    signAdmin(n).then((sig) => sig && verifyAdmin(n, sig)).then((ok) => { if (ok) this.server.setAdmin(this.localId); });
     this.timer = setInterval(() => this.server.tick(1 / 30), 1000 / 30);
     if (online) this.open(0);
   }
@@ -64,8 +68,16 @@ export class HostNet {
           }
           if (this.conns.size >= 7) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 500); return; }
           this.conns.set(conn.peer, conn);
-          conn.send({ t: 'welcome', id: conn.peer, code: this.code });
+          conn.adminNonce = makeNonce();   // one-time challenge: only the real admin key can sign it
+          conn.send({ t: 'welcome', id: conn.peer, code: this.code, n: conn.adminNonce });
           this.server.addPlayer(conn.peer, name, COLORS.includes(m.color) ? m.color : COLORS[0]).rod = m.rod === 1;
+        } else if (m && m.t === 'adminProof' && this.conns.has(conn.peer)) {
+          const n = conn.adminNonce; conn.adminNonce = null;   // each challenge works once
+          verifyAdmin(n, m.sig).then((ok) => {
+            if (!this.server.players.has(conn.peer)) return;
+            if (ok) this.server.setAdmin(conn.peer);
+            else this.server.violation(this.server.players.get(conn.peer), 'ปลอมเป็นแอดมิน', 6);
+          });
         } else if (this.conns.has(conn.peer)) {
           this.server.onMessage(conn.peer, m);
         }
@@ -112,7 +124,10 @@ export class ClientNet {
       const timeout = setTimeout(() => { if (!this.localId) onStatus?.('error', 'เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง'); }, 15000);
       conn.on('open', () => conn.send({ t: 'hello', name, color, v: VERSION, rod: rodUnlocked() ? 1 : 0 }));
       conn.on('data', (m) => {
-        if (m.t === 'welcome') { clearTimeout(timeout); this.localId = m.id; onStatus?.('ready', this.code); }
+        if (m.t === 'welcome') {
+          clearTimeout(timeout); this.localId = m.id; onStatus?.('ready', this.code);
+          if (m.n) signAdmin(m.n).then((sig) => { if (sig) conn.send({ t: 'adminProof', sig }); });   // only if this device has the admin key
+        }
         else if (m.t === 'full') onStatus?.('error', 'ห้องเต็มแล้ว');
         else if (m.t === 'badver') { this.closed = true; onStatus?.('error', `เวอร์ชันเกมไม่ตรงกับหัวห้อง (คุณ v${m.mine} • ห้อง v${m.room})\nทั้งสองคนต้องโหลดเกมเวอร์ชันล่าสุด`); }
         this.onMessage(m);
