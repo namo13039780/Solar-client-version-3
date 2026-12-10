@@ -6,12 +6,14 @@ import com.nparticle.fx.CombatFx;
 import com.nparticle.fx.ExplosionFx;
 import com.nparticle.fx.ItemGlow;
 import com.nparticle.fx.MovementFx;
+import com.nparticle.fx.PlaceAnim;
 import com.nparticle.fx.TrailFx;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
@@ -45,6 +47,7 @@ public class NParticle implements ClientModInitializer {
                 TrailFx.tick(mc);
                 MovementFx.tick(mc);
                 CombatFx.tick(mc);
+                PlaceAnim.tick(mc);
                 Anim.tick();
             } catch (RuntimeException e) {
                 LOGGER.error("Effect tick failed", e);
@@ -58,6 +61,11 @@ public class NParticle implements ClientModInitializer {
             if (level.isClientSide() && player == Minecraft.getInstance().player) CombatFx.onAttack(player, entity);
             return InteractionResult.PASS;
         });
+        UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
+            Minecraft mc = Minecraft.getInstance();
+            if (level.isClientSide() && player == mc.player) PlaceAnim.onUseBlock(mc, player.getItemInHand(hand), hit);
+            return InteractionResult.PASS;
+        });
         LOGGER.info("N Particle loaded");
     }
 
@@ -68,5 +76,6 @@ public class NParticle implements ClientModInitializer {
         TrailFx.clear();
         MovementFx.clear();
         CombatFx.clear();
+        PlaceAnim.clear();
     }
 }
