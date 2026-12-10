@@ -142,7 +142,7 @@ public final class Sprites {
             }
             if (!s.tex.equals(current)) {
                 current = s.tex;
-                vc = buffers.getBuffer(RenderTypes.entityTranslucentEmissive(current));
+                vc = buffers.getBuffer(RenderTypes.entityTranslucentEmissive(current, false));
             }
             int argb = ((int) (Math.min(1f, alpha) * 255) << 24) | s.color;
             quad(vc, m, x, y, z, a, b, c, d, argb, s.mode == Mode.FLAT);

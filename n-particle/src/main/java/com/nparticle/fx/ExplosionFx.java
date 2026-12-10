@@ -76,12 +76,12 @@ public final class ExplosionFx {
             double ox = Fx.rand(1.6), oy = Fx.RNG.nextDouble() * 1.4, oz = Fx.rand(1.6);
             Sprites.add("fire_soft_" + (i % 2), x + ox, y + oy, z + oz, 16 + Fx.RNG.nextInt(8))
                     .size(2.5f, 5.5f + Fx.RNG.nextFloat() * 2).color(tint).alpha(1f, 0f).vel(ox * 0.02, 0.02, oz * 0.02)
-                    .spin(Fx.RNG.nextFloat() * 6, Fx.rand(0.03f));
+                    .spin(Fx.RNG.nextFloat() * 6, (float) Fx.rand(0.03));
         }
         for (int i = 0; i < Fx.n(7); i++) {
             Sprites.add("cloud_" + (i % 2), x + Fx.rand(0.8), y + 0.5 + Fx.RNG.nextDouble(), z + Fx.rand(0.8), 30 + Fx.RNG.nextInt(15))
                     .size(1.5f, 3.2f).color(0x4A4648).alpha(0.9f, 0f).vel(Fx.rand(0.03), 0.06, Fx.rand(0.03)).drag(0.95)
-                    .spin(Fx.RNG.nextFloat() * 6, Fx.rand(0.02f));
+                    .spin(Fx.RNG.nextFloat() * 6, (float) Fx.rand(0.02));
         }
         shockwave(x, y - 0.4, z, crystal ? 0xFFB0F0 : 0xFFE6A0, 16, 14);
     }
@@ -94,7 +94,7 @@ public final class ExplosionFx {
             double ox = Fx.rand(2), oy = Fx.RNG.nextDouble() * 2, oz = Fx.rand(2);
             Sprites.add("cloud_" + (i % 2), x + ox, y + oy, z + oz, 18 + Fx.RNG.nextInt(10))
                     .size(3f, 6f + Fx.RNG.nextFloat() * 2).color(cols[i % cols.length]).alpha(1f, 0f)
-                    .vel(ox * 0.025, 0.015, oz * 0.025).spin(Fx.RNG.nextFloat() * 6, Fx.rand(0.03f));
+                    .vel(ox * 0.025, 0.015, oz * 0.025).spin(Fx.RNG.nextFloat() * 6, (float) Fx.rand(0.03));
         }
         for (int i = 0; i < Fx.n(6); i++) {
             Sprites.add("cloud_" + (i % 2), x + Fx.rand(0.7), y + 0.6 + Fx.RNG.nextDouble(), z + Fx.rand(0.7), 26)
@@ -116,7 +116,7 @@ public final class ExplosionFx {
             double[] o = spots[i];
             Sprites.add("fire_toon_" + (i % 3), x + o[0], y + o[1] - 0.6, z + o[2], 14 + i * 2)
                     .size(1.2f, 3.6f + (i % 2)).color(tint).alpha(1.4f, 0f).vel(o[0] * 0.03, 0.03, o[2] * 0.03)
-                    .spin(Fx.RNG.nextFloat() * 6, Fx.rand(0.02f));
+                    .spin(Fx.RNG.nextFloat() * 6, (float) Fx.rand(0.02));
         }
         for (int i = 0; i < Fx.n(4); i++) {
             Sprites.add("smoke_toon_" + (i % 2), x + Fx.rand(0.8), y + 2.5 + Fx.RNG.nextDouble(), z + Fx.rand(0.8), 34)
