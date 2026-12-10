@@ -4,7 +4,7 @@
 //    over whenever someone else steps in); then everyone in it goes down to the reef and the
 //    pond freezes again.
 //  - Down there nobody can hurt each other: everyone fights the fish (1000 HP). Each fighter has
-//    2 lives, after the second death they are thrown out. After 10 minutes the fish fires its
+//    1 life: whoever dies is thrown out. After 10 minutes the fish fires its
 //    beam and throws everyone out. Whoever hurt it when it dies unlocks the fishing rod.
 import { BOSS, POND, ITEMS, PUNCH } from './config.js';
 import { REEF, zoneAt, pond, inPond, randomSpawn, pushOutOfTractor } from './world.js';
@@ -113,7 +113,7 @@ export class Lair {
       return { x: s.x, y: 0, z: s.z };
     }
     p.fight = null;
-    this.sv.send(p.id, { t: 'fx', k: 'center', id: p.id, s: `💀 ตายครบ ${BOSS.lives} รอบ\nโดนปลาเตะออกจากบ่อ!`, sec: 3 });
+    this.sv.send(p.id, { t: 'fx', k: 'center', id: p.id, s: BOSS.lives > 1 ? `💀 ตายครบ ${BOSS.lives} รอบ\nโดนปลาเตะออกจากบ่อ!` : '💀 ตายในบ่อปลา\nโดนปลาเตะออกจากบ่อ!', sec: 3 });
     return this.iceSpot();
   }
 

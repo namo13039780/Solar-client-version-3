@@ -1,6 +1,6 @@
 // Authoritative game logic. Runs only on the host's phone (or in solo mode).
 // Clients own their movement; the host owns HP, items, cooldowns, deaths and hazards.
-import { ITEMS, ITEM_KEYS, FIRST_ITEM, MAX_HP, PUNCH, RESPAWN_TIME, BASE_SPEED, JUMP_V, HEIGHT, MAP_TIME, VOTE_TIME, TRACTOR, ROD_T } from './config.js';
+import { ITEMS, ITEM_KEYS, FIRST_ITEM, MAX_HP, PUNCH, RESPAWN_TIME, BASE_SPEED, JUMP_V, HEIGHT, MAP_TIME, VOTE_TIME, TRACTOR, ROD_T, BOSS } from './config.js';
 import { Lair } from './boss.js';
 import { AntiCheat } from './anticheat.js';
 import { stepBody, randomSpawn, groundAt, inShade, raycast, pushOutOfTractor, TREES, SHELTERS, MAPS, setMap, mapIndex, arena, inBunker, zoneAt, pond, inPond, HATCHES, BUNKER, BUNKER_EXIT, HATCH_TOP } from './world.js';
@@ -945,7 +945,7 @@ export class Server {
         rg: Math.max(0, p.rageUntil - t), rr: Math.max(0, p.regenUntil - t),
         hs: p.hair, sh: Math.max(0, p.shameUntil - t), sun: p.inSun && t < p.shameUntil ? 1 : 0,
         gb: p.grabbedBy || 0, gr: p.grabbing || 0, k: p.kills, d: p.deaths,
-        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, pw: +Math.max(0, (p.pawnUntil || 0) - t).toFixed(1), kg: +Math.max(0, (p.kingUntil || 0) - t).toFixed(1), dv: p.drv ? 1 : 0, lv: p.fight ? Math.max(0, 2 - p.fight.deaths) : 0, ea: p.eaten ? 1 : 0, sn: +Math.max(0, (p.stunUntil || 0) - t).toFixed(2), wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
+        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, pw: +Math.max(0, (p.pawnUntil || 0) - t).toFixed(1), kg: +Math.max(0, (p.kingUntil || 0) - t).toFixed(1), dv: p.drv ? 1 : 0, lv: p.fight ? Math.max(0, BOSS.lives - p.fight.deaths) : 0, ea: p.eaten ? 1 : 0, sn: +Math.max(0, (p.stunUntil || 0) - t).toFixed(2), wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
       });
     }
     this.send(null, {

@@ -105,7 +105,7 @@ export const ROD_T = { cloud: 0.8, dive: 2.4, bite: 3.3, gulp: 4.9, end: 5.8, he
 export const POND = { breakCooldown: 300, wait: 15, minPlayers: 2 };
 export const BOSS = {
   name: 'SCP-5650', hp: 1000, length: 14, y: 2.5,     // swims with its body centre 2.5 m up
-  fightTime: 600, lives: 2,                            // 10 minutes, then the beam; 2 deaths each
+  fightTime: 600, lives: 1,                            // 10 minutes, then the beam; die once and you are out
   halfWidth: 0.85, head: 6.2, tail: 4.6,               // body: from 6.2 m in front of its centre to 4.6 m behind
   speed: 3.2,
   swipe: { damage: 20, radius: 9, windup: 0.9, time: 1.7 },

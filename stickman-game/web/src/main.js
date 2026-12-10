@@ -1051,7 +1051,7 @@ class Game {
         $('bossHp').style.width = (bs.hp / BOSS.hp * 100) + '%';
         $('bossHpText').textContent = `${bs.hp} / ${BOSS.hp}`;
         $('bossTime').textContent = `⏱ ${Math.floor(bs.tl / 60)}:${String(bs.tl % 60).padStart(2, '0')}`;
-        $('bossLives').textContent = me.lv ? `ชีวิต ${'❤️'.repeat(me.lv)}${'🖤'.repeat(Math.max(0, 2 - me.lv))}` : '';
+        $('bossLives').textContent = me.lv ? (BOSS.lives > 1 ? `ชีวิต ${'❤️'.repeat(me.lv)}${'🖤'.repeat(Math.max(0, BOSS.lives - me.lv))}` : '❤️ ชีวิตเดียว • ตายแล้วโดนเตะออก') : '';
       }
     }
     const canClaim = rodUnlocked() && !me.dead && me.it !== 'rod' && rodClaims().n < ITEMS.rod.dailyClaims;
