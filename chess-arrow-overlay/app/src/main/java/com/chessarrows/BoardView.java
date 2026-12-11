@@ -169,7 +169,7 @@ public class BoardView extends View {
             cv.drawCircle(bl + bs, bt + bs, 6 * dp, fill);
             float ty = bt > 60 * dp ? bt - 14 * dp : bt + bs + 34 * dp;
             cv.drawText("ลากกรอบให้ตรงกระดาน · ลากจุดมุมขวาล่างเพื่อย่อ/ขยาย", getWidth() / 2f, ty, text);
-            cv.drawText("เสร็จแล้วแตะปุ่มลอย", getWidth() / 2f, ty + 20 * dp, text);
+            cv.drawText("เสร็จแล้วแตะปุ่มลอย · กดค้างที่ปุ่มลอยเพื่อตรวจจับอัตโนมัติ", getWidth() / 2f, ty + 20 * dp, text);
             return;
         }
 
@@ -290,6 +290,18 @@ public class BoardView extends View {
                 return true;
         }
         return true;
+    }
+
+    /** Set the board from screen coordinates (e.g. from automatic detection). */
+    public void setScreenRect(int x, int y, int size) {
+        int[] loc = new int[2];
+        getLocationOnScreen(loc);
+        bl = x - loc[0];
+        bt = y - loc[1];
+        bs = size;
+        clampRect();
+        saveRect();
+        invalidate();
     }
 
     public void finishCalibration() { saveRect(); }

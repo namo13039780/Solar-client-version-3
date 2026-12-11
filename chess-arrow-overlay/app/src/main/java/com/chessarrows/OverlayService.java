@@ -10,6 +10,15 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.util.DisplayMetrics;
+import android.widget.Toast;
+import java.nio.ByteBuffer;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
@@ -30,6 +39,7 @@ import android.widget.TextView;
 public class OverlayService extends Service implements BoardView.Listener {
     public static final String ACTION_STOP = "com.chessarrows.STOP";
     public static final String ACTION_CALIB = "com.chessarrows.CALIB";
+    public static final String ACTION_DETECT = "com.chessarrows.DETECT";
     static boolean running;
 
     private static final int[] COLORS = {0xFFF5A524, 0xFFE0533F, 0xFF3FAE5A, 0xFF3B8FE0};
@@ -56,6 +66,10 @@ public class OverlayService extends Service implements BoardView.Listener {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (ACTION_DETECT.equals(action) && board != null) {
+            startDetect(intent);
+            return START_STICKY;
+        }
         startAsForeground();
         if (!Settings.canDrawOverlays(this)) {
             stopSelf();
@@ -66,7 +80,9 @@ public class OverlayService extends Service implements BoardView.Listener {
         return START_STICKY;
     }
 
-    private void startAsForeground() {
+    private void startAsForeground() { startAsForeground(false); }
+
+    private void startAsForeground(boolean capturing) {
         NotificationManager nm = getSystemService(NotificationManager.class);
         NotificationChannel ch = new NotificationChannel("overlay", "ปุ่มลอยวาดลูกศร", NotificationManager.IMPORTANCE_LOW);
         nm.createNotificationChannel(ch);
@@ -83,7 +99,10 @@ public class OverlayService extends Service implements BoardView.Listener {
                 .setOngoing(true)
                 .build();
         if (Build.VERSION.SDK_INT >= 34)
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    | (capturing ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0));
+        else if (Build.VERSION.SDK_INT >= 29)
+            startForeground(1, n, capturing ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0);
         else
             startForeground(1, n);
     }
@@ -237,6 +256,7 @@ public class OverlayService extends Service implements BoardView.Listener {
         int pad = (int) (6 * dp);
         menu.setPadding(0, pad, 0, pad);
 
+        menu.addView(item("🔍  ตรวจจับกระดานอัตโนมัติ", () -> { closeMenu(); requestDetect(); }));
         menu.addView(item("↶  ย้อนลูกศรล่าสุด", () -> { board.undo(); closeMenu(); }));
         menu.addView(item("✕  ลบลูกศรทั้งหมด", () -> { board.clearAll(); closeMenu(); }));
         menu.addView(item("●  สีลูกศร: " + COLOR_NAMES[colorIdx] + "  (แตะเพื่อเปลี่ยน)", () -> {
@@ -274,8 +294,144 @@ public class OverlayService extends Service implements BoardView.Listener {
         }
     }
 
+    // ---------- automatic board detection ----------
+    private MediaProjection projection;
+    private VirtualDisplay vdisplay;
+    private ImageReader reader;
+    private int[] frame;
+    private int frameW, frameH;
+    private boolean detecting;
+    private final Runnable finishRunnable = this::finishCapture;
+
+    private void requestDetect() {
+        if (detecting) return;
+        Intent i = new Intent(this, CaptureActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            toast("เปิดหน้าขออนุญาตจับภาพหน้าจอไม่ได้");
+        }
+    }
+
+    private void startDetect(Intent data) {
+        if (detecting) return;
+        detecting = true;
+        try {
+            startAsForeground(true);
+        } catch (Exception e) {
+            detecting = false;
+            toast("ระบบไม่อนุญาตให้จับภาพหน้าจอ");
+            return;
+        }
+        // hide our own drawings so they are not in the screenshot
+        board.setVisibility(View.INVISIBLE);
+        bubble.setVisibility(View.INVISIBLE);
+        int code = data.getIntExtra("code", 0);
+        Intent result = data.getParcelableExtra("data");
+        // wait for the permission dialog to disappear
+        handler.postDelayed(() -> beginCapture(code, result), 650);
+    }
+
+    private void beginCapture(int code, Intent result) {
+        try {
+            MediaProjectionManager mpm = getSystemService(MediaProjectionManager.class);
+            projection = mpm.getMediaProjection(code, result);
+            projection.registerCallback(new MediaProjection.Callback() {
+                @Override
+                public void onStop() { handler.post(OverlayService.this::endCapture); }
+            }, handler);
+            DisplayMetrics dm = new DisplayMetrics();
+            wm.getDefaultDisplay().getRealMetrics(dm);
+            frameW = dm.widthPixels;
+            frameH = dm.heightPixels;
+            frame = null;
+            reader = ImageReader.newInstance(frameW, frameH, PixelFormat.RGBA_8888, 2);
+            reader.setOnImageAvailableListener(r -> {
+                Image img = null;
+                try {
+                    img = r.acquireLatestImage();
+                    if (img != null) frame = toPixels(img);
+                } catch (Exception ignored) {
+                } finally {
+                    if (img != null) img.close();
+                }
+            }, handler);
+            vdisplay = projection.createVirtualDisplay("chess-detect", frameW, frameH, dm.densityDpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, handler);
+            handler.postDelayed(finishRunnable, 700);
+        } catch (Exception e) {
+            toast("จับภาพหน้าจอไม่สำเร็จ: " + e.getMessage());
+            endCapture();
+        }
+    }
+
+    private int[] toPixels(Image img) {
+        Image.Plane p = img.getPlanes()[0];
+        ByteBuffer buf = p.getBuffer();
+        int ps = p.getPixelStride(), rs = p.getRowStride();
+        int w = img.getWidth(), h = img.getHeight();
+        int[] out = new int[w * h];
+        byte[] row = new byte[rs];
+        for (int y = 0; y < h; y++) {
+            buf.position(y * rs);
+            buf.get(row, 0, Math.min(rs, buf.remaining()));
+            int o = y * w;
+            for (int x = 0; x < w; x++) {
+                int i = x * ps;
+                out[o + x] = 0xFF000000 | ((row[i] & 255) << 16) | ((row[i + 1] & 255) << 8) | (row[i + 2] & 255);
+            }
+        }
+        frameW = w;
+        frameH = h;
+        return out;
+    }
+
+    private void finishCapture() {
+        final int[] px = frame;
+        final int w = frameW, h = frameH;
+        endCapture();
+        if (px == null) {
+            toast("ไม่ได้ภาพหน้าจอ ลองใหม่อีกครั้ง");
+            return;
+        }
+        new Thread(() -> {
+            int[] r = null;
+            try { r = BoardDetector.detect(px, w, h); } catch (Exception ignored) { }
+            final int[] res = r;
+            handler.post(() -> {
+                if (board == null) return;
+                if (res == null) {
+                    toast("หากระดานไม่เจอ เปิดเกมให้เห็นกระดานเต็มๆ แล้วลองใหม่ หรือลากกรอบเอง");
+                } else {
+                    board.setScreenRect(res[0], res[1], res[2]);
+                    toast("เจอกระดานแล้ว ✓ ถ้าตรงแล้วแตะปุ่มลอยเพื่อยืนยัน");
+                }
+                setMode(BoardView.CALIB);
+            });
+        }).start();
+    }
+
+    private void endCapture() {
+        handler.removeCallbacks(finishRunnable);
+        try { if (vdisplay != null) vdisplay.release(); } catch (Exception ignored) { }
+        try { if (reader != null) reader.close(); } catch (Exception ignored) { }
+        try { if (projection != null) projection.stop(); } catch (Exception ignored) { }
+        vdisplay = null;
+        reader = null;
+        projection = null;
+        if (board != null) board.setVisibility(View.VISIBLE);
+        if (bubble != null) bubble.setVisibility(View.VISIBLE);
+        if (detecting) {
+            detecting = false;
+            try { startAsForeground(false); } catch (Exception ignored) { }
+        }
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+
     @Override
     public void onDestroy() {
+        endCapture();
         running = false;
         handler.removeCallbacksAndMessages(null);
         closeMenu();
