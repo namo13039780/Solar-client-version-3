@@ -15,6 +15,7 @@ const SEG = LEN / (N - 1);
 const HANDLE = 3;                   // points 0..2 are the rigid handle
 export const LASH = { dur: 0.5, crack: 0.3 };            // one lash; the tip cracks ~0.3 s in
 export const IGNITE = { dur: 2.0, start: 0.1, each: 0.6, crack: 0.34 };   // three cracks on the ground
+export const WRAP = { dur: 1.4, grab: 0.36, coil: 1.05 };                 // round the lamp post, then pulled back
 export const WHIP_SOUND_CRACK = 0.26;                   // where the crack is in whip-snap.mp3
 
 let source = null;                  // { geo, mat } once the model has loaded
@@ -66,6 +67,7 @@ export class Whip {
     this.thick = 2.1;               // fatter than the model so it reads at game distance
     this.tilt = 1.2; this.yaw = 0;
     this.fire = 0;                  // 0..1: how much the whip is burning
+    this.elec = 0;                  // 0..1: how electric it is
     this.act = ''; this.actT = 0;
     this.onCrack = null;            // (tipPosition) => void, at every crack
     this.fireMats = null;
@@ -91,7 +93,7 @@ export class Whip {
   dispose() { if (this.mesh) { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); } }
 
   // start an animation: 'lash' or 'ignite'
-  play(act) { this.act = act; this.actT = 0; this.cracked = 0; }
+  play(act, at) { this.act = act; this.actT = 0; this.cracked = 0; this.kicked = 0; if (at) this.wrapAt = at.clone(); }
 
   // where the handle points: tilt from straight up (0) over to forward (pi/2) and down
   handleDir(out) { const s = Math.sin(this.tilt); return out.set(s * Math.sin(this.yaw), Math.cos(this.tilt), s * Math.cos(this.yaw)); }
@@ -136,6 +138,19 @@ export class Whip {
           if (e >= IGNITE.crack && this.cracked <= n) { this.cracked = n + 1; this.onCrack?.(this.tip(_v), n); }
         }
         if (t >= IGNITE.dur) { this.act = ''; this.kicked = 0; }
+      } else if (this.act === 'wrap' && this.wrapAt) {
+        // throw it at the lamp post, let it coil round the post, then yank it back
+        this.yaw = yaw = Math.atan2(this.wrapAt.x - hand.x, this.wrapAt.z - hand.z);
+        fw.set(Math.sin(yaw), 0, Math.cos(yaw));
+        if (t < 0.18) tilt = 1.8 - (t / 0.18) * 3.0;
+        else if (t < 0.32) tilt = -1.2 + ((t - 0.18) / 0.14) * 2.6;
+        else if (t < WRAP.coil) tilt = 1.4;
+        else tilt = 1.4 - Math.min(1, (t - WRAP.coil) / 0.15) * 2.2;
+        if (t >= 0.2 && !this.kicked) { this.kicked = 1; this.kick(_b.copy(fw).multiplyScalar(24).setY(10), HANDLE, dt); }
+        if (t >= WRAP.grab && this.cracked === 0) { this.cracked = 1; this.onCrack?.(this.tip(_v), 'grab'); }
+        if (t >= WRAP.coil && this.kicked === 1) { this.kicked = 2; this.kick(_b.copy(fw).multiplyScalar(-14).setY(8), N / 2 | 0, dt, 0); this.onCrack?.(this.tip(_v), 'release'); }
+        this.coiling = t >= WRAP.grab - 0.04 && t < WRAP.coil;
+        if (t >= WRAP.dur) { this.act = ''; this.kicked = 0; this.coiling = false; }
       }
     }
     this.tilt += (tilt - this.tilt) * Math.min(1, dt * (this.act ? 30 : 8));
@@ -164,8 +179,17 @@ export class Whip {
         q.hit = q.p.y < gy;
         if (q.hit) q.p.y = gy;
       }
+      if (this.coiling) {   // the end of the whip winds round the post (a helix going down)
+        const c0 = 13;
+        for (let i = c0; i < N; i++) {
+          const k = i - c0, a = k * 1.25 + this.yaw + Math.PI, y = 3.4 - k * 0.13;
+          _v.set(this.wrapAt.x + Math.sin(a) * 0.24, y, this.wrapAt.z + Math.cos(a) * 0.24);
+          this.pts[i].p.lerp(_v, 0.35); this.pts[i].o.lerp(this.pts[i].p, 0.6);
+        }
+      }
     }
     this.fire += ((this.burning ? 1 : 0) - this.fire) * Math.min(1, dt * 4);
+    this.elec += ((this.electric ? 1 : 0) - this.elec) * Math.min(1, dt * 4);
     if (this.ready) this.deform();
   }
 
@@ -215,7 +239,9 @@ export class Whip {
       na[v * 3 + 2] = -tz * mx + nz * my - bz * mz;
     }
     pos.needsUpdate = true; nor.needsUpdate = true;
-    this.mat.emissiveIntensity = this.fire * (0.9 + 0.3 * Math.sin(performance.now() / 60));
+    // burning: orange glow; electric: a flickering blue-white one
+    if (this.elec > this.fire) { this.mat.emissive.setHex(0x6fd8ff); this.mat.emissiveIntensity = this.elec * (Math.random() < 0.3 ? 1.6 : 0.7); }
+    else { this.mat.emissive.setHex(0xff5a10); this.mat.emissiveIntensity = this.fire * (0.9 + 0.3 * Math.sin(performance.now() / 60)); }
   }
 
   // a random point along the lash (for fire particles)

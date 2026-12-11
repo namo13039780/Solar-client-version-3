@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { itemTextures } from './stickman.js';
 import { groundAt } from './world.js';
-import { swordSound, nukeSiren, rifleShot, rifleReload, tractorEngine, teleportSound, whipSnap, ENGINE_LOOP } from './config.js';
+import { swordSound, nukeSiren, rifleShot, rifleReload, tractorEngine, teleportSound, whipSnap, electricSound, ENGINE_LOOP } from './config.js';
 
 // ---------- tiny synth (no audio files needed) ----------
 let actx = null;
@@ -11,7 +11,7 @@ export function unlockAudio() {
   if (actx) for (const k in clips) loadClip(k);
 }
 // mp3 clips decoded once into WebAudio buffers (falls back to <audio> until decoded)
-const clips = { sword: { url: swordSound }, siren: { url: nukeSiren }, shot: { url: rifleShot }, reload: { url: rifleReload }, engine: { url: tractorEngine }, teleport: { url: teleportSound }, whip: { url: whipSnap } };
+const clips = { sword: { url: swordSound }, siren: { url: nukeSiren }, shot: { url: rifleShot }, reload: { url: rifleReload }, engine: { url: tractorEngine }, teleport: { url: teleportSound }, whip: { url: whipSnap }, electric: { url: electricSound } };
 function loadClip(k) {
   const c = clips[k];
   if (c.buf || c.loading) return;
@@ -110,6 +110,8 @@ export const sfx = {
   rifleReload: (vol = 1) => playClip('reload', vol),
   teleport: (vol = 1) => playClip('teleport', vol),
   whip: (vol = 1) => playClip('whip', vol),   // whoosh, then the crack 0.26 s in
+  electric: (vol = 1) => playClip('electric', vol),
+  zap: (vol = 1) => { noise(0.18, 0.5 * vol, 6000); tone(1800, 0.12, 'square', 0.08 * vol, 0, 300); tone(900, 0.15, 'sawtooth', 0.06 * vol, 0.04, 2400); },
   nukeSiren: () => playSiren(),
   pop: () => tone(600, 0.1, 'sine', 0.15, 0, 1200),
 };
@@ -273,6 +275,32 @@ export class Effects {
     this.flashLight.position.copy(pos); this.flashLight.position.y += 1.5;
     this.flashLight.color.setHex(color);
     this.flashPower = power; this.flashLeft = this.flashMax = life;
+  }
+
+  // a lightning bolt between two points: jagged, flickering, blue-white
+  bolt(a, b, life = 0.3) {
+    const n = 10, mk = (color, jit) => {
+      const pts = [];
+      for (let i = 0; i <= n; i++) {
+        const p = a.clone().lerp(b, i / n);
+        if (i && i < n) p.add(new THREE.Vector3((Math.random() - 0.5) * jit, (Math.random() - 0.5) * jit, (Math.random() - 0.5) * jit));
+        pts.push(p);
+      }
+      return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    };
+    const g = new THREE.Group(); g.userData.own = true;
+    const jit = Math.min(1.2, a.distanceTo(b) * 0.18);
+    g.add(mk(0xffffff, jit), mk(0x7fd8ff, jit * 1.4), mk(0x4aa8ff, jit * 1.8));
+    this.add(g, life, (o, k) => {
+      for (const l of o.children) {   // re-jag every frame so it crackles
+        const arr = l.geometry.attributes.position.array;
+        for (let i = 1; i < n; i++) { const p = a.clone().lerp(b, i / n); arr[i * 3] = p.x + (Math.random() - 0.5) * jit; arr[i * 3 + 1] = p.y + (Math.random() - 0.5) * jit; arr[i * 3 + 2] = p.z + (Math.random() - 0.5) * jit; }
+        l.geometry.attributes.position.needsUpdate = true;
+        l.material.opacity = (1 - k) * (Math.random() < 0.25 ? 0.3 : 1);
+      }
+    });
+    this.burst(b, 8, { tex: 'star', speed: [2, 5], life: [0.15, 0.3], size: [0.4, 0.05], color: [0xffffff, 0x6fd8ff], add: true });
+    this.flare(b, 0x9fe4ff, 1.6, 0.15);
   }
 
   // a big bright glow that pops and fades

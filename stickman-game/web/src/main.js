@@ -6,8 +6,8 @@ import { makeNightSky } from './sky.js';
 import { LairView } from './lairView.js';
 import { pushOutOfFish } from './boss.js';
 import { makeProp, giftMaterial, bow, xmasPine, blink, makeRod } from './props.js';
-import { LASH, IGNITE, WHIP_SOUND_CRACK } from './whip.js';
-import { rodUnlocked } from './net.js';
+import { LASH, IGNITE, WRAP, WHIP_SOUND_CRACK } from './whip.js';
+import { rodUnlocked, Lobby } from './net.js';
 import { adminKey, checkKey } from './admin.js';
 import { makeTractor } from './tractor.js';
 import { makeRifle } from './rifle.js';
@@ -69,12 +69,38 @@ $('gfx').onchange = (e) => { try { localStorage.setItem('gfx', e.target.value); 
 $('bExit').onclick = () => { if (confirm('ออกจากเกม?')) location.reload(); };
 // admin key: checked on the spot, kept only on this device
 $('adminKeyMsg').textContent = adminKey() ? '✅ เครื่องนี้เป็นแอดมิน' : '';
+$('btnLobby').classList.toggle('hidden', !adminKey());
+// admin: list of every room that is open right now (rooms report to this list within ~20 s)
+let lobby = null;
+$('btnLobby').onclick = () => {
+  const box = $('lobbyList');
+  if (lobby) { lobby.close(); lobby = null; box.classList.add('hidden'); $('btnLobby').textContent = '🌐 ดูห้องที่เปิดอยู่ (เฉพาะแอดมิน)'; return; }
+  box.classList.remove('hidden'); box.textContent = 'กำลังเปิดรายชื่อห้อง... ห้องที่เปิดอยู่จะขึ้นภายใน 20 วิ';
+  $('btnLobby').textContent = '✕ ปิดรายชื่อห้อง';
+  const show = (list) => {
+    if (!lobby) return;
+    box.innerHTML = list.length ? '' : '<p class="hint">ยังไม่เจอห้อง (รอสักครู่ ห้องจะรายงานตัวทุก 20 วิ)</p>';
+    for (const r of list) {
+      const row = document.createElement('div'); row.className = 'lobbyRow';
+      const info = document.createElement('span');
+      info.textContent = `${r.code} • ${r.host} • 👤${r.n}${r.bots ? ` 🤖${r.bots}` : ''} • ${r.map} • v${r.v}`;
+      const go = document.createElement('button'); go.textContent = 'เข้า';
+      go.onclick = () => { $('code').value = r.code; lobby?.close(); lobby = null; start('join', r.code); };
+      row.append(info, go); box.appendChild(row);
+    }
+  };
+  lobby = new Lobby(show, (st) => {
+    if (st === 'busy') { box.textContent = '⚠️ มีแอดมินอีกเครื่องเปิดรายชื่อห้องอยู่'; lobby?.close(); lobby = null; $('btnLobby').textContent = '🌐 ดูห้องที่เปิดอยู่ (เฉพาะแอดมิน)'; }
+    else if (st === 'error') box.textContent = '⚠️ เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง';
+    else show([]);
+  });
+};
 $('adminKeySave').onclick = async () => {
   const d = $('adminKeyIn').value.trim();
   if (!d) { try { localStorage.removeItem('adminKey'); } catch (e) { /* storage off */ } $('adminKeyMsg').textContent = 'ลบรหัสแอดมินออกจากเครื่องนี้แล้ว'; return; }
   if (await checkKey(d)) {
     try { localStorage.setItem('adminKey', d); } catch (e) { /* storage off */ }
-    $('adminKeyIn').value = ''; $('adminKeyMsg').textContent = '✅ เครื่องนี้เป็นแอดมินแล้ว';
+    $('adminKeyIn').value = ''; $('adminKeyMsg').textContent = '✅ เครื่องนี้เป็นแอดมินแล้ว'; $('btnLobby').classList.remove('hidden');
   } else $('adminKeyMsg').textContent = '❌ รหัสไม่ถูกต้อง';
 };
 
@@ -663,6 +689,30 @@ class Game {
         for (const c of cracks) setTimeout(() => sfx.whip(vol), Math.max(0, c - WHIP_SOUND_CRACK) * 1000);
         break;
       }
+      case 'wrap': {   // the whip is thrown round a street lamp
+        const lamp = new THREE.Vector3(m.p[0], 0, m.p[1]);
+        pl?.sm.whip?.play('wrap', lamp);
+        if (m.id === this.localId) this.ry = Math.atan2(lamp.x - this.body.p.x, lamp.z - this.body.p.z);
+        const vol = pl ? Math.max(0.12, 1 - cam.distanceTo(pl.pos) / 35) : 0.5;
+        setTimeout(() => sfx.whip(vol), Math.max(0, WRAP.grab - WHIP_SOUND_CRACK) * 1000);
+        break;
+      }
+      case 'elec': {   // the whip comes back electric
+        const vol = pl ? Math.max(0.15, 1 - cam.distanceTo(pl.pos) / 30) : 0.5;
+        sfx.electric(vol);
+        if (pl) { this.fx.flare(new THREE.Vector3(pl.pos.x, pl.pos.y + 1.2, pl.pos.z), 0x8fe0ff, 3, 0.3); this.fx.light(pl.pos, 0x7fd0ff, 6, 0.5); }
+        if (m.id === this.localId) this.showCenter('⚡ แส้ไฟฟ้า! ตีโดนช็อตต่อคนข้างๆ', 2.5);
+        break;
+      }
+      case 'shock': {   // lightning from the whip's tip to the victim and on to the next ones
+        const chest = (id) => { const o = this.players.get(id); return o ? new THREE.Vector3(o.pos.x, o.pos.y + 1.1, o.pos.z) : null; };
+        let from = pl?.sm.whip?.ready ? pl.sm.whip.tip(new THREE.Vector3()) : chest(m.a);
+        for (const id of m.ids) { const to = chest(id); if (from && to) this.fx.bolt(from, to); from = to || from; }
+        const d = pl ? cam.distanceTo(pl.pos) : 10;
+        sfx.zap(Math.max(0.2, 1 - d / 30));
+        if (m.ids.length > 1) sfx.electric(Math.max(0.1, 0.5 - d / 60));
+        break;
+      }
       case 'bound':
         if (head) this.fx.floatText(head, '🪢🔥 โดนแส้มัด!', '#ff9a3a');
         if (m.id === this.localId) this.showCenter('🪢🔥 โดนแส้มัด! ขยับไม่ได้', 2);
@@ -1025,12 +1075,21 @@ class Game {
       }
       if (Math.random() < (st.bh ? 0.25 : 0.08)) fx.spawn({ tex: 'smoke', pos: new THREE.Vector3(pl.pos.x, pl.pos.y + 1.6, pl.pos.z), vel: new THREE.Vector3(0, 1.5, 0), life: 1, size: [0.6, 1.6], color: 0x555555, opacity: [0.5, 0] });
     }
+    if (st.sw === 'shock' && st.sn > 0 && vis) {
+      fx.spawn({ tex: 'star', pos: new THREE.Vector3(pl.pos.x + (Math.random() - 0.5) * 0.6, pl.pos.y + Math.random() * 1.8, pl.pos.z + (Math.random() - 0.5) * 0.6), life: 0.15, size: [0.45, 0.05], color: [0xffffff, 0x6fd8ff], add: true });
+    }
     const w = pl.sm.whip;
     if (!w || !w.ready) return;
     if (!w.onCrack) {
       w.onCrack = (tip, n) => {
         if (!w.visible) return;
         const p = tip.clone(), fire = w.fire > 0.5 || (w.act === 'ignite' && n === 2);
+        if (n === 'grab') { fx.burst(p, 14, { tex: 'star', speed: [2, 6], life: [0.2, 0.4], size: [0.4, 0.05], color: [0xffffff, 0x8fe0ff], add: true }); fx.flare(p, 0xbfefff, 2, 0.15); return; }
+        if (n === 'release') {   // pulled off the lamp, crackling with electricity
+          for (let i = 0; i < 4; i++) { const a = w.randomPoint(new THREE.Vector3()); fx.bolt(a, a.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 1.5, (Math.random() - 0.5) * 2)), 0.25); }
+          fx.light(p, 0x7fd0ff, 8, 0.4);
+          return;
+        }
         fx.burst(p, 8, { tex: 'star', speed: [2, 6], life: [0.15, 0.3], size: [0.4, 0.05], color: [0xffffff, fire ? 0xff7a1a : 0xd8e8ff], add: true });
         fx.flare(p, fire ? 0xffa040 : 0xffffff, 1.2, 0.1);
         if (w.act === 'ignite') {   // cracking the ground: a ring of snow, and on the last one the whip catches fire
@@ -1039,6 +1098,10 @@ class Game {
           if (n === 2) { for (let i = 0; i < 20; i++) fx.spawn({ pos: w.randomPoint(new THREE.Vector3()), vel: new THREE.Vector3(0, 2.5, 0), life: 0.6, size: [0.8, 0.1], color: [0xffe08a, 0xff3000], add: true }); fx.light(p, 0xff7a20, 6, 0.4); }
         }
       };
+    }
+    if (w.elec > 0.05 && w.visible) {   // sparks crawling along the electric lash, now and then a little arc
+      for (let i = 0; i < 2; i++) fx.spawn({ tex: 'star', pos: w.randomPoint(new THREE.Vector3()), vel: new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2), life: 0.15, size: [0.35 * w.elec, 0.05], color: [0xffffff, 0x6fd8ff], add: true });
+      if (Math.random() < 0.06) { const a = w.randomPoint(new THREE.Vector3()); fx.bolt(a, a.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2)), 0.12); }
     }
     if (w.fire > 0.05 && w.visible) {   // flames along the burning lash
       for (let i = 0; i < 2; i++) fx.spawn({ pos: w.randomPoint(new THREE.Vector3()), vel: new THREE.Vector3((Math.random() - 0.5) * 0.4, 1.2 + Math.random(), (Math.random() - 0.5) * 0.4), life: 0.35, size: [0.4 * w.fire, 0.05], color: [0xffe08a, 0xff2a00], add: true });
@@ -1178,6 +1241,7 @@ class Game {
     if (inBunker(this.body.p.x, this.body.p.z) && !me.dead) buffs.push('☢️ อยู่ในบังเกอร์ • นิวเคลียร์ทำอะไรไม่ได้');
     if (this.eatAnim) buffs.push('🐟 โดนปลายักษ์คาบ!');
     if (me.wf > 0) buffs.push(`🔥 แส้ติดไฟ • ตีติดไฟ • ${Math.ceil(me.wf)}s`);
+    if (me.we > 0) buffs.push(`⚡ แส้ไฟฟ้า • ช็อตต่อคนข้างๆ • ${Math.ceil(me.we)}s`);
     if (me.bd > 0) buffs.push(`🪢 โดนแส้มัด! • ${me.bd.toFixed(1)}s`);
     else if (me.bn > 0) buffs.push(me.bh ? '🔥🔥 ไฟไหม้หนัก!' : '🔥 ไฟไหม้!');
     const P = pond(), pd = this.pd;
@@ -1239,7 +1303,7 @@ class Game {
     let center = '';
     if (me.dead) center = `💀 คุณตาย\nเกิดใหม่ใน ${me.rs.toFixed(1)}\n(สุ่มไอเทมใหม่)`;
     else if (me.gb) center = 'โดนจับ! 😱';
-    else if (me.sn > 0) center = '😵 โดนรถไถไถ! ติดสตั้น';
+    else if (me.sn > 0) center = { bind: '🪢🔥 โดนแส้มัด! ขยับไม่ได้', shock: '⚡ โดนไฟช็อต!', bubble: '🫧 ติดฟองสบู่!', plow: '😵 โดนรถไถไถ! ติดสตั้น' }[me.sw] || '😵 ติดสตั้น!';
     else if (me.sd > 0) center = '😢 เศร้า...';
     else if (this.time < this.centerUntil) center = this.centerMsg;
     if (center !== this.lastCenter) { $('center').textContent = center; this.lastCenter = center; }

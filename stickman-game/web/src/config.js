@@ -19,6 +19,7 @@ export { default as rifleReload } from '../assets/rifle-reload.mp3';
 export { default as tractorEngine } from '../assets/tractor-engine.mp3';   // seamless engine loop
 export { default as teleportSound } from '../assets/teleport.mp3';         // King Chess skill
 export { default as whipSnap } from '../assets/whip-snap.mp3';             // whoosh + crack (crack 0.26 s in)
+export { default as electricSound } from '../assets/electric.mp3';         // the whip turns electric
 
 // build number from CI (GitHub run number); "dev" for local builds
 export const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
@@ -102,6 +103,9 @@ export const ITEMS = {
     name: 'แส้หนาม', img: whipImg, cooldown: 30, boxOnly: true, chance: 0.07,   // 7% on respawn, only once found in a box
     damage: 13, range: 4.3, lashCd: 0.55, hitAt: 0.28, igniteTime: 2.0, fireTime: 15,
     burnDps: 4, burnTime: 4, bindHits: 3, bindWindow: 5, bindTime: 2.5, heavyDps: 12, heavyTime: 3,
+    // skill next to a street lamp: the whip wraps round the lamp post and comes back electric
+    lampRange: 3.5, wrapTime: 1.4, elecTime: 15,
+    shockDamage: 10, shockStun: 0.6, chainRange: 5, chainMax: 3, chainDamage: 8, chainStun: 0.4,
     desc: 'ฟาด 13 ระยะไกล • สกิล: ฟาดพื้น 3 ทีแส้ติดไฟ ตีติดไฟ ตีรัวๆ โดนแส้มัด',
   },
   shrimp: {

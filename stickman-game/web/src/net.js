@@ -4,6 +4,10 @@ import { Peer } from 'peerjs';
 import { Server } from './server.js';
 import { PEER_PREFIX, PEER_OPTIONS, COLORS, VERSION } from './config.js';
 import { makeNonce, signAdmin, verifyAdmin } from './admin.js';
+import { MAPS, mapIndex } from './world.js';
+
+// the admin's room list: rooms report to this peer id, but only after it proves it holds the admin key
+const LOBBY = PEER_PREFIX + 'lobby-admin';
 
 // player-chosen text is untrusted: no control characters or markup, max 12 chars
 const cleanName = (n) => String(n ?? '').replace(/[\u0000-\u001f\u007f<>&"'`]/g, '').trim().slice(0, 12) || 'Player';
@@ -50,7 +54,7 @@ export class HostNet {
     this.onStatus?.('กำลังสร้างห้อง...');
     const peer = new Peer(PEER_PREFIX + this.code, PEER_OPTIONS);
     this.peer = peer;
-    peer.on('open', () => this.onStatus?.('ready', this.code));
+    peer.on('open', () => { this.onStatus?.('ready', this.code); this.announce(); });
     peer.on('error', (e) => {
       if (e.type === 'unavailable-id' && attempt < 3) { peer.destroy(); this.open(attempt + 1); return; }
       if (e.type === 'peer-unavailable') return;
@@ -90,6 +94,34 @@ export class HostNet {
       conn.on('close', drop);
       conn.on('error', drop);
     });
+  }
+
+  // tell the admin's room list (if an admin has it open) that this room exists; every 20 s
+  announce() {
+    clearTimeout(this.annT);
+    if (this.closed || !this.peer || this.peer.destroyed) return;
+    const lb = this.lobby;
+    if (!lb || !lb.open) {
+      if (lb) lb.close();
+      const c = this.peer.connect(LOBBY, { serialization: 'json', reliable: true });
+      this.lobby = c;
+      c.on('open', () => { c.nonce = makeNonce(); c.send({ t: 'lobbyHello', n: c.nonce }); });
+      c.on('data', (m) => {
+        if (!m || m.t !== 'lobbyProof' || c.verified) return;
+        const n = c.nonce; c.nonce = null;   // the challenge works once
+        verifyAdmin(n, m.sig).then((ok) => { if (ok) { c.verified = true; this.sendRoom(); } else c.close(); });
+      });
+      c.on('close', () => { if (this.lobby === c) this.lobby = null; });
+      c.on('error', () => {});
+    } else if (lb.verified) this.sendRoom();
+    this.annT = setTimeout(() => this.announce(), 20000);
+  }
+
+  sendRoom() {
+    const ps = [...this.server.players.values()];
+    try {
+      this.lobby.send({ t: 'room', code: this.code, host: this.server.players.get(this.localId)?.name || '?', n: ps.filter((p) => !p.bot).length, bots: ps.filter((p) => p.bot).length, map: `${MAPS[mapIndex].emoji} ${MAPS[mapIndex].name}`, v: VERSION });
+    } catch (e) { /* gone */ }
   }
 
   route(to, msg) {
@@ -146,4 +178,33 @@ export class ClientNet {
   send(msg) { if (this.conn && this.conn.open) this.conn.send(msg); }
   addBot() {}
   close() { this.closed = true; this.peer?.destroy(); }
+}
+
+// The admin's room list. Owns the lobby peer id; every room in the world that is running this
+// version keeps trying to reach it and reports its code once the lobby proves it is the admin.
+export class Lobby {
+  constructor(onList, onStatus) {
+    this.rooms = new Map();
+    this.peer = new Peer(LOBBY, PEER_OPTIONS);
+    this.peer.on('open', () => onStatus('open'));
+    this.peer.on('error', (e) => onStatus(e.type === 'unavailable-id' ? 'busy' : 'error', e.type));
+    this.peer.on('disconnected', () => { if (!this.closed) this.peer.reconnect(); });
+    this.peer.on('connection', (conn) => {
+      conn.on('data', (m) => {
+        if (!m || typeof m !== 'object') return;
+        if (m.t === 'lobbyHello' && typeof m.n === 'string') signAdmin(m.n).then((sig) => sig && conn.send({ t: 'lobbyProof', sig }));
+        if (m.t === 'room' && typeof m.code === 'string') {
+          this.rooms.set(conn.peer, { code: cleanName(m.code).slice(0, 5), host: cleanName(m.host), n: +m.n || 0, bots: +m.bots || 0, map: String(m.map || '').slice(0, 30), v: String(m.v || '').slice(0, 10), seen: Date.now() });
+          onList(this.list());
+        }
+      });
+      conn.on('close', () => { this.rooms.delete(conn.peer); onList(this.list()); });
+    });
+    this.tidy = setInterval(() => {   // rooms that stopped reporting are gone
+      for (const [k, r] of this.rooms) if (Date.now() - r.seen > 65000) this.rooms.delete(k);
+      onList(this.list());
+    }, 10000);
+  }
+  list() { return [...this.rooms.values()].sort((a, b) => b.n - a.n); }
+  close() { this.closed = true; clearInterval(this.tidy); this.peer?.destroy(); }
 }

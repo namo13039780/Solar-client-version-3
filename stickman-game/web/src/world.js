@@ -20,6 +20,7 @@ export function inReef(x, z) { return Math.hypot(x - REEF.x, z - REEF.z) < REEF.
 // which part of the world a spot is in: the bunker and the reef are closed off from the surface
 export function zoneAt(x, z) { return inBunker(x, z) ? 'bunker' : inReef(x, z) ? 'reef' : 'surface'; }
 // the frozen pond of the current map (or null): { x, z, r }
+export function lamps() { return PROPS.filter((p) => p.type === 'lamp'); }   // street lamps (the whip can wrap round them)
 export function pond() { return MAPS[mapIndex].pond || null; }
 export function inPond(x, z, extra = 0) { const p = pond(); return !!p && Math.hypot(x - p.x, z - p.z) < p.r + extra; }
 function buildReef() {

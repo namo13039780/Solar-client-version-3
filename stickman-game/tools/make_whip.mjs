@@ -3,6 +3,7 @@
 // Input : assets-src/whip/barbed_whip.glb  ("Barbed whip" by zmodpix, Sketchfab, CC BY 4.0; 8.6 MB,
 //                                           four rigged copies, 2k textures; not committed)
 //         assets-src/whip/whip-snap.mp3    (whoosh + crack; the crack is 0.41 s in)
+//         assets-src/whip/electric.mp3     (crackling electricity, freesound_community / Pixabay)
 // Output: web/assets/whip.glb  - one clean copy as a plain mesh lying along +x (the game bends it
 //                                itself along a simulated rope), colour + normal maps at 512 px
 //         web/assets/whip-snap.mp3 - mono, trimmed to start 0.15 s in, so the crack is at 0.26 s
@@ -48,3 +49,5 @@ await io.write(join(ROOT, 'web/assets/whip.glb'), doc);
 console.log('whip.glb', Math.round(readFileSync(join(ROOT, 'web/assets/whip.glb')).length / 1024), 'KB');
 execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', '0.15', '-t', '1.1', '-i', join(ROOT, 'assets-src/whip/whip-snap.mp3'), '-af', 'afade=t=out:st=0.85:d=0.25', '-ac', '1', '-b:a', '96k', join(ROOT, 'web/assets/whip-snap.mp3')]);
 console.log('whip-snap.mp3', Math.round(readFileSync(join(ROOT, 'web/assets/whip-snap.mp3')).length / 1024), 'KB');
+execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-t', '3.3', '-i', join(ROOT, 'assets-src/whip/electric.mp3'), '-af', 'afade=t=out:st=2.9:d=0.4', '-ac', '1', '-b:a', '80k', join(ROOT, 'web/assets/electric.mp3')]);
+console.log('electric.mp3', Math.round(readFileSync(join(ROOT, 'web/assets/electric.mp3')).length / 1024), 'KB');

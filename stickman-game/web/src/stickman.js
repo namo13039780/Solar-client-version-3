@@ -464,6 +464,7 @@ export class Stickman {
     else if (act === 'shave') pose.armR = [-1.5 + Math.sin(t * 40) * 0.15, 0.2, -0.6];
     else if (act === 'king') pose.armR = [-2.9, 0.2, -0.3];   // holds the King up high
     else if (act === 'lash') { const k = 1 - Math.min(1, at / 0.5); pose.armR = k < 0.32 ? [-3.0, 0.35, -0.2] : [-1.25 + Math.min(1, (k - 0.32) / 0.3) * 0.5, 0.15, 0]; }   // whip: up and back, then crack it forward
+    else if (act === 'wrap') { const k = 1.4 - Math.min(1.4, at); pose.armR = k < 0.18 ? [-3.0, 0.3, -0.2] : k < 1.05 ? [-1.55, 0.1, 0] : [-2.4, 0.2, -0.4]; }   // throw at the lamp, hold, yank back
     else if (act === 'ignite') { const k = (2 - Math.min(2, at)) - 0.1, e = ((k % 0.6) + 0.6) % 0.6; pose.armR = e < 0.18 ? [-3.1, 0.3, -0.2] : [-0.9, 0.15, 0]; pose.legR = [0.25, 0, 0.3]; }   // three cracks on the ground
     else if (act === 'cast') { const k = 1 - Math.min(1, at / 0.8); pose.armR = [-2.9 + Math.max(0, k - 0.35) * 2.4, 0.25, 0]; }   // fishing rod: back over the shoulder, then whip forward
     else if (act === 'nuke') { pose.armR = [-3.0, 0.25, 0]; pose.armL = [-3.0, -0.25, 0]; pose.legL = [-0.3, 0.05, 0.5]; pose.legR = [0.3, -0.05, 0.3]; }
@@ -549,7 +550,7 @@ export class Stickman {
     this.whip.show = has;
     if (!has) { this.whip.placed = false; return; }
     if (this.item === 'whip') this.itemSprite.visible = false;
-    this.whip.burning = s.wf > 0;
+    this.whip.burning = s.wf > 0; this.whip.electric = s.we > 0;
     this.bones.hand_R.getWorldPosition(_v);
     this.whip.update(dt, _v, this.group.rotation.y);
   }

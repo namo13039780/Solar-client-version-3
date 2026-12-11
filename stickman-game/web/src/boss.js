@@ -446,7 +446,7 @@ export class Lair {
       this.bubbles.splice(i, 1);
       this.sv.fx({ k: 'pop', id: u.id, who: who ? who.id : 0 });
       if (who) {
-        who.stunUntil = Math.max(who.stunUntil || 0, t + 1);
+        who.stunUntil = Math.max(who.stunUntil || 0, t + 1); who.stunWhy = 'bubble';
         this.hit(who, S.damage, { x: u.v.x * 0.4, y: 11, z: u.v.z * 0.4 });
       }
     }

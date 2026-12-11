@@ -3,7 +3,7 @@
 import { ITEMS, ITEM_KEYS, FIRST_ITEM, MAX_HP, PUNCH, RESPAWN_TIME, BASE_SPEED, JUMP_V, HEIGHT, MAP_TIME, VOTE_TIME, TRACTOR, ROD_T, BOSS, GIFTS } from './config.js';
 import { Lair } from './boss.js';
 import { AntiCheat } from './anticheat.js';
-import { stepBody, randomSpawn, groundAt, inShade, raycast, pushOutOfTractor, TREES, SHELTERS, MAPS, setMap, mapIndex, arena, inBunker, zoneAt, pond, inPond, HATCHES, BUNKER, BUNKER_EXIT, HATCH_TOP } from './world.js';
+import { stepBody, randomSpawn, groundAt, inShade, raycast, pushOutOfTractor, TREES, SHELTERS, MAPS, setMap, mapIndex, arena, lamps, inBunker, zoneAt, pond, inPond, HATCHES, BUNKER, BUNKER_EXIT, HATCH_TOP } from './world.js';
 
 const now = () => performance.now() / 1000;
 const BOT_NAMES = ['บอทสมชาย', 'บอทมานี', 'บอทปิติ', 'บอทชูใจ', 'บอทวีระ'];
@@ -115,7 +115,7 @@ export class Server {
         const lx = dx * c - dz * s, lz = (dx * s + dz * c) * dir;   // tractor space, +lz = the way it goes
         if (Math.abs(lx) > hw + 0.6 || lz < hl - 0.6 || lz > hl + 1.4) continue;
         tr.hits.set(o.id, t + TRACTOR.plowEvery);
-        o.stunUntil = t + TRACTOR.stun;
+        o.stunUntil = t + TRACTOR.stun; o.stunWhy = 'plow';
         // shove them along a bit faster than the tractor so they stay in front of the blade
         const k = 1.25 + 4 / Math.max(sp, 1);
         this.damage(o, TRACTOR.plowDamage, d || null, '🚜', { x: vx * k + (lx > 0 ? 1 : -1) * (c * 0.8), y: 2.5, z: vz * k - (lx > 0 ? 1 : -1) * (s * 0.8) });
@@ -354,7 +354,7 @@ export class Server {
   // punch, or with the water buff: grab / throw
   attack(p) {
     const t = now();
-    if (p.dead || p.grabbedBy || p.drv || p.eaten || t < p.punchAt || t < p.stunUntil || this.pawn(p) || p.act === 'ignite') return;   // stunned / pawn: can't hit
+    if (p.dead || p.grabbedBy || p.drv || p.eaten || t < p.punchAt || t < p.stunUntil || this.pawn(p) || p.act === 'ignite' || p.act === 'wrap') return;   // stunned / pawn: can't hit
     p.punchAt = t + PUNCH.cooldown;
     if (p.grabbing) { this.throwHeld(p); return; }
     const f = this.fwd(p);
@@ -401,7 +401,8 @@ export class Server {
       const f = this.fwd(p), o = this.findTarget(p, f, W.range, 0.5);
       if (!o) return;
       this.damage(o, W.damage, p, '🪢', { x: f.x * 4, y: 3, z: f.z * 4 });
-      if (now() < (p.whipFireUntil || 0)) this.burn(o, p);
+      if (now() < (p.whipElecUntil || 0)) this.shock(o, p);
+      else if (now() < (p.whipFireUntil || 0)) this.burn(o, p);
     });
   }
 
@@ -414,12 +415,38 @@ export class Server {
     o.whipHits = (o.whipHits || 0) + 1; o.whipHitAt = t;
     if (o.whipHits >= W.bindHits) {
       o.whipHits = 0;
-      o.boundUntil = t + W.bindTime; o.stunUntil = Math.max(o.stunUntil || 0, t + W.bindTime);
+      o.boundUntil = t + W.bindTime; o.stunUntil = Math.max(o.stunUntil || 0, t + W.bindTime); o.stunWhy = 'bind';
       o.heavyUntil = t + W.heavyTime; o.burnUntil = Math.max(o.burnUntil, t + W.heavyTime);
       this.release(o);
       this.fx({ k: 'bound', id: o.id, by: from.id });
       this.feed(`🪢🔥 ${from.name} มัด ${o.name} ด้วยแส้ไฟ!`);
     }
+  }
+
+  // an electric lash: a shock that jumps on to whoever is standing near the victim (and on)
+  shock(o, from) {
+    const W = ITEMS.whip, t = now(), hit = [o.id];
+    const zap = (q, dmg, stun) => {
+      this.damage(q, dmg, from, '⚡', null);
+      if (q.dead || this.immune(q) || this.pawn(q)) return;
+      q.stunUntil = Math.max(q.stunUntil || 0, t + stun); q.stunWhy = 'shock';
+    };
+    zap(o, W.shockDamage, W.shockStun);
+    let cur = o;
+    for (let k = 0; k < W.chainMax; k++) {
+      let next = null, nd = W.chainRange;
+      for (const q of this.players.values()) {
+        if (q === from || q.dead || hit.includes(q.id) || this.zone(q) !== this.zone(cur)) continue;
+        const d = Math.hypot(q.pos.x - cur.pos.x, q.pos.y - cur.pos.y, q.pos.z - cur.pos.z);
+        if (d < nd) { nd = d; next = q; }
+      }
+      if (!next) break;
+      hit.push(next.id);
+      zap(next, W.chainDamage, W.chainStun);
+      cur = next;
+    }
+    this.fx({ k: 'shock', a: from.id, ids: hit });
+    if (hit.length > 1) this.feed(`⚡ ${from.name} ช็อตต่อกัน ${hit.length} คน!`);
   }
 
   // in SCP-5650's reef: punches, the sword and the water-buff grab all land on the fish
@@ -525,7 +552,23 @@ export class Server {
       }
       case 'rifle': this.shoot(p, aim); break;
       case 'king': this.chessKing(p); break;
-      case 'whip': {   // three cracks on the ground, then the whip is on fire
+      case 'whip': {
+        // next to a street lamp: wrap the whip round the post, it comes back electric
+        const lamp = this.zone(p) === 'surface' && lamps().find((l) => Math.hypot(l.x - p.pos.x, l.z - p.pos.z) < it.lampRange);
+        if (lamp) {
+          p.ry = Math.atan2(lamp.x - p.pos.x, lamp.z - p.pos.z);
+          this.setAct(p, 'wrap', it.wrapTime);
+          this.fx({ k: 'wrap', id: p.id, p: [lamp.x, lamp.z] });
+          this.later(it.wrapTime, () => {
+            if (p.dead || p.item !== 'whip' || !this.players.has(p.id)) return;
+            p.whipElecUntil = now() + it.elecTime; p.whipFireUntil = 0;
+            this.fx({ k: 'elec', id: p.id });
+            this.fx({ k: 'say', id: p.id, s: '⚡ แส้ไฟฟ้า!' });
+          });
+          break;
+        }
+        // otherwise: three cracks on the ground, then the whip is on fire
+        p.whipElecUntil = 0;
         this.setAct(p, 'ignite', it.igniteTime);
         this.fx({ k: 'ignite', id: p.id });
         this.later(it.igniteTime, () => {
@@ -806,7 +849,7 @@ export class Server {
   kill(o, from, icon, msg) {
     if (o.drv) this.leaveTractor(o);   // the body falls out of the cab
     o.dead = true; o.deaths++; o.eaten = null;
-    o.burnUntil = 0; o.boundUntil = 0; o.heavyUntil = 0; o.whipFireUntil = 0; o.whipHits = 0;
+    o.burnUntil = 0; o.boundUntil = 0; o.heavyUntil = 0; o.whipFireUntil = 0; o.whipElecUntil = 0; o.whipHits = 0;
     if (o.fight) o.fight.deaths++;     // 2 deaths in the reef and you are out
     o.respawnAt = now() + RESPAWN_TIME;
     this.release(o);
@@ -1135,7 +1178,7 @@ export class Server {
         rg: Math.max(0, p.rageUntil - t), rr: Math.max(0, p.regenUntil - t),
         hs: p.hair, sh: Math.max(0, p.shameUntil - t), sun: p.inSun && t < p.shameUntil ? 1 : 0,
         gb: p.grabbedBy || 0, gr: p.grabbing || 0, k: p.kills, d: p.deaths,
-        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, pw: +Math.max(0, (p.pawnUntil || 0) - t).toFixed(1), kg: +Math.max(0, (p.kingUntil || 0) - t).toFixed(1), dv: p.drv ? 1 : 0, lv: p.fight ? Math.max(0, BOSS.lives - p.fight.deaths) : 0, nc: p.noCd ? 1 : 0, bn: +Math.max(0, (p.burnUntil || 0) - t).toFixed(1), bh: t < (p.heavyUntil || 0) ? 1 : 0, bd: +Math.max(0, (p.boundUntil || 0) - t).toFixed(1), wf: +Math.max(0, (p.whipFireUntil || 0) - t).toFixed(1), ea: p.eaten ? 1 : 0, sn: +Math.max(0, (p.stunUntil || 0) - t).toFixed(2), wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
+        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, pw: +Math.max(0, (p.pawnUntil || 0) - t).toFixed(1), kg: +Math.max(0, (p.kingUntil || 0) - t).toFixed(1), dv: p.drv ? 1 : 0, lv: p.fight ? Math.max(0, BOSS.lives - p.fight.deaths) : 0, nc: p.noCd ? 1 : 0, bn: +Math.max(0, (p.burnUntil || 0) - t).toFixed(1), bh: t < (p.heavyUntil || 0) ? 1 : 0, bd: +Math.max(0, (p.boundUntil || 0) - t).toFixed(1), wf: +Math.max(0, (p.whipFireUntil || 0) - t).toFixed(1), we: +Math.max(0, (p.whipElecUntil || 0) - t).toFixed(1), sw: t < (p.stunUntil || 0) ? p.stunWhy || '' : '', ea: p.eaten ? 1 : 0, sn: +Math.max(0, (p.stunUntil || 0) - t).toFixed(2), wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
       });
     }
     this.send(null, {

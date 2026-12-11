@@ -149,3 +149,10 @@ body.pc .rb.rodclaim { bottom: 48px; right: 112px; pointer-events: none; }
 #admin .heal { width: 100%; margin-top: 8px; background: rgba(60,170,90,.6); }
 #admin .nocd { width: 100%; margin-top: 6px; background: rgba(90,110,200,.6); }
 #admin .nocd.on { background: rgba(230,150,30,.8); }
+
+/* admin room list */
+#btnLobby { width: 100%; margin-top: 6px; }
+#lobbyList { margin-top: 6px; max-height: 40vh; overflow: auto; font-size: 13px; }
+.lobbyRow { display: flex; align-items: center; gap: 6px; padding: 5px 6px; margin-bottom: 4px; border-radius: 8px; background: rgba(255,255,255,.08); }
+.lobbyRow span { flex: 1; }
+.lobbyRow button { margin: 0; padding: 4px 12px; }
