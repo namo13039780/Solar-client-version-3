@@ -30,10 +30,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp chess-arrow-overlay/app/build/outputs/apk/debug/app-debug.apk ChessArrows.apk
+          cp chess-arrow-overlay/app/build/outputs/apk/debug/app-debug.apk SolarArrow.apk
           TAG="chess-arrows-${{ github.run_number }}"
-          gh release create "$TAG" ChessArrows.apk \
+          gh release create "$TAG" SolarArrow.apk \
             --target "${{ github.sha }}" \
-            --title "ลูกศรหมากรุก (build ${{ github.run_number }})" \
-            --notes "ดาวน์โหลด ChessArrows.apk แล้วติดตั้งบนมือถือ Android" \
+            --title "Solar Arrow (build ${{ github.run_number }})" \
+            --notes "ดาวน์โหลด SolarArrow.apk แล้วติดตั้งบนมือถือ Android" \
             --latest

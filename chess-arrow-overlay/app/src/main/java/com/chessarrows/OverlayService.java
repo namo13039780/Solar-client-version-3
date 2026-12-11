@@ -92,7 +92,7 @@ public class OverlayService extends Service implements BoardView.Listener {
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, "overlay")
                 .setSmallIcon(android.R.drawable.ic_menu_edit)
-                .setContentTitle("ลูกศรหมากรุกเปิดอยู่")
+                .setContentTitle("Solar Arrow เปิดอยู่")
                 .setContentText("แตะปุ่มลอยเพื่อวาด · กดค้างเพื่อเปิดเมนู")
                 .setContentIntent(open)
                 .addAction(new Notification.Action.Builder(null, "ปิด", stop).build())
@@ -329,7 +329,7 @@ public class OverlayService extends Service implements BoardView.Listener {
         int code = data.getIntExtra("code", 0);
         Intent result = data.getParcelableExtra("data");
         // wait for the permission dialog to disappear
-        handler.postDelayed(() -> beginCapture(code, result), 650);
+        handler.postDelayed(() -> beginCapture(code, result), 1000);
     }
 
     private void beginCapture(int code, Intent result) {
@@ -358,7 +358,7 @@ public class OverlayService extends Service implements BoardView.Listener {
             }, handler);
             vdisplay = projection.createVirtualDisplay("chess-detect", frameW, frameH, dm.densityDpi,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, handler);
-            handler.postDelayed(finishRunnable, 700);
+            handler.postDelayed(finishRunnable, 1000);
         } catch (Exception e) {
             toast("จับภาพหน้าจอไม่สำเร็จ: " + e.getMessage());
             endCapture();
@@ -398,10 +398,16 @@ public class OverlayService extends Service implements BoardView.Listener {
             int[] r = null;
             try { r = BoardDetector.detect(px, w, h); } catch (Exception ignored) { }
             final int[] res = r;
+            final boolean black = isMostlyBlack(px);
+            final String saved = res == null ? saveDebugImage(px, w, h) : null;
             handler.post(() -> {
                 if (board == null) return;
                 if (res == null) {
-                    toast("หากระดานไม่เจอ เปิดเกมให้เห็นกระดานเต็มๆ แล้วลองใหม่ หรือลากกรอบเอง");
+                    String msg = black
+                            ? "ภาพหน้าจอที่ได้เป็นสีดำ แอปที่เปิดอยู่อาจห้ามจับภาพหน้าจอ ให้ลากกรอบเองแทน"
+                            : "หากระดานไม่เจอ ลากกรอบเองได้";
+                    if (saved != null) msg += "\nบันทึกภาพไว้ที่ " + saved + " ส่งภาพนี้ให้ผู้พัฒนาได้";
+                    toast(msg);
                 } else {
                     board.setScreenRect(res[0], res[1], res[2]);
                     toast("เจอกระดานแล้ว ✓ ถ้าตรงแล้วแตะปุ่มลอยเพื่อยืนยัน");
@@ -409,6 +415,38 @@ public class OverlayService extends Service implements BoardView.Listener {
                 setMode(BoardView.CALIB);
             });
         }).start();
+    }
+
+    private static boolean isMostlyBlack(int[] px) {
+        int dark = 0, n = 0;
+        for (int i = 0; i < px.length; i += 97) {
+            int c = px[i];
+            if (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) < 36) dark++;
+            n++;
+        }
+        return dark > n * .97f;
+    }
+
+    /** Saves the screenshot that failed detection to Pictures/SolarArrowDebug so the user can send it. */
+    private String saveDebugImage(int[] px, int w, int h) {
+        if (Build.VERSION.SDK_INT < 29) return null;
+        try {
+            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888);
+            android.content.ContentValues cv = new android.content.ContentValues();
+            String name = "solar-arrow-debug-" + System.currentTimeMillis() + ".png";
+            cv.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name);
+            cv.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+            cv.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/SolarArrowDebug");
+            android.net.Uri uri = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+            if (uri == null) return null;
+            try (java.io.OutputStream os = getContentResolver().openOutputStream(uri)) {
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os);
+            }
+            bmp.recycle();
+            return "รูปภาพ/SolarArrowDebug";
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private void endCapture() {

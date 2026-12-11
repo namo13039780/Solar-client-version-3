@@ -97,7 +97,7 @@ public final class BoardDetector {
         // ---------- sanity check ----------
         fineScore(px, w, h, fx, fy, fs, fine);
         float contrast = fine[0], goodFrac = fine[2];
-        if (contrast < 40 || goodFrac < .7f || fs < Math.min(w, h) * .35f) return null;
+        if (contrast < 30 || goodFrac < .6f || fs < Math.min(w, h) * .35f) return null;
         return new int[]{fx, fy, fs};
     }
 

@@ -34,7 +34,7 @@ public class MainActivity extends Activity {
         col.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
-        title.setText("ลูกศรหมากรุก");
+        title.setText("Solar Arrow");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         col.addView(title);
