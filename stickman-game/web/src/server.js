@@ -693,6 +693,7 @@ export class Server {
       if (p.grabbing) this.release(p);
       p.item = 'whip'; p.cd.whip = 0;
       this.send(p.id, { t: 'newItem', item: 'whip' });
+      if (!p.whipOk) { p.whipOk = true; if (!p.bot) this.send(p.id, { t: 'unlock', k: 'whip' }); }
       this.feed(`🎁 ${p.name} เปิดกล่องได้ แส้หนาม!! (โอกาส 0.5%)`);
     } else if (GIFTS.heal[c]) {
       p.hp = Math.min(MAX_HP, p.hp + GIFTS.heal[c]);
@@ -818,6 +819,8 @@ export class Server {
   }
 
   rollItem(old, p) {
+    // the whip: 7% for people who have found one in a gift box, never for anyone else
+    if (p && p.whipOk && old !== 'whip' && Math.random() < ITEMS.whip.chance) return 'whip';
     // the limited fishing rod: 2% for people who have hit SCP-5650, never for anyone else
     if (p && p.rod && old !== 'rod' && Math.random() < ITEMS.rod.chance) return 'rod';
     // fixed odds: nuke 5%, King Chess 10%, the rest share what is left (never the same item twice)
@@ -835,6 +838,7 @@ export class Server {
     this.teleport(o);
     this.send(o.id, { t: 'newItem', item: o.item });
     if (o.item === 'rod') this.feed(`🎣 ${o.name} ได้เบ็ดตกปลา (ลิมิเต็ด)!`);
+    if (o.item === 'whip') this.feed(`🪢 ${o.name} สุ่มได้แส้หนาม!`);
     if (o.item === 'nuke') {   // everyone hears the siren when somebody gets the nuke
       this.fx({ k: 'nukeget', id: o.id });
       this.feed(`☢️ ${o.name} ได้นิวเคลียร์!`);

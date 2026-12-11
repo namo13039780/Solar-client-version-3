@@ -10,6 +10,8 @@ const cleanName = (n) => String(n ?? '').replace(/[\u0000-\u001f\u007f<>&"'`]/g,
 
 // the fishing rod is unlocked on this device once you have hit SCP-5650 (see main.js)
 export const rodUnlocked = () => { try { return localStorage.getItem('rodUnlocked') === '1'; } catch (e) { return false; } };
+// the whip is unlocked once you have found one in a gift box: then it can turn up on respawn (7%)
+export const whipUnlocked = () => { try { return localStorage.getItem('whipUnlocked') === '1'; } catch (e) { return false; } };
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const makeCode = () => Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
@@ -33,7 +35,8 @@ export class HostNet {
     try { for (const n of JSON.parse(localStorage.getItem('whitelist') || '[]')) this.server.whitelist.add(String(n)); } catch (e) { /* bad data */ }
     this.server.onWhitelist = (names) => { try { localStorage.setItem('whitelist', JSON.stringify(names)); } catch (e) { /* storage off */ } };
     this.code = '';
-    this.server.addPlayer(this.localId, name, color).rod = rodUnlocked();
+    const me = this.server.addPlayer(this.localId, name, color);
+    me.rod = rodUnlocked(); me.whipOk = whipUnlocked();
     for (let i = 0; i < bots; i++) this.server.addBot();
     // the host's own device holds the admin key? (checked the same way as for anyone joining)
     const n = makeNonce();
@@ -70,7 +73,8 @@ export class HostNet {
           this.conns.set(conn.peer, conn);
           conn.adminNonce = makeNonce();   // one-time challenge: only the real admin key can sign it
           conn.send({ t: 'welcome', id: conn.peer, code: this.code, n: conn.adminNonce });
-          this.server.addPlayer(conn.peer, name, COLORS.includes(m.color) ? m.color : COLORS[0]).rod = m.rod === 1;
+          const np = this.server.addPlayer(conn.peer, name, COLORS.includes(m.color) ? m.color : COLORS[0]);
+          np.rod = m.rod === 1; np.whipOk = m.whip === 1;
         } else if (m && m.t === 'adminProof' && this.conns.has(conn.peer)) {
           const n = conn.adminNonce; conn.adminNonce = null;   // each challenge works once
           verifyAdmin(n, m.sig).then((ok) => {
@@ -122,7 +126,7 @@ export class ClientNet {
       const conn = peer.connect(PEER_PREFIX + this.code, { serialization: 'json', reliable: true });
       this.conn = conn;
       const timeout = setTimeout(() => { if (!this.localId) onStatus?.('error', 'เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง'); }, 15000);
-      conn.on('open', () => conn.send({ t: 'hello', name, color, v: VERSION, rod: rodUnlocked() ? 1 : 0 }));
+      conn.on('open', () => conn.send({ t: 'hello', name, color, v: VERSION, rod: rodUnlocked() ? 1 : 0, whip: whipUnlocked() ? 1 : 0 }));
       conn.on('data', (m) => {
         if (m.t === 'welcome') {
           clearTimeout(timeout); this.localId = m.id; onStatus?.('ready', this.code);

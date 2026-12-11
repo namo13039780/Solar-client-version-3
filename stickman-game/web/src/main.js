@@ -613,6 +613,11 @@ class Game {
         this.showCenter('🛠️ คุณเป็นแอดมิน', 2);
         break;
       case 'unlock':
+        if (m.k === 'whip') {
+          try { localStorage.setItem('whipUnlocked', '1'); } catch (e) { /* storage off */ }
+          setTimeout(() => this.showCenter('🪢 ปลดล็อคแส้หนาม!\nต่อไปตายแล้วมีโอกาสสุ่มได้แส้ 7%', 4), 4500);
+          break;
+        }
         try { localStorage.setItem('rodUnlocked', '1'); } catch (e) { /* storage off */ }
         setTimeout(() => this.showCenter('🎣 ปลดล็อคอาวุธลิมิเต็ด: เบ็ดตกปลา!\nสุ่มได้ 2% ตอนเกิดใหม่ • กดขอเบ็ดได้วันละ 2 ครั้ง', 5), 2500);
         break;

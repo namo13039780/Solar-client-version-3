@@ -99,7 +99,7 @@ export const ITEMS = {
     // only from the Christmas gift boxes (0.5%). Attack = a 13-damage lash with a long reach. Skill:
     // three cracks on the ground set it on fire for a while; burning lashes set people alight, and
     // three burning lashes in a row tie them up in it (can't move) and burn them harder
-    name: 'แส้หนาม', img: whipImg, cooldown: 30, boxOnly: true,
+    name: 'แส้หนาม', img: whipImg, cooldown: 30, boxOnly: true, chance: 0.07,   // 7% on respawn, only once found in a box
     damage: 13, range: 4.3, lashCd: 0.55, hitAt: 0.28, igniteTime: 2.0, fireTime: 15,
     burnDps: 4, burnTime: 4, bindHits: 3, bindWindow: 5, bindTime: 2.5, heavyDps: 12, heavyTime: 3,
     desc: 'ฟาด 13 ระยะไกล • สกิล: ฟาดพื้น 3 ทีแส้ติดไฟ ตีติดไฟ ตีรัวๆ โดนแส้มัด',
