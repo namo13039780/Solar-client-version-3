@@ -290,6 +290,18 @@ export class LairView {
     this.updateFlops(dt, time, zone);
   }
 
+  // a little fish flopping on the snow for a few seconds (out of a gift box)
+  smallFish(at) {
+    const f = this.template.group.clone(); f.scale.setScalar(0.9);
+    this.scene.add(f);
+    const x = at.x + 0.6, z = at.z + 0.4;
+    this.g.fx.add(f, 3.2, (o, k, dt, age) => {
+      o.position.set(x, 0.12 + Math.abs(Math.sin(age * 11)) * 0.3 * (1 - k), z);
+      o.rotation.set(0, age * 0.7, Math.PI / 2 + Math.sin(age * 22) * 0.4);
+      if (k > 0.85) o.scale.setScalar(0.9 * (1 - k) / 0.15 + 0.001);
+    });
+  }
+
   // ---------- shrimp meat: the giant fish drops out of the sky and flops about ----------
   startFlop(m) {
     const s = this.shrimps.get(m.id);

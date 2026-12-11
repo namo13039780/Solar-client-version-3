@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { itemTextures } from './stickman.js';
 import { groundAt } from './world.js';
-import { swordSound, nukeSiren, rifleShot, rifleReload, tractorEngine, teleportSound, ENGINE_LOOP } from './config.js';
+import { swordSound, nukeSiren, rifleShot, rifleReload, tractorEngine, teleportSound, whipSnap, ENGINE_LOOP } from './config.js';
 
 // ---------- tiny synth (no audio files needed) ----------
 let actx = null;
@@ -11,7 +11,7 @@ export function unlockAudio() {
   if (actx) for (const k in clips) loadClip(k);
 }
 // mp3 clips decoded once into WebAudio buffers (falls back to <audio> until decoded)
-const clips = { sword: { url: swordSound }, siren: { url: nukeSiren }, shot: { url: rifleShot }, reload: { url: rifleReload }, engine: { url: tractorEngine }, teleport: { url: teleportSound } };
+const clips = { sword: { url: swordSound }, siren: { url: nukeSiren }, shot: { url: rifleShot }, reload: { url: rifleReload }, engine: { url: tractorEngine }, teleport: { url: teleportSound }, whip: { url: whipSnap } };
 function loadClip(k) {
   const c = clips[k];
   if (c.buf || c.loading) return;
@@ -109,6 +109,7 @@ export const sfx = {
   rifleShot: (vol = 1) => playClip('shot', vol),
   rifleReload: (vol = 1) => playClip('reload', vol),
   teleport: (vol = 1) => playClip('teleport', vol),
+  whip: (vol = 1) => playClip('whip', vol),   // whoosh, then the crack 0.26 s in
   nukeSiren: () => playSiren(),
   pop: () => tone(600, 0.1, 'sine', 0.15, 0, 1200),
 };

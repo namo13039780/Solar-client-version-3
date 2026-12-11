@@ -11,12 +11,14 @@ import rifleImg from '../assets/rifle.png';
 import kingImg from '../assets/king.png';
 import rodImg from '../assets/rod.png';
 import shrimpImg from '../assets/shrimp.png';
+import whipImg from '../assets/whip.png';
 export { default as swordSound } from '../assets/sword-swing.mp3';
 export { default as nukeSiren } from '../assets/nuke-siren.mp3';   // first 20 s of the siren
 export { default as rifleShot } from '../assets/rifle-shot.mp3';
 export { default as rifleReload } from '../assets/rifle-reload.mp3';
 export { default as tractorEngine } from '../assets/tractor-engine.mp3';   // seamless engine loop
 export { default as teleportSound } from '../assets/teleport.mp3';         // King Chess skill
+export { default as whipSnap } from '../assets/whip-snap.mp3';             // whoosh + crack (crack 0.26 s in)
 
 // build number from CI (GitHub run number); "dev" for local builds
 export const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
@@ -93,6 +95,15 @@ export const ITEMS = {
     name: 'เบ็ดตกปลา', img: rodImg, cooldown: 75, chance: 0.02, dailyClaims: 2, limited: true,
     desc: 'ลิมิเต็ด: ปลายักษ์ลงมาจากเมฆ กินคนแบบสุ่ม 1 คน',
   },
+  whip: {
+    // only from the Christmas gift boxes (0.5%). Attack = a 13-damage lash with a long reach. Skill:
+    // three cracks on the ground set it on fire for a while; burning lashes set people alight, and
+    // three burning lashes in a row tie them up in it (can't move) and burn them harder
+    name: 'แส้หนาม', img: whipImg, cooldown: 30, boxOnly: true,
+    damage: 13, range: 4.3, lashCd: 0.55, hitAt: 0.28, igniteTime: 2.0, fireTime: 15,
+    burnDps: 4, burnTime: 4, bindHits: 3, bindWindow: 5, bindTime: 2.5, heavyDps: 12, heavyTime: 3,
+    desc: 'ฟาด 13 ระยะไกล • สกิล: ฟาดพื้น 3 ทีแส้ติดไฟ ตีติดไฟ ตีรัวๆ โดนแส้มัด',
+  },
   shrimp: {
     // admin only (never rolled): thrown like TNT; where it lands the giant fish comes down and
     // flops about for 10 s: 60 damage around it when it lands, anyone touching it bounces off
@@ -112,6 +123,8 @@ export const ITEM_KEYS = Object.keys(ITEMS);
 export const ROD_T = { cloud: 0.8, dive: 2.4, bite: 3.3, gulp: 4.9, end: 5.8, height: 32 };
 
 // the frozen pond on the Christmas map and SCP-5650 underneath it
+// Christmas gift boxes: what is inside (chances add up to 1) and how long until a box comes back
+export const GIFTS = { respawn: 120, range: 2.2, odds: [['whip', 0.005], ['none', 0.3], ['burger', 0.25], ['pizza', 0.2], ['fish', 0.245]], heal: { burger: 30, pizza: 50, fish: 10 } };
 export const POND = { breakCooldown: 300, wait: 15, minPlayers: 2 };
 export const BOSS = {
   name: 'SCP-5650', hp: 1000, length: 14, y: 2.5,     // swims with its body centre 2.5 m up

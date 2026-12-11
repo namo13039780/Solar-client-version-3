@@ -6,6 +6,7 @@ import { ANIM, makeSkeleton } from './anim.js';
 import { makeRifle } from './rifle.js';
 import { makePawn } from './pawn.js';
 import { makeRod, ROD_LEN } from './props.js';
+import { Whip } from './whip.js';
 
 const loader = new THREE.TextureLoader();
 export const itemTextures = {};
@@ -462,12 +463,15 @@ export class Stickman {
     else if (act === 'wear') { pose.armR = [-2.7, 0.4, -1.6]; pose.armL = [-2.7, -0.4, -1.6]; }
     else if (act === 'shave') pose.armR = [-1.5 + Math.sin(t * 40) * 0.15, 0.2, -0.6];
     else if (act === 'king') pose.armR = [-2.9, 0.2, -0.3];   // holds the King up high
+    else if (act === 'lash') { const k = 1 - Math.min(1, at / 0.5); pose.armR = k < 0.32 ? [-3.0, 0.35, -0.2] : [-1.25 + Math.min(1, (k - 0.32) / 0.3) * 0.5, 0.15, 0]; }   // whip: up and back, then crack it forward
+    else if (act === 'ignite') { const k = (2 - Math.min(2, at)) - 0.1, e = ((k % 0.6) + 0.6) % 0.6; pose.armR = e < 0.18 ? [-3.1, 0.3, -0.2] : [-0.9, 0.15, 0]; pose.legR = [0.25, 0, 0.3]; }   // three cracks on the ground
     else if (act === 'cast') { const k = 1 - Math.min(1, at / 0.8); pose.armR = [-2.9 + Math.max(0, k - 0.35) * 2.4, 0.25, 0]; }   // fishing rod: back over the shoulder, then whip forward
     else if (act === 'nuke') { pose.armR = [-3.0, 0.25, 0]; pose.armL = [-3.0, -0.25, 0]; pose.legL = [-0.3, 0.05, 0.5]; pose.legR = [0.3, -0.05, 0.3]; }
     if (dragging && !act) pose.armR = [0.7, -0.1, 0];
     if (s.sun && !act) pose.armL = { a: [0.55, 0.75, 0.25], b: [-0.95, 0.1, 0.3] };   // hand over the forehead
     if (sad && !act) { pose.armL = [0.05, 0.08, 0]; pose.armR = [0.05, -0.08, 0]; }
     if (s.gr) { pose.armR = [-Math.PI / 2 - 0.3, 0.1, 0]; pose.armL = [-Math.PI / 2 - 0.3, -0.1, 0]; }
+    if (s.bd > 0) { pose.armL = [0.12, 0.16, 0]; pose.armR = [0.12, -0.16, 0]; pose.legL = [0.02, 0.05, 0]; pose.legR = [-0.02, -0.05, 0]; }   // tied up by the whip
     if (s.gb) { pose.armL = [-2.8, 0.3, 0]; pose.armR = [-2.8, -0.3, 0]; pose.legL = [0.6, 0.1, 0.3]; pose.legR = [-0.6, -0.1, 0.3]; }
 
     this.body.getWorldQuaternion(this.bodyQ);
@@ -504,6 +508,8 @@ export class Stickman {
     this.itemSprite.material.rotation = this.item === 'sword' ? (swingK >= 0 ? 0.6 - swingK * 2.2 : 0.3) : 0;
     this.itemSprite.visible = !!this.item && this.item !== 'rifle' && !s.gr && !s.dv && !(this.item === 'mask' && s.mk > 0);
     this.holdRod(s, act, at);
+    this.holdWhip(dt, s);
+    this.showBinds(dt, s);
 
     let extra = '';
     if (drunk) extra = '🥴'; else if (buffed) extra = '💧';
@@ -535,6 +541,34 @@ export class Stickman {
     for (const d of this.rod.userData.dangle) d.visible = act !== 'cast';
   }
 
+  // the barbed whip in the right hand (its rope is simulated in world space)
+  holdWhip(dt, s) {
+    const has = this.item === 'whip' && !s.dead && !s.dv && !(s.pw > 0) && !s.gr;
+    if (has && !this.whip) this.whip = new Whip(this.scene);
+    if (!this.whip) return;
+    this.whip.show = has;
+    if (!has) { this.whip.placed = false; return; }
+    if (this.item === 'whip') this.itemSprite.visible = false;
+    this.whip.burning = s.wf > 0;
+    this.bones.hand_R.getWorldPosition(_v);
+    this.whip.update(dt, _v, this.group.rotation.y);
+  }
+
+  // tied up: coils of the whip round the body
+  showBinds(dt, s) {
+    const on = s.bd > 0 && !s.dead;
+    if (on && !this.binds) {
+      this.binds = new THREE.Group();
+      const m = new THREE.MeshLambertMaterial({ color: 0x5a3a22, emissive: 0xff5a10, emissiveIntensity: 0.6 });
+      for (const [y, r] of [[0.55, 0.3], [0.95, 0.34], [1.3, 0.32]]) {
+        const c = new THREE.Mesh(new THREE.TorusGeometry(r, 0.045, 6, 20), m);
+        c.rotation.x = Math.PI / 2 + (Math.random() - 0.5) * 0.3; c.position.y = y; this.binds.add(c);
+      }
+      this.group.add(this.binds);
+    }
+    if (this.binds) { this.binds.visible = on; if (on) this.binds.rotation.y += dt * 2; }
+  }
+
   // world position of the rod's tip (where the line of a cast starts)
   rodTip(out) {
     if (this.rod && this.rod.visible) return this.rod.localToWorld(out.set(0, ROD_LEN, 0));
@@ -546,5 +580,6 @@ export class Stickman {
     this.scene.remove(this.group);
     this.scene.remove(this.itemSprite);
     if (this.rod) this.scene.remove(this.rod);
+    if (this.whip) this.whip.dispose();
   }
 }

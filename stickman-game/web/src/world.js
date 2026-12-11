@@ -77,6 +77,7 @@ export const MAPS = [
     name: 'ลานคริสต์มาส', emoji: '🎄', sky: 0x1f3570, ground: ['#f4f8fc', '#e9f0f7'], outside: 0xc9d6e6, leaves: 'xmas',
     roof: '#f6f1ea', post: '#8b5a2b', trunk: '#5b3a1e', fog: 85, night: true, fence: 0xd94040, size: 52,
     pond: { x: 0, z: 29, r: 7.5 },
+    gifts: [[8, -22], [-30, -6], [30, -6], [-18, 18], [18, -14], [-8, 36], [36, 24], [24, 40], [40, -30], [0, -40], [-12, -20], [20, 8], [-28, 10], [6, 14]],
     hatches: [[23, 26], [-25, -1], [2, -25]],
     build() {
       const S = 1.15;   // the layout of the old school, spread out over the bigger map

@@ -1,6 +1,6 @@
 // Authoritative game logic. Runs only on the host's phone (or in solo mode).
 // Clients own their movement; the host owns HP, items, cooldowns, deaths and hazards.
-import { ITEMS, ITEM_KEYS, FIRST_ITEM, MAX_HP, PUNCH, RESPAWN_TIME, BASE_SPEED, JUMP_V, HEIGHT, MAP_TIME, VOTE_TIME, TRACTOR, ROD_T, BOSS } from './config.js';
+import { ITEMS, ITEM_KEYS, FIRST_ITEM, MAX_HP, PUNCH, RESPAWN_TIME, BASE_SPEED, JUMP_V, HEIGHT, MAP_TIME, VOTE_TIME, TRACTOR, ROD_T, BOSS, GIFTS } from './config.js';
 import { Lair } from './boss.js';
 import { AntiCheat } from './anticheat.js';
 import { stepBody, randomSpawn, groundAt, inShade, raycast, pushOutOfTractor, TREES, SHELTERS, MAPS, setMap, mapIndex, arena, inBunker, zoneAt, pond, inPond, HATCHES, BUNKER, BUNKER_EXIT, HATCH_TOP } from './world.js';
@@ -29,6 +29,7 @@ export class Server {
     this.tractor = null;
     this.spawnTractor();
     this.lair = new Lair(this);   // the frozen pond and SCP-5650
+    this.resetGifts();
   }
 
   zone(p) { return zoneAt(p.pos.x, p.pos.z); }
@@ -240,6 +241,7 @@ export class Server {
     this.fx({ k: 'map', i: pick });
     this.feed(`🗺️ เปลี่ยนแมพ: ${MAPS[pick].emoji} ${MAPS[pick].name}`);
     this.lair.reset();
+    this.resetGifts();
     for (const p of this.players.values()) {
       this.release(p); p.grabbedBy = 0; p.nuke = null; p.fight = null; p.eaten = null;
       p.pos = randomSpawn(); p.v = { x: 0, y: 0, z: 0 };
@@ -320,6 +322,7 @@ export class Server {
       case 'use': this.useItem(p, m); break;
       case 'bunker': this.useBunker(p); break;
       case 'claimRod': this.claimRod(p); break;
+      case 'openGift': this.openGift(p); break;
       case 'admin':
         // only a player who proved they hold the admin key (see admin.js) may use it; anyone
         // else sending it is trying to cheat
@@ -351,7 +354,7 @@ export class Server {
   // punch, or with the water buff: grab / throw
   attack(p) {
     const t = now();
-    if (p.dead || p.grabbedBy || p.drv || p.eaten || t < p.punchAt || t < p.stunUntil || this.pawn(p)) return;   // stunned / pawn: can't hit
+    if (p.dead || p.grabbedBy || p.drv || p.eaten || t < p.punchAt || t < p.stunUntil || this.pawn(p) || p.act === 'ignite') return;   // stunned / pawn: can't hit
     p.punchAt = t + PUNCH.cooldown;
     if (p.grabbing) { this.throwHeld(p); return; }
     const f = this.fwd(p);
@@ -368,6 +371,7 @@ export class Server {
         return;
       }
     }
+    if (p.item === 'whip') { this.lash(p); return; }
     const sword = p.item === 'sword', sw = ITEMS.sword;
     this.setAct(p, sword ? 'swing' : 'punch', sword ? 0.3 : 0.25);
     if (sword) this.fx({ k: 'swing', id: p.id });
@@ -382,6 +386,40 @@ export class Server {
     let dmg = t < p.rageUntil ? ITEMS.mask.punchDamage : PUNCH.damage;
     if (king) dmg += ITEMS.king.punchBonus;
     if (target) this.damage(target, dmg, p, king ? '♚' : t < p.rageUntil ? '😡' : '👊', { x: f.x * PUNCH.knock, y: 4, z: f.z * PUNCH.knock }, false, king);
+  }
+
+  // ---------- the barbed whip ----------
+  // a lash: the crack lands a moment after the swing starts (matches the animation and sound)
+  lash(p) {
+    const W = ITEMS.whip, t = now();
+    p.punchAt = t + W.lashCd;
+    this.setAct(p, 'lash', 0.5);
+    this.fx({ k: 'lash', id: p.id });
+    this.later(W.hitAt, () => {
+      if (p.dead || !this.players.has(p.id) || p.item !== 'whip') return;
+      if (this.zone(p) === 'reef') { if (this.lair.canHit(p, W.range, 0.4)) this.lair.hurtBoss(p, W.damage); return; }
+      const f = this.fwd(p), o = this.findTarget(p, f, W.range, 0.5);
+      if (!o) return;
+      this.damage(o, W.damage, p, '🪢', { x: f.x * 4, y: 3, z: f.z * 4 });
+      if (now() < (p.whipFireUntil || 0)) this.burn(o, p);
+    });
+  }
+
+  // a burning lash: set alight; three in a row and the whip ties them up and burns harder
+  burn(o, from) {
+    const W = ITEMS.whip, t = now();
+    if (o.dead || this.immune(o) || this.pawn(o) || this.zone(o) === 'reef') return;
+    o.burnUntil = Math.max(o.burnUntil || 0, t + W.burnTime); o.burnBy = from.id;
+    if (t - (o.whipHitAt || 0) > W.bindWindow) o.whipHits = 0;
+    o.whipHits = (o.whipHits || 0) + 1; o.whipHitAt = t;
+    if (o.whipHits >= W.bindHits) {
+      o.whipHits = 0;
+      o.boundUntil = t + W.bindTime; o.stunUntil = Math.max(o.stunUntil || 0, t + W.bindTime);
+      o.heavyUntil = t + W.heavyTime; o.burnUntil = Math.max(o.burnUntil, t + W.heavyTime);
+      this.release(o);
+      this.fx({ k: 'bound', id: o.id, by: from.id });
+      this.feed(`🪢🔥 ${from.name} มัด ${o.name} ด้วยแส้ไฟ!`);
+    }
   }
 
   // in SCP-5650's reef: punches, the sword and the water-buff grab all land on the fish
@@ -487,6 +525,16 @@ export class Server {
       }
       case 'rifle': this.shoot(p, aim); break;
       case 'king': this.chessKing(p); break;
+      case 'whip': {   // three cracks on the ground, then the whip is on fire
+        this.setAct(p, 'ignite', it.igniteTime);
+        this.fx({ k: 'ignite', id: p.id });
+        this.later(it.igniteTime, () => {
+          if (p.dead || p.item !== 'whip' || !this.players.has(p.id)) return;
+          p.whipFireUntil = now() + it.fireTime;
+          this.fx({ k: 'say', id: p.id, s: '🔥 แส้ติดไฟ!' });
+        });
+        break;
+      }
       case 'rod': this.castRod(p); break;
       case 'shrimp': {   // thrown in an arc; see tickShrimp / fishSlam
         this.setAct(p, 'throw', 0.35);
@@ -623,6 +671,37 @@ export class Server {
     if (o.item === 'nuke') this.fx({ k: 'nukeget', id: o.id });
   }
 
+  // ---------- Christmas gift boxes ----------
+  resetGifts() { this.gifts = (MAPS[mapIndex].gifts || []).map(([x, z]) => ({ x, z, open: false, back: 0 })); }
+
+  giftNear(p) {
+    let best = -1, bd = GIFTS.range;
+    this.gifts.forEach((g, i) => { const d = Math.hypot(g.x - p.pos.x, g.z - p.pos.z); if (!g.open && d < bd && p.pos.y < 2) { bd = d; best = i; } });
+    return best;
+  }
+
+  openGift(p) {
+    if (p.dead || p.drv || p.grabbedBy || p.eaten || this.pawn(p) || this.zone(p) !== 'surface') return;
+    const i = this.giftNear(p);
+    if (i < 0) return;
+    const g = this.gifts[i];
+    g.open = true; g.back = now() + GIFTS.respawn;
+    let r = Math.random(), c = 'none';
+    for (const [k, w] of GIFTS.odds) { if (r < w) { c = k; break; } r -= w; }
+    this.fx({ k: 'gift', i, c, id: p.id });
+    if (c === 'whip') {
+      if (p.grabbing) this.release(p);
+      p.item = 'whip'; p.cd.whip = 0;
+      this.send(p.id, { t: 'newItem', item: 'whip' });
+      this.feed(`🎁 ${p.name} เปิดกล่องได้ แส้หนาม!! (โอกาส 0.5%)`);
+    } else if (GIFTS.heal[c]) {
+      p.hp = Math.min(MAX_HP, p.hp + GIFTS.heal[c]);
+      if (c !== 'fish') this.setAct(p, 'eat', 0.8);
+    }
+  }
+
+  tickGifts(t) { for (const g of this.gifts) if (g.open && t >= g.back) { g.open = false; this.fx({ k: 'giftBack', i: this.gifts.indexOf(g) }); } }
+
   // ---------- the fishing rod ----------
   // a daily claim (the client counts its 2 a day; the host allows 2 per visit as well)
   claimRod(p) {
@@ -726,6 +805,7 @@ export class Server {
   kill(o, from, icon, msg) {
     if (o.drv) this.leaveTractor(o);   // the body falls out of the cab
     o.dead = true; o.deaths++; o.eaten = null;
+    o.burnUntil = 0; o.boundUntil = 0; o.heavyUntil = 0; o.whipFireUntil = 0; o.whipHits = 0;
     if (o.fight) o.fight.deaths++;     // 2 deaths in the reef and you are out
     o.respawnAt = now() + RESPAWN_TIME;
     this.release(o);
@@ -744,7 +824,7 @@ export class Server {
     const r = Math.random();
     if (r < ITEMS.nuke.chance) { if (old !== 'nuke') return 'nuke'; }
     else if (r < ITEMS.nuke.chance + ITEMS.king.chance) { if (old !== 'king') return 'king'; }
-    const choices = ITEM_KEYS.filter(k => k !== old && k !== 'nuke' && k !== 'king' && k !== 'rod' && !ITEMS[k].adminOnly);
+    const choices = ITEM_KEYS.filter(k => k !== old && k !== 'nuke' && k !== 'king' && k !== 'rod' && !ITEMS[k].adminOnly && !ITEMS[k].boxOnly);
     return choices[Math.floor(Math.random() * choices.length)];
   }
 
@@ -774,6 +854,13 @@ export class Server {
       if (p.eaten && p.bot) p.pos = { x: p.eaten.x, y: p.eaten.y + eatRise(t - p.eaten.t0), z: p.eaten.z };
       if (p.act && t >= p.actUntil) p.act = '';
       if (!p.dead && t < p.regenUntil) p.hp = Math.min(MAX_HP, p.hp + ITEMS.mask.regenPerSec * dt);
+      if (!p.dead && t < (p.burnUntil || 0)) {   // on fire (whip): water puts it out, grapes / pawns don't burn
+        if (this.zone(p) === 'reef') p.burnUntil = 0;
+        else if (!this.immune(p) && !this.pawn(p)) {
+          p.hp -= (t < (p.heavyUntil || 0) ? ITEMS.whip.heavyDps : ITEMS.whip.burnDps) * dt;
+          if (p.hp <= 0) { p.hp = 0; this.kill(p, this.players.get(p.burnBy) || null, '🔥', `${p.name} ถูกเผาด้วยแส้ไฟ 🔥`); }
+        }
+      }
       if (p.item === 'clipper' && !p.dead && !p.grabbedBy && (p.cd.clipper || 0) <= t && this.zone(p) !== 'reef') {
         for (const o of this.players.values()) {
           if (o !== p && this.canShave(o) && Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z) < ITEMS.clipper.range && Math.abs(o.pos.y - p.pos.y) < 1.5) { this.shave(p, o); break; }
@@ -808,6 +895,7 @@ export class Server {
     }
     this.tickTnt(dt);
     this.tickShrimp(dt, t);
+    this.tickGifts(t);
     this.tickBus(dt);
     this.tickTractor(dt);
     this.lair.tick(dt);
@@ -961,6 +1049,12 @@ export class Server {
       if (!ai.pondSpot) ai.pondSpot = [P.x + (Math.random() - 0.5) * 4, P.z + (Math.random() - 0.5) * 4];
       const dx = ai.pondSpot[0] - p.pos.x, dz = ai.pondSpot[1] - p.pos.z, d = Math.hypot(dx, dz);
       if (d > 0.8) { p.ry = Math.atan2(dx, dz); mx = Math.sin(p.ry); mz = Math.cos(p.ry); }
+    } else if (zone === 'surface' && p.hp < 60 && !danger && t >= p.actUntil && !(t < p.stunUntil) && this.gifts.some((g) => !g.open && Math.hypot(g.x - p.pos.x, g.z - p.pos.z) < 15)) {
+      // hurt bots look for a gift box (maybe there is food inside)
+      if (this.giftNear(p) >= 0) { this.openGift(p); return; }
+      let gx = 0, gz = 0, gd = Infinity;
+      for (const g of this.gifts) { const d = Math.hypot(g.x - p.pos.x, g.z - p.pos.z); if (!g.open && d < gd) { gd = d; gx = g.x; gz = g.z; } }
+      p.ry = Math.atan2(gx - p.pos.x, gz - p.pos.z); mx = Math.sin(p.ry); mz = Math.cos(p.ry);
     } else if (goal && t >= p.actUntil && !(t < p.stunUntil)) {
       if (under ? Math.hypot(p.pos.x - goal[0], p.pos.z - goal[1]) < 2 : this.hatchAt(p) >= 0) { this.useBunker(p); return; }
       p.ry = Math.atan2(goal[0] - p.pos.x, goal[1] - p.pos.z);
@@ -976,11 +1070,11 @@ export class Server {
       if (t > ai.next) { ai.next = t + 1 + Math.random() * 2; ai.dir = (Math.random() - 0.5) * 1.2; }
       const ry = bd > 3 ? want + ai.dir * Math.min(1, bd / 15) : want;
       p.ry = ry;
-      if (bd > 1.4) { mx = Math.sin(ry); mz = Math.cos(ry); }
+      if (bd > (p.item === 'whip' ? 3.2 : 1.4)) { mx = Math.sin(ry); mz = Math.cos(ry); }   // whips keep their distance
       const ready = (p.cd[p.item] || 0) <= t;
       const immune = t < target.drunkUntil;
       if (p.grabbing && t - p.grabAt > 0.8) this.attack(p);
-      else if (!immune && bd < (buffed ? 6 : 1.8) && Math.random() < dt * 3) this.attack(p);
+      else if (!immune && bd < (buffed ? 6 : p.item === 'whip' ? ITEMS.whip.range - 0.3 : 1.8) && Math.random() < dt * 3) this.attack(p);
       if (ready && Math.random() < dt * 1.5) {
         if (p.item === 'tnt' && bd < 3.5) this.useItem(p);
         else if (p.item === 'phone' && bd > 8 && bd < 16) { p.ry = want; this.useItem(p); }
@@ -990,6 +1084,7 @@ export class Server {
         else if (p.item === 'nuke' && Math.random() < 0.1) this.useItem(p);
         else if (p.item === 'king' && bd < 12) this.useItem(p);
         else if (p.item === 'rod' && Math.random() < 0.15) this.useItem(p);
+        else if (p.item === 'whip' && bd < 9 && !(t < (p.whipFireUntil || 0))) this.useItem(p);
         else if (p.item === 'rifle' && bd > 4) {   // aim at the chest, with a human-ish error
           const e = 0.04 + Math.min(0.08, bd / 600);
           const tx = target.pos.x - p.pos.x + (Math.random() - 0.5) * bd * e * 2;
@@ -1036,7 +1131,7 @@ export class Server {
         rg: Math.max(0, p.rageUntil - t), rr: Math.max(0, p.regenUntil - t),
         hs: p.hair, sh: Math.max(0, p.shameUntil - t), sun: p.inSun && t < p.shameUntil ? 1 : 0,
         gb: p.grabbedBy || 0, gr: p.grabbing || 0, k: p.kills, d: p.deaths,
-        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, pw: +Math.max(0, (p.pawnUntil || 0) - t).toFixed(1), kg: +Math.max(0, (p.kingUntil || 0) - t).toFixed(1), dv: p.drv ? 1 : 0, lv: p.fight ? Math.max(0, BOSS.lives - p.fight.deaths) : 0, nc: p.noCd ? 1 : 0, ea: p.eaten ? 1 : 0, sn: +Math.max(0, (p.stunUntil || 0) - t).toFixed(2), wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
+        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, pw: +Math.max(0, (p.pawnUntil || 0) - t).toFixed(1), kg: +Math.max(0, (p.kingUntil || 0) - t).toFixed(1), dv: p.drv ? 1 : 0, lv: p.fight ? Math.max(0, BOSS.lives - p.fight.deaths) : 0, nc: p.noCd ? 1 : 0, bn: +Math.max(0, (p.burnUntil || 0) - t).toFixed(1), bh: t < (p.heavyUntil || 0) ? 1 : 0, bd: +Math.max(0, (p.boundUntil || 0) - t).toFixed(1), wf: +Math.max(0, (p.whipFireUntil || 0) - t).toFixed(1), ea: p.eaten ? 1 : 0, sn: +Math.max(0, (p.stunUntil || 0) - t).toFixed(2), wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
       });
     }
     this.send(null, {
@@ -1048,6 +1143,7 @@ export class Server {
       },
       vote: this.voting ? this.voteCounts() : null,
       ...this.lair.snap(t),
+      gf: this.gifts.map((g) => (g.open ? 1 : 0)).join(''),
     });
   }
 }

@@ -10,7 +10,7 @@ mkdirSync('dist', { recursive: true });
 await esbuild.build({
   entryPoints: ['web/src/main.js'],
   bundle: true,
-  minify: true,
+  minify: !process.env.NOMIN,
   format: 'iife',
   target: ['chrome80', 'safari14'],
   outfile: 'dist/game.js',

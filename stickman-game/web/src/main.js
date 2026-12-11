@@ -1,18 +1,19 @@
 // Client: menu, input (touch + keyboard), local movement, rendering and HUD.
 import * as THREE from 'three';
-import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA, VOTE_TIME, HEIGHT, VERSION, RELEASE_API, TRACTOR, BOSS, POND } from './config.js';
+import { ITEMS, COLORS, BASE_SPEED, JUMP_V, ARENA, VOTE_TIME, HEIGHT, VERSION, RELEASE_API, TRACTOR, BOSS, POND, GIFTS } from './config.js';
 import { BOXES, TREES, DECOR, MAPS, setMap, mapIndex, stepBody, raycast, surfaceColor, pushOutOfTractor, groundAt, inBunker, HATCHES, BUNKER, BUNKER_EXIT, HATCH_TOP, zoneAt, pond, inPond, PROPS, arena } from './world.js';
 import { makeNightSky } from './sky.js';
 import { LairView } from './lairView.js';
 import { pushOutOfFish } from './boss.js';
 import { makeProp, giftMaterial, bow, xmasPine, blink, makeRod } from './props.js';
+import { LASH, IGNITE, WHIP_SOUND_CRACK } from './whip.js';
 import { rodUnlocked } from './net.js';
 import { adminKey, checkKey } from './admin.js';
 import { makeTractor } from './tractor.js';
 import { makeRifle } from './rifle.js';
 import { nukeHeight, eatRise } from './server.js';
 import { Stickman, itemTextures } from './stickman.js';
-import { Effects, sfx, unlockAudio, engineSound } from './fx.js';
+import { Effects, sfx, unlockAudio, engineSound, FX_TEX } from './fx.js';
 import { HostNet, ClientNet } from './net.js';
 
 const $ = (id) => document.getElementById(id);
@@ -313,6 +314,17 @@ class Game {
       }
     }
     this.lair?.buildPond(sg);
+    // Christmas gift boxes to open (the host says which are open in every snapshot)
+    this.giftObjs = (m.gifts || []).map(([gx, gz], k) => {
+      const cols = [['#d62d2d', '#ffd54a'], ['#2f9e4f', '#ffffff'], ['#3d6fd8', '#ffd54a'], ['#b04ad6', '#ffffff'], ['#f2b632', '#d62d2d']][k % 5];
+      const o = new THREE.Group(); o.position.set(gx, 0, gz); o.rotation.y = k * 0.7;
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.8, 0.9), giftMaterial(cols[0], cols[1])); box.position.y = 0.4; box.castShadow = true; o.add(box);
+      const bw = bow(cols[1], 0.9); bw.position.y = 0.8; o.add(bw);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: FX_TEX.star, color: 0xfff2a0, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
+      sp.scale.setScalar(0.5); sp.position.y = 1.3; o.add(sp); o.userData.spark = sp;
+      sg.add(o);
+      return o;
+    });
   }
 
   // ---------- input ----------
@@ -431,6 +443,7 @@ class Game {
   toggleCar() {
     if (!this.net || !this.me || this.me.dead) return;
     if (!this.driving && this.nearHatch()) { unlockAudio(); this.sendState(); this.net.send({ t: 'bunker' }); return; }
+    if (!this.driving && this.nearGift()) { unlockAudio(); this.sendState(); this.net.send({ t: 'openGift' }); return; }
     if (!this.driving && !this.nearTractor()) return;
     unlockAudio();
     this.sendState();
@@ -461,7 +474,7 @@ class Game {
     if (kind === 'use' && this.me.it === 'rifle') { this.fireRifle(); return; }
     this.net.send({ t: kind });
     const swordSwing = this.me.it === 'sword';
-    if (kind === 'atk' || swordSwing) { if (swordSwing) sfx.sword(1); else sfx.punch(); this.punchT = 0.25; }
+    if ((kind === 'atk' || swordSwing) && this.me.it !== 'whip') { if (swordSwing) sfx.sword(1); else sfx.punch(); this.punchT = 0.25; }   // the whip has its own sound
     if (kind === 'use' && this.me) {
       const ready = this.me.cd <= 0;
       if (ready && this.me.it === 'phone') sfx.ring();
@@ -561,7 +574,7 @@ class Game {
         this.mapTime = m.mt; this.vote = m.vote;
         this.applySnap(m.ps);
         this.trS = m.tr || null;
-        this.pd = m.pd || null; this.bs = m.bs || null;
+        this.pd = m.pd || null; this.bs = m.bs || null; this.gf = m.gf || '';
         break;
       case 'veh':
         this.driving = !!m.on;
@@ -638,6 +651,19 @@ class Game {
         break;
       }
       case 'tractorHit': this.fx.crash(m.p, cam); break;
+      case 'lash': case 'ignite': {   // the whip: start its animation and line the cracks up with the sound
+        pl?.sm.whip?.play(m.k);
+        const vol = pl ? Math.max(0.12, 1 - cam.distanceTo(pl.pos) / 35) : 0.5;
+        const cracks = m.k === 'lash' ? [LASH.crack] : [0, 1, 2].map((n) => IGNITE.start + n * IGNITE.each + IGNITE.crack);
+        for (const c of cracks) setTimeout(() => sfx.whip(vol), Math.max(0, c - WHIP_SOUND_CRACK) * 1000);
+        break;
+      }
+      case 'bound':
+        if (head) this.fx.floatText(head, '🪢🔥 โดนแส้มัด!', '#ff9a3a');
+        if (m.id === this.localId) this.showCenter('🪢🔥 โดนแส้มัด! ขยับไม่ได้', 2);
+        break;
+      case 'gift': this.openGiftFx(m); break;
+      case 'giftBack': { const o = this.giftObjs?.[m.i]; if (o) this.fx.puff([o.position.x, 0, o.position.z], 0xffe28a); break; }
       case 'hatch': {
         const d = Math.min(cam.distanceTo(new THREE.Vector3(...m.p)), pl ? cam.distanceTo(pl.pos) : 99);
         if (m.id === this.localId || d < 25) sfx.hatch(m.id === this.localId ? 1 : Math.max(0.1, 1 - d / 25));
@@ -758,6 +784,11 @@ class Game {
     this.updateTractor(dt);
     this.updatePlayers(dt);
     this.lair.update(dt, this.time, this.zone);
+    if (this.giftObjs) this.giftObjs.forEach((o, i) => {   // closed boxes bob and twinkle
+      o.visible = (this.gf || '')[i] !== '1';
+      o.children[0].position.y = 0.4 + Math.sin(this.time * 2 + i) * 0.04;
+      o.userData.spark.material.opacity = 0.4 + 0.4 * Math.sin(this.time * 4 + i * 1.7);
+    });
     if (this.nightSky) {
       this.nightSky.visible = this.night && this.zone === 'surface';
       if (this.nightSky.visible) this.nightSky.userData.update(this.time, this.camera, this.renderer.getPixelRatio());
@@ -950,8 +981,62 @@ class Game {
       pl.camo = (pl.camo || 0) + ((pl.still > ITEMS.rifle.camoDelay ? 1 : 0) - (pl.camo || 0)) * Math.min(1, dt * 3);
       if (pl.camo > 0.01) { st.camo = pl.camo; st.camoColor = surfaceColor(pl.pos.x, pl.pos.y, pl.pos.z); }
       pl.sm.update(dt, st, !isMe);
-      if (!isMe && zoneAt(pl.pos.x, pl.pos.z) !== myZone) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; if (pl.sm.rod) pl.sm.rod.visible = false; }   // other side of the bunker walls / under the ice
+      this.whipFx(pl, st, isMe);
+      if (!isMe && zoneAt(pl.pos.x, pl.pos.z) !== myZone) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; if (pl.sm.rod) pl.sm.rod.visible = false; if (pl.sm.whip) pl.sm.whip.show = false; }   // other side of the bunker walls / under the ice
       if (isMe && (this.fps || this.scoped) && !s.dead && !this.driving) { pl.sm.group.visible = false; pl.sm.itemSprite.visible = false; if (pl.sm.rod) pl.sm.rod.visible = false; }   // first person: only the hand-held one
+    }
+  }
+
+  // a gift box opens: the box bursts into confetti and what was inside pops out
+  openGiftFx(m) {
+    const o = this.giftObjs?.[m.i];
+    if (!o) return;
+    const at = o.position.clone(); at.y += 0.6;
+    o.visible = false;
+    this.fx.burst(at, 30, { tex: 'star', speed: [3, 7], life: [0.6, 1.1], size: [0.35, 0.1], color: [[0xff4d4d, 0xffd23f, 0x4dff7a, 0x3fa9ff, 0xff6ad5][Math.floor(Math.random() * 5)], 0xffffff], add: true, gravity: 6, up: 0.6 });
+    this.fx.puff([at.x, 0, at.z], 0xfff0c0);
+    const label = { none: '💨 ว่างเปล่า...', burger: `🍔 เบอร์เกอร์ +${GIFTS.heal.burger}`, pizza: `🍕 พิซซ่า +${GIFTS.heal.pizza}`, fish: `🐟 ปลาสด +${GIFTS.heal.fish}`, whip: '🪢 แส้หนาม!!' }[m.c];
+    this.fx.floatText(at.clone().setY(at.y + 1.4), label, m.c === 'whip' ? '#ffb340' : m.c === 'none' ? '#cccccc' : '#7dff7a');
+    if (m.c === 'fish') this.lair.smallFish(o.position);
+    if (m.c === 'whip') { this.fx.light(at, 0xffb040, 8, 0.6); sfx.fanfare(); }
+    else sfx.pop?.();
+    if (m.id === this.localId && m.c === 'whip') this.showCenter('🎁 ได้แส้หนาม! (0.5%)\nปุ่มต่อย = ฟาด • ปุ่มไอเทม = ฟาดพื้นให้ไฟลุก', 4);
+  }
+
+  nearGift() {
+    const me = this.me, b = this.body.p;
+    if (!me || me.dead || me.pw > 0 || !this.giftObjs || this.zone !== 'surface') return false;
+    return this.giftObjs.some((o) => o.visible && Math.hypot(o.position.x - b.x, o.position.z - b.z) < GIFTS.range - 0.2 && b.y < 2);
+  }
+
+  // fire on burning people, flames along a burning whip, and the whip's cracks
+  whipFx(pl, st, isMe) {
+    const fx = this.fx, vis = pl.sm.group.visible || isMe;
+    if (st.bn > 0 && !st.dead && vis && zoneAt(pl.pos.x, pl.pos.z) === this.zone) {
+      const n = st.bh ? 3 : 1;
+      for (let i = 0; i < n; i++) {
+        const at = new THREE.Vector3(pl.pos.x + (Math.random() - 0.5) * 0.5, pl.pos.y + 0.2 + Math.random() * 1.5, pl.pos.z + (Math.random() - 0.5) * 0.5);
+        fx.spawn({ pos: at, vel: new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.8 + Math.random() * 1.5, (Math.random() - 0.5) * 0.6), life: 0.45 + Math.random() * 0.25, size: [st.bh ? 0.9 : 0.6, 0.1], color: [0xffe08a, 0xff2a00], add: true });
+      }
+      if (Math.random() < (st.bh ? 0.25 : 0.08)) fx.spawn({ tex: 'smoke', pos: new THREE.Vector3(pl.pos.x, pl.pos.y + 1.6, pl.pos.z), vel: new THREE.Vector3(0, 1.5, 0), life: 1, size: [0.6, 1.6], color: 0x555555, opacity: [0.5, 0] });
+    }
+    const w = pl.sm.whip;
+    if (!w || !w.ready) return;
+    if (!w.onCrack) {
+      w.onCrack = (tip, n) => {
+        if (!w.visible) return;
+        const p = tip.clone(), fire = w.fire > 0.5 || (w.act === 'ignite' && n === 2);
+        fx.burst(p, 8, { tex: 'star', speed: [2, 6], life: [0.15, 0.3], size: [0.4, 0.05], color: [0xffffff, fire ? 0xff7a1a : 0xd8e8ff], add: true });
+        fx.flare(p, fire ? 0xffa040 : 0xffffff, 1.2, 0.1);
+        if (w.act === 'ignite') {   // cracking the ground: a ring of snow, and on the last one the whip catches fire
+          fx.groundRing(p, n === 2 ? 0xffa040 : 0xffffff, 2.2, 0.4, 0.2, 0.8);
+          fx.burst(p.clone().setY(p.y + 0.2), 6, { tex: 'smoke', speed: [1, 3], life: [0.5, 0.8], size: [0.6, 1.5], color: 0xeef3fa, opacity: [0.7, 0], drag: 2, up: 0.3 });
+          if (n === 2) { for (let i = 0; i < 20; i++) fx.spawn({ pos: w.randomPoint(new THREE.Vector3()), vel: new THREE.Vector3(0, 2.5, 0), life: 0.6, size: [0.8, 0.1], color: [0xffe08a, 0xff3000], add: true }); fx.light(p, 0xff7a20, 6, 0.4); }
+        }
+      };
+    }
+    if (w.fire > 0.05 && w.visible) {   // flames along the burning lash
+      for (let i = 0; i < 2; i++) fx.spawn({ pos: w.randomPoint(new THREE.Vector3()), vel: new THREE.Vector3((Math.random() - 0.5) * 0.4, 1.2 + Math.random(), (Math.random() - 0.5) * 0.4), life: 0.35, size: [0.4 * w.fire, 0.05], color: [0xffe08a, 0xff2a00], add: true });
     }
   }
 
@@ -996,7 +1081,7 @@ class Game {
       this.vmRod.rotation.set(tilt, 0, -0.15);
       for (const d of this.vmRod.userData.dangle) d.visible = me.act !== 'cast';
     }
-    this.vmItem.visible = !rifle && !rod && !(me.it === 'mask' && me.mk > 0) && !me.gr;
+    this.vmItem.visible = !rifle && !rod && me.it !== 'whip' && !(me.it === 'mask' && me.mk > 0) && !me.gr;
     this.vmItem.material.rotation = me.it === 'sword' ? (this.punchT > 0 ? -0.6 + (0.25 - this.punchT) * 8 : 0.5) : 0;
     this.vmArmMat.color.set(me.rg > 0 ? 0x111111 : (this.players.get(this.localId)?.s.c || '#fff'));
     this.vmArm.scale.y = me.wb > 0 ? 1.8 : 1;
@@ -1087,6 +1172,9 @@ class Game {
     if (me.kg > 0) buffs.push(`♚ King • ต่อยเบี้ยแรงขึ้น +${ITEMS.king.punchBonus} • ${Math.ceil(me.kg)}s`);
     if (inBunker(this.body.p.x, this.body.p.z) && !me.dead) buffs.push('☢️ อยู่ในบังเกอร์ • นิวเคลียร์ทำอะไรไม่ได้');
     if (this.eatAnim) buffs.push('🐟 โดนปลายักษ์คาบ!');
+    if (me.wf > 0) buffs.push(`🔥 แส้ติดไฟ • ตีติดไฟ • ${Math.ceil(me.wf)}s`);
+    if (me.bd > 0) buffs.push(`🪢 โดนแส้มัด! • ${me.bd.toFixed(1)}s`);
+    else if (me.bn > 0) buffs.push(me.bh ? '🔥🔥 ไฟไหม้หนัก!' : '🔥 ไฟไหม้!');
     const P = pond(), pd = this.pd;
     if (P && pd && pd[0] && inPond(this.body.p.x, this.body.p.z) && !me.dead) {
       buffs.push(me.it === 'nuke' ? '☢️ ถือนิวเคลียร์ลงน้ำวนไม่ได้' : pd[3] > 0 ? `🌀 ดำลงไปสู้บอสใน ${Math.ceil(pd[3])} วิ (มีคนเพิ่มจะนับใหม่)` : `🌀 รอเพื่อนอีกคน (${pd[2]}/${POND.minPlayers})`);
@@ -1125,17 +1213,18 @@ class Game {
     if (this.lastItem !== me.it) { $('itemImg').src = it.img; $('itemName').textContent = it.name; this.lastItem = me.it; }
     $('itemCd').style.display = me.cd > 0 ? 'flex' : 'none';
     $('itemCd').textContent = me.cd > 0 ? Math.ceil(me.cd) : '';
-    $('bAtk').textContent = me.gr ? '🤾' : me.wb > 0 ? '✊' : me.it === 'sword' ? '🗡️' : '👊';
+    $('bAtk').textContent = me.gr ? '🤾' : me.wb > 0 ? '✊' : me.it === 'sword' ? '🗡️' : me.it === 'whip' ? '🪢' : '👊';
     const rifle = this.hasRifle();
     document.body.classList.toggle('rifle', rifle);
     const hatch = !this.driving && this.nearHatch();
-    const near = hatch || (!this.driving && this.nearTractor());
+    const gift = !this.driving && !hatch && this.nearGift();
+    const near = hatch || gift || (!this.driving && this.nearTractor());
     document.body.classList.toggle('drive', this.driving);
     document.body.classList.toggle('pawn', me.pw > 0 && !me.dead);
     document.body.classList.toggle('nearCar', !!near);
     document.body.classList.toggle('nearHatch', !!hatch);
-    const carTxt = (isPC ? 'G ' : '') + (hatch === 'down' ? '⬇️ ลงบังเกอร์' : hatch === 'up' ? '⬆️ ขึ้นข้างบน' : this.driving ? 'ลงรถ' : 'ขึ้นรถ');
-    if (carTxt !== this.lastCarTxt) { $('bCar').querySelector('span').textContent = carTxt; $('bCar').firstChild.textContent = hatch ? '☢️' : '🚜'; this.lastCarTxt = carTxt; }
+    const carTxt = (isPC ? 'G ' : '') + (hatch === 'down' ? '⬇️ ลงบังเกอร์' : hatch === 'up' ? '⬆️ ขึ้นข้างบน' : gift ? 'เปิดกล่อง' : this.driving ? 'ลงรถ' : 'ขึ้นรถ');
+    if (carTxt !== this.lastCarTxt) { $('bCar').querySelector('span').textContent = carTxt; $('bCar').firstChild.textContent = hatch ? '☢️' : gift ? '🎁' : '🚜'; this.lastCarTxt = carTxt; }
     $('bScope').classList.toggle('on', this.scoped);
     $('bCrouch').classList.toggle('on', this.crouch);
     $('scope').classList.toggle('hidden', !this.scoped);
