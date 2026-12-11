@@ -302,6 +302,21 @@ public class OverlayService extends Service implements BoardView.Listener {
     private int frameW, frameH;
     private boolean detecting;
     private final Runnable finishRunnable = this::finishCapture;
+    private int frameCount, blackCount;
+    private long lastConvert;
+    private View ticker;
+    private boolean tickOn;
+    // Some phones only send a new screenshot frame when something on screen changes,
+    // and the very first frame is often black. A 2px dot that flickers keeps frames coming.
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            if (ticker == null) return;
+            tickOn = !tickOn;
+            ticker.setBackgroundColor(tickOn ? 0x03000000 : 0x02000000);
+            handler.postDelayed(this, 60);
+        }
+    };
 
     private void requestDetect() {
         if (detecting) return;
@@ -345,12 +360,21 @@ public class OverlayService extends Service implements BoardView.Listener {
             frameW = dm.widthPixels;
             frameH = dm.heightPixels;
             frame = null;
+            frameCount = blackCount = 0;
+            lastConvert = 0;
             reader = ImageReader.newInstance(frameW, frameH, PixelFormat.RGBA_8888, 2);
             reader.setOnImageAvailableListener(r -> {
                 Image img = null;
                 try {
                     img = r.acquireLatestImage();
-                    if (img != null) frame = toPixels(img);
+                    long now = android.os.SystemClock.uptimeMillis();
+                    if (img != null && now - lastConvert > 150) {
+                        lastConvert = now;
+                        int[] pxs = toPixels(img);
+                        frameCount++;
+                        if (isMostlyBlack(pxs)) blackCount++;
+                        else frame = pxs;
+                    }
                 } catch (Exception ignored) {
                 } finally {
                     if (img != null) img.close();
@@ -358,7 +382,8 @@ public class OverlayService extends Service implements BoardView.Listener {
             }, handler);
             vdisplay = projection.createVirtualDisplay("chess-detect", frameW, frameH, dm.densityDpi,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, handler);
-            handler.postDelayed(finishRunnable, 1000);
+            startTicker();
+            handler.postDelayed(finishRunnable, 1800);
         } catch (Exception e) {
             toast("จับภาพหน้าจอไม่สำเร็จ: " + e.getMessage());
             endCapture();
@@ -386,26 +411,45 @@ public class OverlayService extends Service implements BoardView.Listener {
         return out;
     }
 
+    private void startTicker() {
+        ticker = new View(this);
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(2, 2, overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        try { wm.addView(ticker, lp); } catch (Exception e) { ticker = null; return; }
+        handler.post(tick);
+    }
+
+    private void stopTicker() {
+        handler.removeCallbacks(tick);
+        if (ticker != null) {
+            try { wm.removeView(ticker); } catch (Exception ignored) { }
+            ticker = null;
+        }
+    }
+
     private void finishCapture() {
         final int[] px = frame;
         final int w = frameW, h = frameH;
+        final int frames = frameCount, blacks = blackCount;
         endCapture();
         if (px == null) {
-            toast("ไม่ได้ภาพหน้าจอ ลองใหม่อีกครั้ง");
+            if (frames == 0) toast("ไม่ได้ภาพหน้าจอเลย ลองใหม่อีกครั้ง");
+            else toast("ได้ภาพหน้าจอเป็นสีดำทั้งหมด (" + blacks + " ภาพ) แอปที่เปิดอยู่อาจห้ามจับภาพหน้าจอ ให้ลากกรอบเองแทน");
+            setMode(BoardView.CALIB);
             return;
         }
         new Thread(() -> {
             int[] r = null;
             try { r = BoardDetector.detect(px, w, h); } catch (Exception ignored) { }
             final int[] res = r;
-            final boolean black = isMostlyBlack(px);
             final String saved = res == null ? saveDebugImage(px, w, h) : null;
             handler.post(() -> {
                 if (board == null) return;
                 if (res == null) {
-                    String msg = black
-                            ? "ภาพหน้าจอที่ได้เป็นสีดำ แอปที่เปิดอยู่อาจห้ามจับภาพหน้าจอ ให้ลากกรอบเองแทน"
-                            : "หากระดานไม่เจอ ลากกรอบเองได้";
+                    String msg = "หากระดานไม่เจอ ลากกรอบเองได้";
                     if (saved != null) msg += "\nบันทึกภาพไว้ที่ " + saved + " ส่งภาพนี้ให้ผู้พัฒนาได้";
                     toast(msg);
                 } else {
@@ -451,6 +495,7 @@ public class OverlayService extends Service implements BoardView.Listener {
 
     private void endCapture() {
         handler.removeCallbacks(finishRunnable);
+        stopTicker();
         try { if (vdisplay != null) vdisplay.release(); } catch (Exception ignored) { }
         try { if (reader != null) reader.close(); } catch (Exception ignored) { }
         try { if (projection != null) projection.stop(); } catch (Exception ignored) { }
