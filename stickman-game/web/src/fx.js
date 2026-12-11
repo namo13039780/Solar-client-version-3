@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { itemTextures } from './stickman.js';
 import { groundAt } from './world.js';
+import { fatLine, setLine } from './fatline.js';
 import { swordSound, nukeSiren, rifleShot, rifleReload, tractorEngine, teleportSound, whipSnap, electricSound, ENGINE_LOOP } from './config.js';
 
 // ---------- tiny synth (no audio files needed) ----------
@@ -277,30 +278,33 @@ export class Effects {
     this.flashPower = power; this.flashLeft = this.flashMax = life;
   }
 
-  // a lightning bolt between two points: jagged, flickering, blue-white
+  // a lightning bolt between two points: a jagged white-hot core in a blue glow, with a forked
+  // branch, re-jagged every frame so it crackles
   bolt(a, b, life = 0.3) {
-    const n = 10, mk = (color, jit) => {
+    const n = 14, len = a.distanceTo(b), jit = Math.min(1.1, len * 0.16);
+    const glow = fatLine(n, 0x2f8cff, 9, 0.5), core = fatLine(n, 0xf2fbff, 2.6, 1), fork = fatLine(6, 0x9fdcff, 2, 0.8);
+    const g = new THREE.Group(); g.add(glow, core, fork);
+    const zig = () => {
       const pts = [];
-      for (let i = 0; i <= n; i++) {
-        const p = a.clone().lerp(b, i / n);
-        if (i && i < n) p.add(new THREE.Vector3((Math.random() - 0.5) * jit, (Math.random() - 0.5) * jit, (Math.random() - 0.5) * jit));
+      for (let i = 0; i < n; i++) {
+        const p = a.clone().lerp(b, i / (n - 1));
+        if (i && i < n - 1) p.add(new THREE.Vector3((Math.random() - 0.5) * jit, (Math.random() - 0.5) * jit, (Math.random() - 0.5) * jit));
         pts.push(p);
       }
-      return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      setLine(glow, pts); setLine(core, pts);
+      const from = pts[3 + (Math.random() * (n - 6) | 0)], dir = b.clone().sub(a).normalize(), fp = [from.clone()];
+      for (let i = 1; i < 6; i++) fp.push(fp[i - 1].clone().addScaledVector(dir, len * 0.06).add(new THREE.Vector3((Math.random() - 0.5) * jit, (Math.random() - 0.5) * jit, (Math.random() - 0.5) * jit)));
+      setLine(fork, fp);
     };
-    const g = new THREE.Group(); g.userData.own = true;
-    const jit = Math.min(1.2, a.distanceTo(b) * 0.18);
-    g.add(mk(0xffffff, jit), mk(0x7fd8ff, jit * 1.4), mk(0x4aa8ff, jit * 1.8));
+    zig();
     this.add(g, life, (o, k) => {
-      for (const l of o.children) {   // re-jag every frame so it crackles
-        const arr = l.geometry.attributes.position.array;
-        for (let i = 1; i < n; i++) { const p = a.clone().lerp(b, i / n); arr[i * 3] = p.x + (Math.random() - 0.5) * jit; arr[i * 3 + 1] = p.y + (Math.random() - 0.5) * jit; arr[i * 3 + 2] = p.z + (Math.random() - 0.5) * jit; }
-        l.geometry.attributes.position.needsUpdate = true;
-        l.material.opacity = (1 - k) * (Math.random() < 0.25 ? 0.3 : 1);
-      }
+      zig();
+      const f = (1 - k) * (Math.random() < 0.25 ? 0.25 : 1);
+      glow.material.opacity = 0.5 * f; core.material.opacity = f; fork.material.opacity = 0.8 * f;
+      if (k >= 0.999) for (const l of o.children) l.userData.dispose();
     });
-    this.burst(b, 8, { tex: 'star', speed: [2, 5], life: [0.15, 0.3], size: [0.4, 0.05], color: [0xffffff, 0x6fd8ff], add: true });
-    this.flare(b, 0x9fe4ff, 1.6, 0.15);
+    this.burst(b, 10, { tex: 'star', speed: [2, 6], life: [0.15, 0.35], size: [0.45, 0.05], color: [0xffffff, 0x6fd8ff], add: true });
+    this.flare(b, 0x9fe4ff, 2, 0.15);
   }
 
   // a big bright glow that pops and fades

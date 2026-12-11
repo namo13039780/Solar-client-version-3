@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import whipGlb from '../assets/whip.glb';
 import { groundAt } from './world.js';
+import { fatLine, setLine } from './fatline.js';
 
 // the model lies along x: the handle's butt at +BUTT, the tip at -TIP; cross-section round (y, z+1)
 const BUTT = 1.71, TIP = -1.79, LEN = BUTT - TIP, CY = -0.013, CZ = -1.0;
@@ -55,6 +56,16 @@ function prepare(geo) {
 }
 
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
+const ARC_N = 34;                    // points per electric arc
+let knotTex = null;
+function knotTexture() {             // a hot white dot with a blue halo
+  if (knotTex) return knotTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.15, 'rgba(200,240,255,0.9)'); g.addColorStop(0.45, 'rgba(70,160,255,0.35)'); g.addColorStop(1, 'rgba(40,120,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  knotTex = new THREE.CanvasTexture(c); return knotTex;
+}
 
 export class Whip {
   constructor(scene) {
@@ -84,13 +95,61 @@ export class Whip {
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.frustumCulled = false; this.mesh.castShadow = true;
     this.mesh.visible = this.visible ?? true;
+    // electricity: three crackling arcs wrapped round the lash (a white core + blue glow each),
+    // and glowing knots of light that jump about along it
+    this.arcs = new THREE.Group(); this.arcs.visible = false;
+    this.arcLines = [];
+    for (let k = 0; k < 3; k++) {
+      const glow = fatLine(ARC_N, 0x3aa0ff, 7, 0.45), core = fatLine(ARC_N, 0xeaf8ff, 2.2, 0.95);
+      this.arcs.add(glow, core); this.arcLines.push([glow, core]);
+    }
+    this.knots = [];
+    for (let k = 0; k < 4; k++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: knotTexture(), color: 0x8fdcff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      this.arcs.add(s); this.knots.push(s);
+    }
+    this.scene.add(this.arcs);
     this.scene.add(this.mesh);
     this.ready = true;
   }
 
-  set show(v) { this.visible = v; if (this.mesh) this.mesh.visible = v; }
+  set show(v) { this.visible = v; if (this.mesh) this.mesh.visible = v; if (this.arcs && !v) this.arcs.visible = false; }
 
-  dispose() { if (this.mesh) { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); } }
+  dispose() {
+    if (this.mesh) { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); }
+    if (this.arcs) { this.scene.remove(this.arcs); for (const [a, b] of this.arcLines) { a.userData.dispose(); b.userData.dispose(); } }
+  }
+
+  // the electric arcs: points along the lash pushed out sideways at random, redrawn every
+  // couple of frames so they crackle; the whip itself keeps its own look
+  updateArcs() {
+    const on = this.elec > 0.05 && this.visible !== false;
+    this.arcs.visible = on;
+    if (!on) return;
+    this.arcFrame = (this.arcFrame || 0) + 1;
+    const P = this.pts, Nn = this.Nn, B = this.B, fade = this.elec;
+    if (this.arcFrame % 2 === 0) {
+      for (let k = 0; k < this.arcLines.length; k++) {
+        const pts = [], ph = Math.random() * 6.28, twist = 2 + Math.random() * 3;
+        for (let j = 0; j < ARC_N; j++) {
+          const t = HANDLE + (j / (ARC_N - 1)) * (N - 1 - HANDLE), i = Math.min(N - 2, t | 0), f = t - i;
+          const a = ph + j * twist * 0.35 + (Math.random() - 0.5) * 1.6, r = 0.04 + Math.random() * (j % 3 === 0 ? 0.16 : 0.07);
+          const c = Math.cos(a) * r, s = Math.sin(a) * r;
+          pts.push(new THREE.Vector3().copy(P[i].p).lerp(P[i + 1].p, f)
+            .addScaledVector(Nn[i], c).addScaledVector(B[i], s));
+        }
+        const [glow, core] = this.arcLines[k];
+        setLine(glow, pts); setLine(core, pts);
+        const flick = Math.random() < 0.2 ? 0.15 : 1;
+        glow.material.opacity = 0.45 * fade * flick; core.material.opacity = 0.95 * fade * flick;
+      }
+      for (const s of this.knots) {
+        this.randomPoint(s.position);
+        s.scale.setScalar((0.25 + Math.random() * 0.45) * fade);
+        s.material.opacity = Math.random() < 0.3 ? 0 : 0.9 * fade;
+      }
+    }
+  }
 
   // start an animation: 'lash' or 'ignite'
   play(act, at) { this.act = act; this.actT = 0; this.cracked = 0; this.kicked = 0; if (at) this.wrapAt = at.clone(); }
@@ -239,9 +298,11 @@ export class Whip {
       na[v * 3 + 2] = -tz * mx + nz * my - bz * mz;
     }
     pos.needsUpdate = true; nor.needsUpdate = true;
+    if (this.arcs) this.updateArcs();
     // burning: orange glow; electric: a flickering blue-white one
-    if (this.elec > this.fire) { this.mat.emissive.setHex(0x6fd8ff); this.mat.emissiveIntensity = this.elec * (Math.random() < 0.3 ? 1.6 : 0.7); }
-    else { this.mat.emissive.setHex(0xff5a10); this.mat.emissiveIntensity = this.fire * (0.9 + 0.3 * Math.sin(performance.now() / 60)); }
+    // electric: only a faint blue flicker on the leather (the arcs do the rest)
+    if (this.elec > this.fire) { this.mat.emissive.setHex(0x4ab8ff); this.mat.emissiveIntensity = this.elec * (Math.random() < 0.15 ? 0.35 : 0.06); }
+    else { this.mat.emissive.setHex(0xff5a10); this.mat.emissiveIntensity = this.fire * (0.45 + 0.2 * Math.sin(performance.now() / 60)); }
   }
 
   // a random point along the lash (for fire particles)
