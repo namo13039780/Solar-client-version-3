@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Stickman Brawl 3D</title>
+<!-- iPhone / iPad: "Add to Home Screen" runs full screen like an app -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Stickman 3D">
+<meta name="theme-color" content="#121a3a">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="style.css?v=35">
+</head>
+<body>
+<div id="game"></div>
+<div id="flash"></div>
+
+<!-- main menu -->
+<div id="menu" class="screen">
+  <img class="logo" src="logo.jpg" alt="Stick Brawl">
+  <div class="panel">
+    <h1 class="visually-hidden">STICKMAN BRAWL 3D</h1>
+    <p class="sub">สู้กับเพื่อน • ตายแล้วได้ของใหม่</p>
+    <label>ชื่อของคุณ <input id="name" maxlength="12" placeholder="Player"></label>
+    <div class="colors" id="colors"></div>
+    <button id="btnHost" class="big">🏠 สร้างห้อง</button>
+    <div class="row">
+      <input id="code" maxlength="5" placeholder="รหัสห้อง" autocapitalize="characters">
+      <button id="btnJoin">🔗 เข้าร่วม</button>
+    </div>
+    <button id="btnSolo">🤖 เล่นกับบอท</button>
+    <label class="gfx">🖥️ กราฟิก <select id="gfx"><option value="high">สูง (คอม / มือถือแรง)</option><option value="mid">กลาง</option><option value="low">ต่ำ (ลื่นสุด)</option></select></label>
+    <p id="menuMsg" class="msg"></p>
+    <a id="update" class="update hidden" target="_blank" rel="noopener"></a>
+    <p id="ver" class="ver"></p>
+    <p id="iosHint" class="hint hidden">📱 iPhone: กดปุ่มแชร์ <b>⬆︎</b> แล้วเลือก <b>"เพิ่มไปยังหน้าจอโฮม"</b> จะเล่นได้เต็มจอเหมือนแอป</p>
+    <details>
+      <summary>ไอเทม</summary>
+      <ul class="items">
+        <li><b>TNT</b> วางลงพื้น ระเบิดรอบตัว 20 ดาเมจ • คูลดาวน์ 5 วิ</li>
+        <li><b>OPPO A5 Pro</b> โทรเรียกรถโรงเรียน ชน 100 ดาเมจ • คูลดาวน์ 10 วิ</li>
+        <li><b>น้ำสิงห์</b> กระโดด x5 มือยาว จับคนโยน 20 ดาเมจ • บัฟ 1 นาที • คูลดาวน์ 2 นาที</li>
+        <li><b>องุ่นเขียว</b> เมา! อมตะ 20 วิ • คูลดาวน์ 50 วิ</li>
+        <li><b>ที่โกนหัว</b> เดินเข้าใกล้คนอื่นเพื่อโกนหัวเป็นทรงไม่เท่ เขาจะเสียความมั่นใจ 30 วิ ออกแดดไม่ได้ (เลือดลด) ต้องอยู่ใต้ต้นไม้หรือที่ร่ม</li>
+        <li><b>ดาบเพชร</b> กดตี/ต่อย 15 ดาเมจ ศัตรูกระเด็นไกล (ไม่มีสกิล)</li>
+        <li><b>นิวเคลียร์ (โอกาส 5%)</b> ถือแล้วลากไปตามพื้น (โดนตีได้) • กดแล้วลอยขึ้นฟ้า ทุ่มลงพื้น ทุกคนตายยกเว้นเรา • คูลดาวน์ 80 วิ</li>
+        <li><b>Rifle (สไนเปอร์)</b> ปุ่มเล็ง 🎯 ส่องกล้อง • ปุ่มยิง กระสุนไปตรงจุดที่เล็ง 50 ดาเมจ • ยิงต่อได้เมื่อรีโหลดเสร็จ (~1.6 วิ) • ปุ่มหมอบ 🧎 หมอบนิ่งๆ แล้วตัวจะพรางเป็นสีของบล็อกที่อยู่</li>
+        <li><b>หน้ากาก Fake Smile</b> สวมแล้วเศร้า 70% ตาย / 30% รอดเป็นร่างโมโห (สีดำ ต่อย 20 วิ่งไว รีเลือด 30 วิ) หน้ากากหล่นใน 1 นาที • คูลดาวน์ 1:20</li>
+        <li><b>King Chess ♚</b> กดสกิลแล้วทุกคนกลายเป็นเบี้ย 25 วิ • สถานะทุกอย่างหาย (อมตะองุ่น ฯลฯ) คนบนรถไถตกรถ • เบี้ยเดินกับกระโดดได้อย่างเดียว • มีแค่คนถือ King ต่อยเบี้ยได้ แรงขึ้น +30 • คูลดาวน์ 1 นาที</li>
+        <li><b>🎄 ลานคริสต์มาส + 🐟 SCP-5650</b> ระเบิดบ่อน้ำแข็งด้วย TNT (ทุก 5 นาที) จะกลายเป็นน้ำวน • ยืนในน้ำวน 2 คนขึ้นไป นับถอยหลัง 15 วิ (มีคนเพิ่มนับใหม่) แล้วดำลงไปสู้บอสปลา 1000 HP • ข้างล่างตีกันเองไม่ได้ ต้องตีบอส • ตาย 1 ครั้งโดนเตะออก • นานเกิน 10 นาทีปลาพ่นลำแสงเตะออก • ถือนิวเคลียร์ลงไม่ได้ • คนที่ทำดาเมจใส่บอสตอนมันตายได้ปลดล็อค 🎣 เบ็ดตกปลา</li>
+        <li><b>🎣 เบ็ดตกปลา (ลิมิเต็ด)</b> ปลายักษ์โผล่จากก้อนเมฆ คาบคนแบบสุ่ม 1 คนขึ้นฟ้าไปกิน • คูลดาวน์ 1:15 • ปลดล็อคแล้วสุ่มได้ 2% ตอนเกิด หรือกดปุ่ม 🎣 ขอได้แน่นอนวันละ 2 ครั้ง</li>
+        <li><b>🪢 แส้หนาม (ลิมิเต็ด)</b> ได้จากกล่องของขวัญในลานคริสต์มาส 0.5% (เคยได้จากกล่องแล้ว ตายสุ่มได้ 7%) • ปุ่มต่อย = ฟาด 13 ระยะ 4 ม. • ปุ่มไอเทม = ฟาดพื้น 3 ทีแส้ติดไฟ 15 วิ • แส้ไฟตีติดไฟ ตีโดน 3 ทีติดกันโดนแส้มัด ขยับไม่ได้ ไฟไหม้หนัก • ⚡ กดสกิลใกล้เสาไฟ: แส้พันเสาแล้วกลายเป็นแส้ไฟฟ้า ช็อตต่อคนข้างๆ ได้อีก 3 คน • คูลดาวน์สกิล 30 วิ</li>
+        <li><b>🎁 กล่องของขวัญ</b> 14 กล่องทั่วลานคริสต์มาส เดินไปใกล้แล้วกด 🎁 (PC: G) • ข้างในสุ่ม: ว่างเปล่า / 🍔 +30 / 🍕 +50 / 🐟 +10 / 🪢 แส้ 0.5% • กล่องกลับมาใน 2 นาที</li>
+        <li><b>🦐 เนื้อกุ้ง (แอดมินเท่านั้น)</b> โยนแล้วปลายักษ์หล่นจากฟ้ามานอนดิ้น 10 วิ รอบๆ โดน 60 ดาเมจกระเด็น • คูลดาวน์ 2 วิ</li>
+        <li><b>☢️ บังเกอร์</b> ทุกแมพมีฝาบังเกอร์ 3 จุด • ยืนบนฝาแล้วกด ☢️ เพื่อลงไปในห้องใต้ดิน • นิวเคลียร์ฆ่าคนในบังเกอร์ไม่ได้ • ข้างในตีกันได้ปกติ • ใช้นิวเคลียร์/โทรเรียกรถบัสในบังเกอร์ไม่ได้ • ออกทางบันไดป้ายเขียว</li>
+        <li><b>🚜 รถไถ</b> (ไม่ใช่ไอเทม) ตกลงมาจากฟ้าตอนเริ่มแมพ • เดินไปใกล้แล้วกด 🚜 เพื่อขับ • ไถคนรัวๆ ทีละ 5 ติดสตั้น • คนขับโดน Rifle/TNT/รถบัสได้ แต่น้ำสิงห์จับไม่ได้</li>
+      </ul>
+    </details>
+    <details>
+      <summary>🔑 แอดมิน</summary>
+      <p class="hint">ใส่รหัสแอดมินครั้งเดียว เครื่องนี้จะเป็นแอดมินทุกห้องที่เข้า (ไม่ต้องเป็นหัวห้อง) • อย่าบอกรหัสนี้กับใคร</p>
+      <div class="row"><input id="adminKeyIn" type="password" placeholder="วางรหัสแอดมิน" autocomplete="off"><button id="adminKeySave">บันทึก</button></div>
+      <p id="adminKeyMsg" class="hint"></p>
+      <button id="btnLobby" class="hidden">🌐 ดูห้องที่เปิดอยู่ (เฉพาะแอดมิน)</button>
+      <div id="lobbyList" class="hidden"></div>
+    </details>
+    <details>
+      <summary>เครดิต</summary>
+      <ul class="items">
+        <li>ท่าทาง: Universal Animation Library โดย Quaternius (CC0)</li>
+        <li>ปืน Rifle: KSR-29 โดย Dennis Haupt (3dhaupt)</li>
+        <li>รถไถ: "Case Magnum" โดย yarifmx (Sketchfab, CC BY 4.0) ดัดแปลงให้เบาลง</li>
+        <li>หมากรุก: "Chess King" และ "Chess pawn" โดย MarshallHall (Sketchfab, CC BY 4.0)</li>
+        <li>เสียงรถไถ: white_records (Pixabay)</li>
+        <li>แส้: "Barbed whip" โดย zmodpix (Sketchfab, CC BY 4.0) • เสียงแส้: Universfield (Pixabay) • เสียงไฟฟ้า: freesound_community (Pixabay)</li>
+        <li>บอสปลา: SCP-5650 จาก SCP Wiki (CC BY-SA 3.0) • ภาพปลาจากภาพวาดที่ผู้เล่นส่งมา</li>
+      </ul>
+    </details>
+  </div>
+</div>
+
+<!-- in-game HUD -->
+<div id="scope" class="hidden">
+  <svg viewBox="-100 -100 200 200" aria-hidden="true">
+    <g stroke="#000" fill="none">
+      <path d="M-100 0H-58M58 0H100M0 58V100M0 -100V-88" stroke-width="3"/>
+      <path d="M-58 0H58M0 -82V58" stroke-width="0.6"/>
+      <path d="M-10 -3V3M10 -3V3M-23 -6V6M23 -6V6M-37 -11V11M37 -11V11" stroke-width="0.6"/>
+      <path d="M-3 -10H3M-3 10H3M-6 -23H6M-6 23H6M-11 -37H11M-11 37H11" stroke-width="0.6"/>
+    </g>
+  </svg>
+</div>
+<div id="xhair" class="hidden"></div>
+<div id="hud" class="hidden">
+  <div id="topLeft">
+    <div id="hpWrap"><div id="hpBar"></div><span id="hpText">100</span></div>
+    <div id="buffs"></div>
+  </div>
+  <div id="roomInfo"></div>
+  <div id="mapInfo"></div>
+  <div id="bossBar" class="hidden"><div class="bn">🐟 SCP-5650 <span id="bossTime"></span></div><div class="bw"><div id="bossHp"></div><span id="bossHpText"></span></div><div id="bossLives"></div></div>
+  <div id="vote" class="hidden"><div id="voteTitle"></div><div id="voteBtns"></div></div>
+  <div id="board"></div>
+  <div id="feed"></div>
+  <div id="center"></div>
+  <div id="stick"><div id="knob"></div></div>
+  <div id="btns">
+    <button id="bItem" class="rb item"><img id="itemImg" alt=""><div id="itemCd"></div><span id="itemName"></span></button>
+    <button id="bAtk" class="rb atk">👊</button>
+    <button id="bJump" class="rb jump">⤒</button>
+    <button id="bScope" class="rb scope">🎯</button>
+    <button id="bCrouch" class="rb crouch">🧎</button>
+    <button id="bCar" class="rb car">🚜<span>ขึ้นรถ</span></button>
+    <button id="bRod" class="rb rodclaim hidden">🎣<span>ขอเบ็ด</span></button>
+  </div>
+  <button id="bExit" class="small">✕</button>
+  <button id="bView" class="small">👁</button>
+  <button id="bAdmin" class="small hidden" title="แอดมิน (P)">🛠️</button>
+  <div id="admin" class="hidden">
+    <div class="ah"><b>🛠️ แอดมิน (เฉพาะหัวห้อง)</b><button id="adminClose">✕</button></div>
+    <label>ให้ใคร <select id="adminTo"></select></label>
+    <div id="adminItems"></div>
+    <button id="adminHeal" class="heal">💚 เติมเลือดเต็ม</button>
+    <button id="adminNoCd" class="nocd">⏱️ คูลดาวน์อาวุธของฉัน: เปิดอยู่</button>
+  </div>
+  <div id="pcHint"><b>คลิกที่จอเพื่อเล่น</b> • WASD เดิน • เมาส์หันมอง • คลิกซ้าย ตี/ยิง • คลิกขวา/E ใช้ไอเทม (Rifle: คลิกขวาเล็ง, C หมอบ) • Space กระโดด • G ขึ้น/ลงรถไถ, ลง/ขึ้นบังเกอร์ • H ขอเบ็ดตกปลา • P แอดมิน (หัวห้อง) • V มุมกล้อง • 1-5 โหวตแมพ • Esc ปล่อยเมาส์</div>
+  <div id="rotate">🔄<br>หมุนมือถือเป็นแนวนอน</div>
+</div>
+<script src="game.js?v=35"></script>
+</body>
+</html>
