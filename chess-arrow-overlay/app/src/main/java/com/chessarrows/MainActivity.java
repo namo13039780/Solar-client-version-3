@@ -20,7 +20,6 @@ import android.widget.Toast;
 
 public class MainActivity extends Activity {
     private float dp;
-    private Button finder, appInfo;
     private Button perm, start, calib, stop, chess;
     private TextView status;
 
@@ -67,15 +66,6 @@ public class MainActivity extends Activity {
             refresh();
         });
         col.addView(perm);
-        finder = button("3. เปิดการตรวจจับกระดาน (การช่วยเหลือพิเศษ)", 0xFF7A5AF5, v -> {
-            Toast.makeText(this, "เลือก \"Solar Arrow ตรวจจับกระดาน\" แล้วเปิดสวิตช์", Toast.LENGTH_LONG).show();
-            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-        });
-        appInfo = button("ถ้าเปิดสวิตช์ไม่ได้: ไปหน้าข้อมูลแอป", 0xFF5D6069, v ->
-                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + getPackageName()))));
-        col.addView(finder);
-        col.addView(appInfo);
         col.addView(start);
         col.addView(calib);
         col.addView(chess);
@@ -87,8 +77,7 @@ public class MainActivity extends Activity {
         help.setPadding(0, (int) (18 * dp), 0, 0);
         help.setText(
                 "วิธีใช้\n" +
-                "• ครั้งแรก: กดข้อ 3 แล้วเปิด \"Solar Arrow ตรวจจับกระดาน\" (Android 13 ขึ้นไปถ้าสวิตช์กดไม่ได้ ให้ไปหน้าข้อมูลแอป > ⋮ มุมขวาบน > อนุญาตการตั้งค่าที่จำกัด แล้วกลับไปเปิดใหม่)\n" +
-                "• เปิดเกมใน chess.com ให้เห็นกระดาน แล้วกดปุ่มลอยค้าง > ตรวจจับกระดานอัตโนมัติ แอปจะหากระดานเองและขึ้นตารางให้ดู ถ้าตรงแล้วแตะปุ่มลอยเพื่อยืนยัน\n" +
+                "• ครั้งแรก: แอปตั้งกรอบให้ตรงกระดานในเกม chess.com ไว้แล้ว เปิดเกมดูว่าตารางทับกระดานพอดีไหม ถ้าตรงแตะปุ่มลอยเพื่อยืนยัน\n" +
                 "• ถ้าไม่ตรง ลากกรอบเองได้ ลากจุดมุมขวาล่างเพื่อย่อ/ขยาย\n" +
                 "• แตะปุ่มลอย = เริ่มวาด (ปุ่มเป็นสีส้ม) ลากนิ้วจากช่องไปช่อง = ลูกศร ม้าได้ลูกศรตัว L อัตโนมัติ แตะช่องเดียว = ทำช่องสีแดง\n" +
                 "• แตะปุ่มลอยอีกที หรือแตะนอกกระดาน = กลับไปเดินหมาก ลูกศรยังอยู่\n" +
@@ -151,10 +140,6 @@ public class MainActivity extends Activity {
         perm.setAlpha(ok ? .45f : 1f);
         perm.setText(ok ? "1. อนุญาตแล้ว ✓" : "1. อนุญาตให้แสดงทับแอปอื่น");
         start.setAlpha(ok ? 1f : .45f);
-        status.setText((OverlayService.running ? "สถานะ: ปุ่มลอยเปิดอยู่" : "สถานะ: ปิดอยู่")
-                + (BoardFinderService.instance != null ? " · ตรวจจับกระดานพร้อมใช้" : ""));
-        boolean f = BoardFinderService.instance != null;
-        finder.setText(f ? "3. การตรวจจับกระดานเปิดแล้ว ✓" : "3. เปิดการตรวจจับกระดาน (การช่วยเหลือพิเศษ)");
-        finder.setAlpha(f ? .45f : 1f);
+        status.setText(OverlayService.running ? "สถานะ: ปุ่มลอยเปิดอยู่" : "สถานะ: ปิดอยู่");
     }
 }

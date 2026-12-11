@@ -75,6 +75,26 @@ public class BoardView extends View {
             bt = (h - bs) / 2f;
         }
         clampRect();
+        if (!prefs.getBoolean("preset1", false)) {
+            prefs.edit().putBoolean("preset1", true).apply();
+            post(this::applyChessComPreset);
+        }
+    }
+
+    /**
+     * Where the board sits in the chess.com app during a game, measured from a real screenshot
+     * (1080x2400 phone: board at x 0, y 697, 1080 px wide). Stored as fractions of the screen.
+     */
+    public void applyChessComPreset() {
+        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+        ((android.view.WindowManager) getContext().getSystemService(Context.WINDOW_SERVICE))
+                .getDefaultDisplay().getRealMetrics(dm);
+        int sw = dm.widthPixels, sh = dm.heightPixels;
+        if (sw < sh) setScreenRect(0, Math.round(sh * (697f / 2400f)), sw);
+        else {
+            int s = sh;
+            setScreenRect((sw - s) / 2, 0, s);
+        }
     }
 
     private void clampRect() {

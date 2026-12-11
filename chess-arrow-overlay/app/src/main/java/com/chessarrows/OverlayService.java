@@ -256,7 +256,12 @@ public class OverlayService extends Service implements BoardView.Listener {
         int pad = (int) (6 * dp);
         menu.setPadding(0, pad, 0, pad);
 
-        menu.addView(item("🔍  ตรวจจับกระดานอัตโนมัติ", () -> { closeMenu(); findBoardByViews(); }));
+        menu.addView(item("📐  ตั้งกรอบตามจอ chess.com", () -> {
+            closeMenu();
+            board.applyChessComPreset();
+            setMode(BoardView.CALIB);
+            toast("ตั้งกรอบตามจอ chess.com แล้ว ถ้าตรงแตะปุ่มลอยเพื่อยืนยัน");
+        }));
         menu.addView(item("↶  ย้อนลูกศรล่าสุด", () -> { board.undo(); closeMenu(); }));
         menu.addView(item("✕  ลบลูกศรทั้งหมด", () -> { board.clearAll(); closeMenu(); }));
         menu.addView(item("●  สีลูกศร: " + COLOR_NAMES[colorIdx] + "  (แตะเพื่อเปลี่ยน)", () -> {
@@ -271,7 +276,7 @@ public class OverlayService extends Service implements BoardView.Listener {
             prefs.edit().putBoolean("autoClear", autoClear).apply();
             showMenu();
         }));
-        menu.addView(item("📷  ตรวจจับจากภาพหน้าจอ (แอปอื่น)", () -> { closeMenu(); requestDetect(); }));
+        menu.addView(item("📷  ตรวจจับจากภาพหน้าจอ (แอปอื่น ไม่ใช่ chess.com)", () -> { closeMenu(); requestDetect(); }));
         menu.addView(item("⊞  ปรับกรอบให้ตรงกระดาน", () -> { closeMenu(); setMode(BoardView.CALIB); }));
         menu.addView(item("⏻  ปิดแอป", () -> { closeMenu(); stopSelf(); }));
 
@@ -318,55 +323,6 @@ public class OverlayService extends Service implements BoardView.Listener {
             handler.postDelayed(this, 60);
         }
     };
-
-    /** Main detection: ask Android where the board view is (works in apps that block screenshots). */
-    private void findBoardByViews() {
-        BoardFinderService f = BoardFinderService.instance;
-        if (f == null) {
-            toast("ต้องเปิด \"Solar Arrow ตรวจจับกระดาน\" ในการช่วยเหลือพิเศษก่อน (ทำครั้งเดียว)");
-            try {
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (Exception ignored) { }
-            return;
-        }
-        DisplayMetrics dm = new DisplayMetrics();
-        wm.getDefaultDisplay().getRealMetrics(dm);
-        BoardFinderService.Result r;
-        try {
-            r = f.findBoard(dm.widthPixels, dm.heightPixels);
-        } catch (Exception e) {
-            toast("ตรวจจับไม่สำเร็จ: " + e.getMessage());
-            return;
-        }
-        if (r.board != null) {
-            board.setScreenRect(r.board.left, r.board.top, r.board.width());
-            setMode(BoardView.CALIB);
-            toast("เจอกระดานแล้ว ✓ ถ้าตรงแล้วแตะปุ่มลอยเพื่อยืนยัน");
-        } else {
-            String saved = saveReport(r.report);
-            toast("หากระดานไม่เจอ เปิดเกมให้เห็นกระดานแล้วลองใหม่ หรือลากกรอบเอง"
-                    + (saved != null ? "\nบันทึกรายงานไว้ที่ " + saved + " ส่งให้ผู้พัฒนาได้" : ""));
-            setMode(BoardView.CALIB);
-        }
-    }
-
-    private String saveReport(String text) {
-        if (Build.VERSION.SDK_INT < 29) return null;
-        try {
-            android.content.ContentValues cv = new android.content.ContentValues();
-            cv.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "solar-arrow-report-" + System.currentTimeMillis() + ".txt");
-            cv.put(android.provider.MediaStore.Downloads.MIME_TYPE, "text/plain");
-            cv.put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download/SolarArrowDebug");
-            android.net.Uri uri = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-            if (uri == null) return null;
-            try (java.io.OutputStream os = getContentResolver().openOutputStream(uri)) {
-                os.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            }
-            return "ดาวน์โหลด/SolarArrowDebug";
-        } catch (Exception e) {
-            return null;
-        }
-    }
 
     private void requestDetect() {
         if (detecting) return;
