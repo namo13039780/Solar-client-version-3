@@ -595,7 +595,6 @@ class Game {
     this.akView.shot();
     const muzzle = this.fps && this.akView.ok ? this.akView.muzzleWorld(new THREE.Vector3(), this.camera) : this.akMuzzle(this.localId);
     if (muzzle) {
-      this.fx.light(muzzle, 0xffb050, 3, 0.06);
       const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
       this.fx.shell(muzzle.clone().addScaledVector(dir, -0.45), right.negate());
     }
@@ -781,7 +780,6 @@ class Game {
           pl.sm.akShot();
           const d = cam.distanceTo(pl.pos);
           if (d < 90) sfx.akShot(Math.max(0.08, 0.8 - d / 110));
-          if (from && d < 40) this.fx.flare(from, 0xffc860, 0.8, 0.05);
         } else if (me) pl?.sm.akShot();
         break;
       }
@@ -1221,7 +1219,11 @@ class Game {
     const me = this.me, vm = this.viewModel;
     vm.visible = this.fps && !!me && !me.dead && !this.scoped && !this.driving && !(me.pw > 0);
     this.akFp = vm.visible && me.it === 'ak';
-    if (this.akFp) { vm.visible = false; this.akView.update(dt, this.camera); }
+    if (this.akFp) {
+      vm.visible = false;
+      this.akView.setColor(me.rg > 0 ? '#111111' : (this.players.get(this.localId)?.s.c || '#ffffff'));   // arms in my colour (black in rage form)
+      this.akView.update(dt, this.camera);
+    }
     this.recoil = Math.max(0, this.recoil - dt * 5);
     if (!vm.visible) return;
     const rifle = me.it === 'rifle';

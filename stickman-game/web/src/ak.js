@@ -63,7 +63,14 @@ export class AkView {
   build() {
     const rig = cloneSkinned(arms.scene);
     this.rig = rig; this.holder.add(rig);
-    rig.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+    // the arms take the player's colour (plain, like the stickman), keeping only the shape detail
+    this.armMats = [];
+    rig.traverse((o) => {
+      if (!o.isMesh) return;
+      o.frustumCulled = false;
+      const m = o.material.clone(); m.map = null; m.color.set(this.color || '#ff4d4d'); m.roughness = 0.75; m.metalness = 0;
+      o.material = m; this.armMats.push(m);
+    });
     this.cam = rig.getObjectByName('FPS_Camera');
     const main = rig.getObjectByName('Main_j_049'), magJ = rig.getObjectByName('Mag1_j_050');
     // clips start late on the shared timeline: move each to start at 0
@@ -94,10 +101,6 @@ export class AkView {
     gun.mag.matrixAutoUpdate = false; gun.mag.matrix.copy(rel);
     this.muzzle = gun.muzzle;
     gun.group.traverse((o) => { if (o.isMesh) o.castShadow = false; });
-    // muzzle flash
-    this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTexture(), color: 0xffd27a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    this.flash.scale.setScalar(16); this.flash.visible = false; gun.muzzle.add(this.flash);
-    this.flash.position.set(0, 0, 0.04);
     this.ok = true;
   }
 
@@ -123,7 +126,13 @@ export class AkView {
     this.state = 'draw'; this.reloadEnd = performance.now() / 1000 + a.getClip().duration / 1.4;
   }
 
-  shot() { this.kick = 1; if (this.flash) { this.flash.visible = true; this.flash.material.rotation = Math.random() * 6; this.flashT = 0.05; } }
+  shot() { this.kick = 1; }
+
+  setColor(c) {
+    if (c === this.color) return;
+    this.color = c;
+    for (const m of this.armMats || []) m.color.set(c);
+  }
 
   // world position of the muzzle as the player sees it (for tracers), given the main camera
   muzzleWorld(out, mainCam) {
@@ -144,7 +153,6 @@ export class AkView {
     const k = this.kick, recoil = new THREE.Matrix4().compose(new THREE.Vector3(this.off.x, this.off.y - k * 0.004, this.off.z + k * 0.03), new THREE.Quaternion().setFromEuler(new THREE.Euler(k * 0.08, 0, 0)), new THREE.Vector3(1, 1, 1));
     this.holder.matrix.copy(recoil).multiply(_s).multiply(_r).multiply(_m);
     this.holder.matrixWorldNeedsUpdate = true;
-    if (this.flash && this.flash.visible) { this.flashT -= dt; if (this.flashT <= 0) this.flash.visible = false; }
     this.camera.fov = mainCam.fov; this.camera.aspect = mainCam.aspect; this.camera.updateProjectionMatrix();
   }
 
@@ -155,16 +163,4 @@ export class AkView {
     renderer.render(this.scene, this.camera);
     renderer.autoClear = true;
   }
-}
-
-let flashTex = null;
-export function flashTexture() {   // a star-shaped muzzle flash
-  if (flashTex) return flashTex;
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, 'rgba(255,255,230,1)'); g.addColorStop(0.2, 'rgba(255,210,120,0.9)'); g.addColorStop(0.5, 'rgba(255,140,40,0.3)'); g.addColorStop(1, 'rgba(255,120,20,0)');
-  x.fillStyle = g; x.beginPath();
-  for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, r = i % 2 ? 22 : 64; x.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); }
-  x.fill();
-  flashTex = new THREE.CanvasTexture(c); return flashTex;
 }

@@ -321,7 +321,6 @@ export class Effects {
       g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
       this.add(g, 0.09, (o, k) => { o.position.copy(a).addScaledVector(dir, Math.min(1, k * 1.6) * len - Math.min(len, 6) / 2); o.material.opacity = 1 - k; });
     }
-    this.flare(a, 0xffc860, 0.9, 0.05);
     if (hit) this.burst(b, 6, { tex: 'smoke', speed: [0.6, 2], life: [0.2, 0.4], size: [0.2, 0.6], color: [0xd01818, 0x700000], opacity: [0.9, 0], drag: 4 });
     else this.burst(b, 5, { tex: 'star', speed: [2, 5], life: [0.15, 0.3], size: [0.25, 0.04], color: [0xffffff, 0xffb040], add: true, gravity: 10 });
   }
