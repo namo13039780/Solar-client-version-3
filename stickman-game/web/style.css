@@ -156,3 +156,12 @@ body.pc .rb.rodclaim { bottom: 48px; right: 112px; pointer-events: none; }
 .lobbyRow { display: flex; align-items: center; gap: 6px; padding: 5px 6px; margin-bottom: 4px; border-radius: 8px; background: rgba(255,255,255,.08); }
 .lobbyRow span { flex: 1; }
 .lobbyRow button { margin: 0; padding: 4px 12px; }
+
+/* AK-47: reload button and ammo counter */
+.rb.reload { display: none; right: 108px; bottom: 100px; width: 62px; height: 62px; font-size: 26px; background: rgba(40,40,40,.45); }
+body.ak .rb.reload { display: block; }
+body.ak .rb.scope, body.ak .rb.crouch { display: none; }
+body.pc .rb.reload { display: none; }
+#ammo { position: absolute; white-space: nowrap; right: 18px; bottom: 200px; font: 900 20px system-ui, sans-serif; color: #fff; text-shadow: 0 2px 4px #000; background: rgba(0,0,0,.35); padding: 3px 10px; border-radius: 10px; pointer-events: none; }
+#ammo.low { color: #ff6b5b; }
+body.pc #ammo { bottom: 140px; right: 20px; font-size: 24px; }

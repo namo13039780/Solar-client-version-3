@@ -7,6 +7,7 @@ import { LairView } from './lairView.js';
 import { pushOutOfFish } from './boss.js';
 import { makeProp, giftMaterial, bow, xmasPine, blink, makeRod } from './props.js';
 import { LASH, IGNITE, WRAP, WHIP_SOUND_CRACK } from './whip.js';
+import { AkView, RELOAD_CLIP } from './ak.js';
 import { rodUnlocked, Lobby } from './net.js';
 import { adminKey, checkKey } from './admin.js';
 import { makeTractor } from './tractor.js';
@@ -164,6 +165,8 @@ class Game {
     this.fx = new Effects(this.scene);
     this.pd = null; this.bs = null; this.eatAnim = null; this.zone = 'surface';   // pond / boss snapshots
     this.lair = new LairView(this);
+    this.akView = new AkView();   // first-person AK-47 (arms + reload animations)
+    this.trigger = false; this.akNext = 0; this.akLocal = 0; this.akWasReloading = false;
     this.lair.buildPond(this.surfaceGroup);
     this.tractor = { obj: makeTractor(), pos: new THREE.Vector3(), ry: 0, rx: 0, rz: 0, speed: 0, ready: false };
     this.tractor.obj.visible = false;
@@ -403,7 +406,9 @@ class Game {
 
     const btn = (el, fn) => el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); unlockAudio(); fn(); });
     btn($('bAtk'), () => this.action('atk'));
-    btn($('bItem'), () => this.action('use'));
+    btn($('bItem'), () => { if (this.hasAk()) this.trigger = true; else this.action('use'); });   // AK: hold to fire
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('bItem').addEventListener(ev, () => { this.trigger = false; });
+    btn($('bReload'), () => this.akReload());
     btn($('bJump'), () => { this.jumpQueued = true; });
     btn($('bScope'), () => this.toggleScope());
     btn($('bCrouch'), () => this.toggleCrouch());
@@ -430,7 +435,8 @@ class Game {
       this.keys[e.code] = true;
       if (e.code === 'Space') this.jumpQueued = true;
       if (e.code === 'KeyF' || e.code === 'KeyJ') this.action('atk');
-      if (e.code === 'KeyE' || e.code === 'KeyK') this.action('use');
+      if (e.code === 'KeyE' || e.code === 'KeyK') { if (this.hasAk()) this.trigger = true; else this.action('use'); }
+      if (e.code === 'KeyR' && this.hasAk()) this.akReload();
       if (e.code === 'KeyC' || e.code === 'ControlLeft') this.toggleCrouch();
       if (e.code === 'KeyG') this.toggleCar();
       if (e.code === 'KeyH') this.claimRod();
@@ -440,7 +446,7 @@ class Game {
       if (n >= 0 && this.vote) { this.myVote = n; this.net.send({ t: 'vote', m: n }); this.lastVoteKey = ''; }   // vote with 1-5
       if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
     });
-    addEventListener('keyup', (e) => { this.keys[e.code] = false; });
+    addEventListener('keyup', (e) => { this.keys[e.code] = false; if (e.code === 'KeyE' || e.code === 'KeyK') this.trigger = false; });
   }
 
   // PC: click to capture the mouse (pointer lock) then move to look, left click hit, right click item
@@ -451,9 +457,11 @@ class Game {
       unlockAudio();
       if (!locked()) { cv.requestPointerLock?.(); return; }
       const rifle = this.me && this.me.it === 'rifle';
+      if (this.hasAk()) { if (e.button === 0) this.trigger = true; else if (e.button === 2) this.akReload(); return; }   // AK: hold left to fire, right to reload
       if (e.button === 0) this.action(rifle ? 'use' : 'atk');
       else if (e.button === 2) { if (rifle) this.toggleScope(); else this.action('use'); }
     });
+    addEventListener('mouseup', (e) => { if (e.button === 0) this.trigger = false; });
     document.addEventListener('mousemove', (e) => {
       if (!locked()) return;
       const sens = 0.0025 * (this.scoped ? 0.22 : 1);
@@ -549,6 +557,57 @@ class Game {
     this.recoil = 1;
   }
 
+  // ---------- AK-47 ----------
+  hasAk() { return !!this.me && this.me.it === 'ak' && !this.me.dead && !this.me.gb && !this.driving && !(this.me.pw > 0); }
+
+  akReload() {
+    const me = this.me;
+    if (!this.hasAk() || me.rl > 0 || this.akLocal >= ITEMS.ak.mag || !(me.ar > 0)) return;
+    this.net.send({ t: 'reload' });
+  }
+
+  // one shot (called while the trigger is held): aim at the centre of the screen like the rifle
+  fireAk() {
+    const A = ITEMS.ak, me = this.me;
+    if (this.time < this.akNext || me.rl > 0 || me.sn > 0) return;
+    if (this.akLocal <= 0) { this.akReload(); return; }
+    this.akNext = this.time + A.rate;
+    this.akLocal--;
+    this.ry = this.yaw;
+    this.updateCamera(0);
+    const cam = this.camera, o = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3());
+    const bodies = [];
+    for (const [id, pl] of this.players) {
+      if (id === this.localId || pl.s.dead) continue;
+      bodies.push({ id, x: pl.pos.x, y: pl.pos.y, z: pl.pos.z, h: pl.s.cr ? ITEMS.rifle.crouchHeight : HEIGHT });
+    }
+    const hit = raycast(o, dir, A.range + 20, bodies);
+    const p = o.clone().addScaledVector(dir, hit.t), b = this.body.p;
+    const d = [p.x - b.x, p.y - (b.y + 1.55), p.z - b.z];
+    this.sendState();
+    this.net.send({ t: 'use', d: d.map((v) => +v.toFixed(3)) });
+    sfx.akShot(0.9);
+    // kick: the view climbs a little and wanders sideways while spraying
+    const climb = 0.012 + Math.random() * 0.008, side = (Math.random() - 0.5) * 0.012;
+    if (this.fps) this.fpPitch = Math.min(1.3, this.fpPitch + climb); else this.pitch = Math.max(-0.2, this.pitch - climb * 0.6);
+    this.yaw += side;
+    this.fx.shake = Math.max(this.fx.shake, 0.06);
+    this.akView.shot();
+    const muzzle = this.fps && this.akView.ok ? this.akView.muzzleWorld(new THREE.Vector3(), this.camera) : this.akMuzzle(this.localId);
+    if (muzzle) {
+      this.fx.light(muzzle, 0xffb050, 3, 0.06);
+      const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+      this.fx.shell(muzzle.clone().addScaledVector(dir, -0.45), right.negate());
+    }
+  }
+
+  // where a player's AK muzzle is in the world (third person)
+  akMuzzle(id) {
+    const pl = this.players.get(id);
+    const m = pl?.sm.ak?.muzzle;
+    return m ? m.getWorldPosition(new THREE.Vector3()) : pl ? new THREE.Vector3(pl.pos.x, pl.pos.y + 1.4, pl.pos.z) : null;
+  }
+
   // ---------- network ----------
   onStatus(s, x) {
     if (s === 'ready') {
@@ -630,6 +689,7 @@ class Game {
         setTimeout(() => location.reload(), 5000);
         break;
       case 'newItem':
+        if (m.item === 'ak') { this.akView.draw(); this.akLocal = ITEMS.ak.mag; }
         this.showCenter(`ได้ไอเทมใหม่: ${ITEMS[m.item].name}!`, 2.5);
         if (m.claim) { const c = rodClaims(); c.n++; try { localStorage.setItem('rodClaims', JSON.stringify(c)); } catch (e) { /* storage off */ } }
         break;
@@ -711,6 +771,29 @@ class Game {
         const d = pl ? cam.distanceTo(pl.pos) : 10;
         sfx.zap(Math.max(0.2, 1 - d / 30));
         if (m.ids.length > 1) sfx.electric(Math.max(0.1, 0.5 - d / 60));
+        break;
+      }
+      case 'ak': {   // a bullet: tracer, muzzle flash and impact (my own: just the tracer and impact)
+        const me = m.id === this.localId;
+        const from = me && this.fps && this.akView.ok ? this.akView.muzzleWorld(new THREE.Vector3(), this.camera) : this.akMuzzle(m.id);
+        if (from) this.fx.bullet(from, new THREE.Vector3(...m.b), m.hit);
+        if (!me && pl) {
+          pl.sm.akShot();
+          const d = cam.distanceTo(pl.pos);
+          if (d < 90) sfx.akShot(Math.max(0.08, 0.8 - d / 110));
+          if (from && d < 40) this.fx.flare(from, 0xffc860, 0.8, 0.05);
+        } else if (me) pl?.sm.akShot();
+        break;
+      }
+      case 'akReload': {   // the magazine sounds line up with the animation (scaled to the reload time)
+        const A = ITEMS.ak, sc = A.reloadTime / (m.empty ? RELOAD_CLIP.lenEmpty : RELOAD_CLIP.len);
+        const vol = m.id === this.localId ? 0.9 : pl ? Math.max(0, 0.7 - cam.distanceTo(pl.pos) / 30) : 0;
+        if (m.id === this.localId) this.akView.reload(A.reloadTime, !!m.empty);
+        if (vol > 0.02) {
+          setTimeout(() => sfx.akOut(vol), RELOAD_CLIP.magOut * sc * 1000);
+          setTimeout(() => sfx.akIn(vol), RELOAD_CLIP.magIn * sc * 1000);
+          if (m.empty) setTimeout(() => sfx.akBolt(vol), RELOAD_CLIP.bolt * sc * 1000);
+        }
         break;
       }
       case 'bound':
@@ -853,6 +936,7 @@ class Game {
     this.updateCamera(dt);
     this.updateHud();
     this.renderer.render(this.scene, this.camera);
+    if (this.akFp) this.akView.render(this.renderer);   // the first-person AK over the world
   }
 
   updateLocal(dt) {
@@ -864,7 +948,7 @@ class Game {
     if (k.KeyA || k.ArrowLeft) ix -= 1;
     if (k.KeyD || k.ArrowRight) ix += 1;
     if (k.KeyQ) this.yaw += dt * 2.5;
-    if (k.KeyR) this.yaw -= dt * 2.5;
+    if (k.KeyR && !this.hasAk()) this.yaw -= dt * 2.5;
     const il = Math.hypot(ix, iy);
     if (il > 1) { ix /= il; iy /= il; }
     if (me && me.sn > 0 && !this.driving) { ix = iy = 0; this.jumpQueued = false; }   // stunned: no control
@@ -958,6 +1042,7 @@ class Game {
       if (bs && !bs.sk.startsWith('d') && this.zone === 'reef') pushOutOfFish(b.p, bs.p[0], bs.p[1], bs.p[2], bs.ry);
       this.mv = Math.hypot(b.v.x, b.v.z) / BASE_SPEED;
     }
+    if (this.trigger && this.hasAk()) this.fireAk();   // AK: keeps firing while the trigger is held
     this.jumpQueued = false;
     this.sendT -= dt;
     if (this.sendT <= 0) { this.sendT = 1 / 20; this.sendState(); }
@@ -1135,6 +1220,8 @@ class Game {
   updateViewModel(dt) {
     const me = this.me, vm = this.viewModel;
     vm.visible = this.fps && !!me && !me.dead && !this.scoped && !this.driving && !(me.pw > 0);
+    this.akFp = vm.visible && me.it === 'ak';
+    if (this.akFp) { vm.visible = false; this.akView.update(dt, this.camera); }
     this.recoil = Math.max(0, this.recoil - dt * 5);
     if (!vm.visible) return;
     const rifle = me.it === 'rifle';
@@ -1297,7 +1384,19 @@ class Game {
     $('bScope').classList.toggle('on', this.scoped);
     $('bCrouch').classList.toggle('on', this.crouch);
     $('scope').classList.toggle('hidden', !this.scoped);
-    $('xhair').classList.toggle('hidden', !rifle || this.scoped);
+    $('xhair').classList.toggle('hidden', !(rifle || this.hasAk()) || this.scoped);
+    // AK: ammo counter and reload button
+    const ak = this.hasAk();
+    document.body.classList.toggle('ak', ak);
+    $('ammo').classList.toggle('hidden', !ak);
+    if (ak) {
+      if (me.rl > 0) this.akWasReloading = true;
+      else if (this.akWasReloading) { this.akWasReloading = false; this.akLocal = me.am; }
+      if (!(me.rl > 0)) this.akLocal = Math.min(this.akLocal, me.am);
+      if (me.am > this.akLocal + 0 && !(me.rl > 0) && this.time > this.akNext + 0.6) this.akLocal = me.am;   // caught up with the host
+      const t = me.rl > 0 ? `🔄 รีโหลด... • สำรอง ${me.ar}` : `${this.akLocal} / ${me.ar}`;
+      if (t !== this.lastAmmo) { $('ammo').textContent = t; $('ammo').classList.toggle('low', this.akLocal <= 5); this.lastAmmo = t; }
+    } else this.trigger = false;
     this.updateMapHud();
 
     let center = '';

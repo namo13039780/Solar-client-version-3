@@ -7,6 +7,7 @@ import { makeRifle } from './rifle.js';
 import { makePawn } from './pawn.js';
 import { makeRod, ROD_LEN } from './props.js';
 import { Whip } from './whip.js';
+import { makeAk, AK_GRIP, AK_GUARD, RELOAD_CLIP } from './ak.js';
 
 const loader = new THREE.TextureLoader();
 export const itemTextures = {};
@@ -269,6 +270,43 @@ export class Stickman {
     this.ik('upper_arm_L', 'forearm_L', this.rifle.localToWorld(_v.copy(GUARD)), [0.8, -1, 0]);
   }
 
+  // AK-47: held like the rifle; it kicks back on every shot; reloading, the left hand pulls the
+  // magazine down and away, then pushes a new one in (same timeline as the first-person animation)
+  holdAk(dt, s) {
+    const has = this.item === 'ak' && !s.dv && !s.dead && !(s.pw > 0);
+    if (has && !this.ak) { this.ak = makeAk(); this.body.add(this.ak.group); this.akKickV = 0; }
+    if (!this.ak) return;
+    this.ak.group.visible = has;
+    if (!has) return;
+    this.itemSprite.visible = false;
+    const firing = this.time - (this.akShotAt || -9) < 0.25;
+    this.aimK = (this.aimK || 0) + ((firing ? 1 : 0) - (this.aimK || 0)) * Math.min(1, dt * 12);
+    this.akKickV = Math.max(0, (this.akKickV || 0) - dt * 14);
+    const a = this.aimK, kick = this.akKickV;
+    this.group.updateMatrixWorld(true);
+    const c = this.body.worldToLocal(this.bones.spine_003.getWorldPosition(_v));
+    this.ak.group.position.set(c.x - 0.12 + a * 0.02, c.y + 0.06 + a * 0.12, c.z + 0.2 - kick * 0.05);
+    this.ak.group.rotation.set(0.12 * (1 - a) - kick * 0.12, 0.05 * (1 - a), 0);
+    // reload: where the magazine is
+    const total = ITEMS.ak.reloadTime, rl = s.rl || 0;
+    let magOff = 0;
+    if (rl > 0 && this.ak.mag) {
+      const ct = (1 - rl / total) * RELOAD_CLIP.lenEmpty;
+      if (ct > RELOAD_CLIP.magOut && ct < RELOAD_CLIP.magIn) {
+        const k = (ct - RELOAD_CLIP.magOut) / (RELOAD_CLIP.magIn - RELOAD_CLIP.magOut);
+        magOff = Math.sin(k * Math.PI);           // out and down, then back up into the gun
+      }
+    }
+    if (this.ak.mag) this.ak.mag.position.set(this.ak.magHome.x - magOff * 0.06, this.ak.magHome.y - magOff * 0.32, this.ak.magHome.z - magOff * 0.05);
+    this.group.updateMatrixWorld(true);
+    this.ik('upper_arm_R', 'forearm_R', this.ak.group.localToWorld(_v.copy(AK_GRIP)), [-0.6, -1, -0.2]);
+    const left = magOff > 0.02 && this.ak.mag ? this.ak.mag.localToWorld(_v2.set(0, -0.12, 0)) : this.ak.group.localToWorld(_v.copy(AK_GUARD));
+    this.ik('upper_arm_L', 'forearm_L', left, [0.8, -1, 0]);
+  }
+
+  // a shot was fired: kick the gun back (third person)
+  akShot() { this.akShotAt = this.time; this.akKickV = 1; }
+
   // two-bone IK: put the end of the forearm at `target` (world), elbow bending toward `pole` (body space)
   ik(up, lo, target, pole) {
     const U = this.bones[up], L = this.bones[lo], H = this.bones[lo.replace('forearm', 'hand')];
@@ -492,6 +530,7 @@ export class Stickman {
     }
     if (sad) { this.turn(this.bones.neck, X, 0.2); this.turn(this.bones.head, X, 0.25); }
     this.holdRifle(dt, s, act, at);
+    this.holdAk(dt, s);
 
     // drunk sway / grabbed wiggle / leaning into the nuke
     this.body.rotation.z = drunk ? Math.sin(t * 2.5) * 0.25 : s.gb ? Math.sin(t * 20) * 0.2 : s.sn > 0 ? Math.sin(t * 14) * 0.3 : 0;   // stunned: dizzy wobble

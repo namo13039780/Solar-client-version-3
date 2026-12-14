@@ -12,6 +12,7 @@ import kingImg from '../assets/king.png';
 import rodImg from '../assets/rod.png';
 import shrimpImg from '../assets/shrimp.png';
 import whipImg from '../assets/whip.png';
+import akImg from '../assets/ak47.png';
 export { default as swordSound } from '../assets/sword-swing.mp3';
 export { default as nukeSiren } from '../assets/nuke-siren.mp3';   // first 20 s of the siren
 export { default as rifleShot } from '../assets/rifle-shot.mp3';
@@ -20,6 +21,10 @@ export { default as tractorEngine } from '../assets/tractor-engine.mp3';   // se
 export { default as teleportSound } from '../assets/teleport.mp3';         // King Chess skill
 export { default as whipSnap } from '../assets/whip-snap.mp3';             // whoosh + crack (crack 0.26 s in)
 export { default as electricSound } from '../assets/electric.mp3';         // the whip turns electric
+export { default as akShotSound } from '../assets/ak-shot.mp3';            // AK-47: one shot
+export { default as akMagOutSound } from '../assets/ak-magout.mp3';        // reload: magazine out
+export { default as akMagInSound } from '../assets/ak-magin.mp3';          // reload: magazine in
+export { default as akBoltSound } from '../assets/ak-bolt.mp3';            // reload (empty): bolt
 
 // build number from CI (GitHub run number); "dev" for local builds
 export const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
@@ -107,6 +112,14 @@ export const ITEMS = {
     lampRange: 3.5, wrapTime: 1.4, elecTime: 15,
     shockDamage: 10, shockStun: 0.6, chainRange: 5, chainMax: 3, chainDamage: 8, chainStun: 0.4,
     desc: 'ฟาด 13 ระยะไกล • สกิล: ฟาดพื้น 3 ทีแส้ติดไฟ ตีติดไฟ ตีรัวๆ โดนแส้มัด',
+  },
+  ak: {
+    // automatic rifle: hold to fire. 30 in the magazine + 50 spare; every kill with it gives 30 more.
+    // Reloading pulls the magazine out and puts a new one in (the animation of the FPS pack)
+    name: 'AK-47', img: akImg, cooldown: 0, chance: 0.03,   // 3% on every respawn
+    damage: 7, rate: 0.1, mag: 30, reserve: 50, killAmmo: 30, reloadTime: 2.6, range: 140,
+    spread: 0.012, bloom: 0.004, maxSpread: 0.045,
+    desc: 'ปืนกล ยิงรัว นัดละ 7 • แม็ก 30 + สำรอง 50 • ฆ่าได้ +30',
   },
   shrimp: {
     // admin only (never rolled): thrown like TNT; where it lands the giant fish comes down and

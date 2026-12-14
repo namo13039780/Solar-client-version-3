@@ -323,6 +323,7 @@ export class Server {
       case 'bunker': this.useBunker(p); break;
       case 'claimRod': this.claimRod(p); break;
       case 'openGift': this.openGift(p); break;
+      case 'reload': this.akReload(p); break;
       case 'admin':
         // only a player who proved they hold the admin key (see admin.js) may use it; anyone
         // else sending it is trying to cheat
@@ -403,6 +404,57 @@ export class Server {
       this.damage(o, W.damage, p, '🪢', { x: f.x * 4, y: 3, z: f.z * 4 });
       if (now() < (p.whipElecUntil || 0)) this.shock(o, p);
       else if (now() < (p.whipFireUntil || 0)) this.burn(o, p);
+    });
+  }
+
+  // ---------- AK-47 ----------
+  giveAmmo(p) { if (p.item === 'ak') { p.ammo = ITEMS.ak.mag; p.reserve = ITEMS.ak.reserve; p.reloadUntil = 0; p.akSpread = 0; } }
+
+  // one shot: the shooter says where they aim, the host adds a little spread (more while spraying)
+  akFire(p, m) {
+    const A = ITEMS.ak, t = now();
+    if (p.dead || p.grabbedBy || p.eaten || t < (p.stunUntil || 0) || this.pawn(p) || t < (p.reloadUntil || 0)) return;
+    if (t < (p.akNext || 0) - 0.03) return;                 // fire rate (a little slack for network jitter)
+    if (!(p.ammo > 0)) { this.akReload(p); return; }
+    const d = m && m.d;
+    if (!Array.isArray(d) || d.length !== 3 || !d.every(Number.isFinite)) return;
+    const l = Math.hypot(d[0], d[1], d[2]);
+    if (l < 1e-3) return;
+    p.akNext = Math.max(t, (p.akNext || 0)) + A.rate;
+    if (t - (p.akLast || 0) > 0.35) p.akSpread = 0;         // let go of the trigger: back to accurate
+    p.akLast = t;
+    const sp = Math.min(A.maxSpread, A.spread + (p.akSpread || 0));
+    p.akSpread = (p.akSpread || 0) + A.bloom;
+    const dir = { x: d[0] / l + (Math.random() - 0.5) * 2 * sp, y: d[1] / l + (Math.random() - 0.5) * 2 * sp, z: d[2] / l + (Math.random() - 0.5) * 2 * sp };
+    const dl = Math.hypot(dir.x, dir.y, dir.z); dir.x /= dl; dir.y /= dl; dir.z /= dl;
+    p.ammo--;
+    const eye = { x: p.pos.x, y: p.pos.y + 1.55, z: p.pos.z };
+    const bodies = [], reef = this.zone(p) === 'reef';
+    for (const o of this.players.values()) {
+      if (o === p || o.dead || reef) continue;
+      if (o.drv) { const st = this.driverSeat(o); bodies.push({ id: o.id, x: st.x, y: st.y - 0.2, z: st.z, h: 1.3 }); }
+      else bodies.push({ id: o.id, x: o.pos.x, y: o.pos.y, z: o.pos.z, h: o.cr ? ITEMS.rifle.crouchHeight : HEIGHT });
+    }
+    const r = raycast(eye, dir, A.range, bodies);
+    const fishAt = reef ? this.lair.rayHit(eye, dir) : Infinity;
+    if (fishAt < r.t) { r.t = fishAt; r.id = null; }
+    const end = { x: eye.x + dir.x * r.t, y: eye.y + dir.y * r.t, z: eye.z + dir.z * r.t };
+    this.fx({ k: 'ak', id: p.id, b: [end.x, end.y, end.z].map((v) => +v.toFixed(2)), hit: r.id ? 1 : 0 });
+    if (r.id) this.damage(this.players.get(r.id), A.damage, p, '🔫', { x: dir.x * 1.2, y: 0.6, z: dir.z * 1.2 });
+    else if (fishAt === r.t) this.lair.hurtBoss(p, A.damage, end);
+    if (p.ammo <= 0) this.akReload(p);                       // empty: reload by itself
+  }
+
+  akReload(p) {
+    const A = ITEMS.ak, t = now();
+    if (p.item !== 'ak' || p.dead || t < (p.reloadUntil || 0) || p.ammo >= A.mag || !(p.reserve > 0)) return;
+    const empty = !(p.ammo > 0), until = t + A.reloadTime;
+    p.reloadUntil = until;
+    this.fx({ k: 'akReload', id: p.id, empty: empty ? 1 : 0 });
+    this.later(A.reloadTime, () => {
+      if (p.reloadUntil !== until || p.dead || p.item !== 'ak') return;
+      const n = Math.min(A.mag - p.ammo, p.reserve);
+      p.ammo += n; p.reserve -= n; p.reloadUntil = 0;
     });
   }
 
@@ -505,6 +557,7 @@ export class Server {
 
   useItem(p, m) {
     if (p.drv) return;                                     // hands on the steering wheel
+    if (p.item === 'ak') { this.akFire(p, m); return; }
     if (p.item === 'sword') { this.attack(p); return; }   // the item button swings too
     const t = now();
     if (!this.canAct(p) || p.grabbing) return;
@@ -708,7 +761,7 @@ export class Server {
     }
     if (!ITEMS[m.give] || o.dead) return;
     if (o.grabbing) this.release(o);
-    o.item = m.give; o.cd[m.give] = 0;
+    o.item = m.give; o.cd[m.give] = 0; this.giveAmmo(o);
     this.send(o.id, { t: 'newItem', item: o.item });
     this.feed(`🛠️ แอดมินเสก ${ITEMS[o.item].name} ให้ ${o.name}`);
     if (o.item === 'nuke') this.fx({ k: 'nukeget', id: o.id });
@@ -858,6 +911,11 @@ export class Server {
     o.maskUntil = 0; o.sadUntil = 0; o.rageUntil = 0; o.regenUntil = 0;
     o.shameUntil = 0; o.hair = -1; o.nuke = null;
     if (from && from !== o) from.kills++;
+    if (from && from !== o && from.item === 'ak' && !from.dead && this.players.has(from.id)) {   // a kill with the AK: 30 more rounds
+      from.reserve = (from.reserve || 0) + ITEMS.ak.killAmmo;
+      this.send(from.id, { t: 'fx', k: 'say', id: from.id, s: `🔫 +${ITEMS.ak.killAmmo} กระสุน` });
+    }
+    o.reloadUntil = 0;
     this.feed(msg || (from && from !== o ? `${from.name} ${icon} ${o.name}` : `${o.name} ตาย`));
   }
 
@@ -870,12 +928,14 @@ export class Server {
     const r = Math.random();
     if (r < ITEMS.nuke.chance) { if (old !== 'nuke') return 'nuke'; }
     else if (r < ITEMS.nuke.chance + ITEMS.king.chance) { if (old !== 'king') return 'king'; }
-    const choices = ITEM_KEYS.filter(k => k !== old && k !== 'nuke' && k !== 'king' && k !== 'rod' && !ITEMS[k].adminOnly && !ITEMS[k].boxOnly);
+    else if (r < ITEMS.nuke.chance + ITEMS.king.chance + ITEMS.ak.chance) { if (old !== 'ak') return 'ak'; }
+    const choices = ITEM_KEYS.filter(k => k !== old && k !== 'nuke' && k !== 'king' && k !== 'rod' && k !== 'ak' && !ITEMS[k].adminOnly && !ITEMS[k].boxOnly);
     return choices[Math.floor(Math.random() * choices.length)];
   }
 
   respawn(o) {
     o.item = this.rollItem(o.item, o);
+    this.giveAmmo(o);
     o.cd = {}; o.hp = MAX_HP; o.dead = false; o.drv = false; o.stunUntil = 0; o.pawnUntil = 0; o.kingUntil = 0;
     o.pos = this.lair.respawnSpot(o) || randomSpawn(); o.v = { x: 0, y: 0, z: 0 };
     this.teleport(o);
@@ -1122,6 +1182,15 @@ export class Server {
       const immune = t < target.drunkUntil;
       if (p.grabbing && t - p.grabAt > 0.8) this.attack(p);
       else if (!immune && bd < (buffed ? 6 : p.item === 'whip' ? ITEMS.whip.range - 0.3 : 1.8) && Math.random() < dt * 3) this.attack(p);
+      if (p.item === 'ak' && bd < 35 && bd > 2) {   // bursts with the AK, aiming at the chest with some error
+        if (!ai.burst && Math.random() < dt * 1.2) ai.burst = 4 + (Math.random() * 6 | 0);
+        if (ai.burst && t >= (p.akNext || 0)) {
+          ai.burst--;
+          const e = 0.03 + bd / 400;
+          p.ry = want;
+          this.useItem(p, { d: [target.pos.x - p.pos.x + (Math.random() - 0.5) * bd * e, target.pos.y + 1.1 - (p.pos.y + 1.55) + (Math.random() - 0.5) * bd * e, target.pos.z - p.pos.z + (Math.random() - 0.5) * bd * e] });
+        }
+      }
       if (ready && Math.random() < dt * 1.5) {
         if (p.item === 'tnt' && bd < 3.5) this.useItem(p);
         else if (p.item === 'phone' && bd > 8 && bd < 16) { p.ry = want; this.useItem(p); }
@@ -1178,7 +1247,7 @@ export class Server {
         rg: Math.max(0, p.rageUntil - t), rr: Math.max(0, p.regenUntil - t),
         hs: p.hair, sh: Math.max(0, p.shameUntil - t), sun: p.inSun && t < p.shameUntil ? 1 : 0,
         gb: p.grabbedBy || 0, gr: p.grabbing || 0, k: p.kills, d: p.deaths,
-        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, pw: +Math.max(0, (p.pawnUntil || 0) - t).toFixed(1), kg: +Math.max(0, (p.kingUntil || 0) - t).toFixed(1), dv: p.drv ? 1 : 0, lv: p.fight ? Math.max(0, BOSS.lives - p.fight.deaths) : 0, nc: p.noCd ? 1 : 0, bn: +Math.max(0, (p.burnUntil || 0) - t).toFixed(1), bh: t < (p.heavyUntil || 0) ? 1 : 0, bd: +Math.max(0, (p.boundUntil || 0) - t).toFixed(1), wf: +Math.max(0, (p.whipFireUntil || 0) - t).toFixed(1), we: +Math.max(0, (p.whipElecUntil || 0) - t).toFixed(1), sw: t < (p.stunUntil || 0) ? p.stunWhy || '' : '', ea: p.eaten ? 1 : 0, sn: +Math.max(0, (p.stunUntil || 0) - t).toFixed(2), wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
+        cr: p.cr ? 1 : 0, sc: p.sc ? 1 : 0, pw: +Math.max(0, (p.pawnUntil || 0) - t).toFixed(1), kg: +Math.max(0, (p.kingUntil || 0) - t).toFixed(1), dv: p.drv ? 1 : 0, lv: p.fight ? Math.max(0, BOSS.lives - p.fight.deaths) : 0, nc: p.noCd ? 1 : 0, am: p.item === 'ak' ? p.ammo | 0 : 0, ar: p.item === 'ak' ? p.reserve | 0 : 0, rl: +Math.max(0, (p.reloadUntil || 0) - t).toFixed(2), bn: +Math.max(0, (p.burnUntil || 0) - t).toFixed(1), bh: t < (p.heavyUntil || 0) ? 1 : 0, bd: +Math.max(0, (p.boundUntil || 0) - t).toFixed(1), wf: +Math.max(0, (p.whipFireUntil || 0) - t).toFixed(1), we: +Math.max(0, (p.whipElecUntil || 0) - t).toFixed(1), sw: t < (p.stunUntil || 0) ? p.stunWhy || '' : '', ea: p.eaten ? 1 : 0, sn: +Math.max(0, (p.stunUntil || 0) - t).toFixed(2), wl: !p.bot && p.id !== 'host' && this.whitelist.has(p.name.toLowerCase()) ? 1 : 0,
       });
     }
     this.send(null, {

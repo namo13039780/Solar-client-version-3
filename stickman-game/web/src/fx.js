@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { itemTextures } from './stickman.js';
 import { groundAt } from './world.js';
 import { fatLine, setLine } from './fatline.js';
-import { swordSound, nukeSiren, rifleShot, rifleReload, tractorEngine, teleportSound, whipSnap, electricSound, ENGINE_LOOP } from './config.js';
+import { swordSound, nukeSiren, rifleShot, rifleReload, tractorEngine, teleportSound, whipSnap, electricSound, akShotSound, akMagOutSound, akMagInSound, akBoltSound, ENGINE_LOOP } from './config.js';
 
 // ---------- tiny synth (no audio files needed) ----------
 let actx = null;
@@ -12,7 +12,7 @@ export function unlockAudio() {
   if (actx) for (const k in clips) loadClip(k);
 }
 // mp3 clips decoded once into WebAudio buffers (falls back to <audio> until decoded)
-const clips = { sword: { url: swordSound }, siren: { url: nukeSiren }, shot: { url: rifleShot }, reload: { url: rifleReload }, engine: { url: tractorEngine }, teleport: { url: teleportSound }, whip: { url: whipSnap }, electric: { url: electricSound } };
+const clips = { sword: { url: swordSound }, siren: { url: nukeSiren }, shot: { url: rifleShot }, reload: { url: rifleReload }, engine: { url: tractorEngine }, teleport: { url: teleportSound }, whip: { url: whipSnap }, electric: { url: electricSound }, akShot: { url: akShotSound }, akOut: { url: akMagOutSound }, akIn: { url: akMagInSound }, akBolt: { url: akBoltSound } };
 function loadClip(k) {
   const c = clips[k];
   if (c.buf || c.loading) return;
@@ -112,6 +112,10 @@ export const sfx = {
   teleport: (vol = 1) => playClip('teleport', vol),
   whip: (vol = 1) => playClip('whip', vol),   // whoosh, then the crack 0.26 s in
   electric: (vol = 1) => playClip('electric', vol),
+  akShot: (vol = 1) => playClip('akShot', vol),
+  akOut: (vol = 1) => playClip('akOut', vol),
+  akIn: (vol = 1) => playClip('akIn', vol),
+  akBolt: (vol = 1) => playClip('akBolt', vol),
   zap: (vol = 1) => { noise(0.18, 0.5 * vol, 6000); tone(1800, 0.12, 'square', 0.08 * vol, 0, 300); tone(900, 0.15, 'sawtooth', 0.06 * vol, 0.04, 2400); },
   nukeSiren: () => playSiren(),
   pop: () => tone(600, 0.1, 'sine', 0.15, 0, 1200),
@@ -305,6 +309,30 @@ export class Effects {
     });
     this.burst(b, 10, { tex: 'star', speed: [2, 6], life: [0.15, 0.35], size: [0.45, 0.05], color: [0xffffff, 0x6fd8ff], add: true });
     this.flare(b, 0x9fe4ff, 2, 0.15);
+  }
+
+  // one bullet: a short bright streak, a muzzle flash, and sparks (or a puff of red) where it hit
+  bullet(a, b, hit) {
+    const len = a.distanceTo(b);
+    if (len > 0.3) {
+      const g = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, Math.min(len, 6), 4, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      g.userData.own = true;
+      const dir = b.clone().sub(a).normalize();
+      g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      this.add(g, 0.09, (o, k) => { o.position.copy(a).addScaledVector(dir, Math.min(1, k * 1.6) * len - Math.min(len, 6) / 2); o.material.opacity = 1 - k; });
+    }
+    this.flare(a, 0xffc860, 0.9, 0.05);
+    if (hit) this.burst(b, 6, { tex: 'smoke', speed: [0.6, 2], life: [0.2, 0.4], size: [0.2, 0.6], color: [0xd01818, 0x700000], opacity: [0.9, 0], drag: 4 });
+    else this.burst(b, 5, { tex: 'star', speed: [2, 5], life: [0.15, 0.3], size: [0.25, 0.04], color: [0xffffff, 0xffb040], add: true, gravity: 10 });
+  }
+
+  // a spent case flying out of the right side of the gun
+  shell(at, right) {
+    const m = new THREE.Mesh(this.shellGeo || (this.shellGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.035, 6)), this.shellMat || (this.shellMat = new THREE.MeshLambertMaterial({ color: 0xd9a441, emissive: 0x3a2a08 })));
+    m.position.copy(at);
+    const v = right.clone().multiplyScalar(1.6 + Math.random()).add(new THREE.Vector3(0, 1.8 + Math.random(), 0));
+    const spin = new THREE.Vector3(Math.random() * 20, Math.random() * 20, Math.random() * 20);
+    this.add(m, 0.9, (o, k, dt) => { v.y -= 14 * dt; o.position.addScaledVector(v, dt); o.rotation.x += spin.x * dt; o.rotation.z += spin.z * dt; });
   }
 
   // a big bright glow that pops and fades
