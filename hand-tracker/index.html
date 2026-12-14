@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hand tracker</title>
+<meta name="claude:search" content="ตัวติดตามมือแบบเรียลไทม์ผ่านกล้องเว็บแคม แสดงโครงกระดูกมือ 21 จุด นับนิ้ว จำท่ามือ และวาดกลางอากาศด้วยการจีบนิ้ว A webcam hand tracking tool with skeleton overlay, finger counting, gesture recognition and air drawing, built on MediaPipe.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121417);--ink:light-dark(#15171a,#eef0f3);--mute:light-dark(#5d636b,#9aa1aa);--line:light-dark(#e3e5e8,#2a2e34);--card:light-dark(#f5f6f7,#1b1e22);--L:#2f6bff;--R:#ff5a36;--ok:#14a05a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Anuphan,"Noto Sans Thai",system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:16px max(16px,3vw)}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0;font-weight:700}
+#status{color:var(--mute);font-size:15px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;padding:0 max(16px,3vw) 24px}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+#stage{position:relative;background:#0b0d10;border-radius:14px;overflow:hidden;aspect-ratio:4/3;max-height:78vh;width:100%;display:grid;place-items:center}
+#stage video,#stage img,#stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#stage .mir{transform:scaleX(-1)}
+#empty{position:relative;z-index:2;text-align:center;color:#d8dce2;padding:24px;max-width:460px}
+#empty svg{width:120px;height:auto;margin-bottom:8px}
+#empty p{margin:6px 0 16px}
+#fps{position:absolute;z-index:3;top:10px;left:10px;background:#000a;color:#fff;font-size:13px;padding:3px 8px;border-radius:6px;display:none}
+button,select,label.btn{font:inherit;font-size:16px;min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.main{background:var(--R);border-color:var(--R);color:#fff;font-weight:600}
+button:focus-visible,select:focus-visible,label.btn:focus-within,input:focus-visible{outline:3px solid var(--L);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+label.btn input{position:absolute;opacity:0;width:1px;height:1px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+aside{display:flex;flex-direction:column;gap:14px}
+.box{background:var(--card);border-radius:14px;padding:14px 16px}
+.box h2{font-size:17px;margin:0 0 8px}
+.tog{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;cursor:pointer}
+.tog input{width:22px;height:22px;accent-color:var(--R)}
+.hand{border-left:6px solid var(--c);background:var(--card);border-radius:14px;padding:12px 16px}
+.hand .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.hand b{font-size:20px}
+.big{font-size:44px;font-weight:700;line-height:1;color:var(--c)}
+.fing{display:flex;gap:6px;margin:10px 0 6px}
+.fing span{flex:1;height:34px;border-radius:8px;background:var(--line);display:grid;place-items:center;font-size:13px;color:var(--mute)}
+.fing span.on{background:var(--c);color:#fff}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;background:var(--c)}
+.small{font-size:14px;color:var(--mute)}
+#hands:empty::before{content:"ยังไม่เห็นมือ — ยกมือขึ้นมาให้กล้องเห็น";color:var(--mute);display:block;padding:12px 0}
+footer{padding:0 max(16px,3vw) 24px;color:var(--mute);font-size:14px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Hand tracker</h1>
+  <span id="status">กำลังโหลดโมเดลจับมือ…</span>
+</header>
+<main>
+  <section>
+    <div id="stage">
+      <video id="vid" playsinline muted></video>
+      <img id="pic" alt="" hidden>
+      <canvas id="cv"></canvas>
+      <div id="fps"></div>
+      <div id="empty">
+        <svg viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-width="5"><path stroke="#ff5a36" d="M60 100 V62 M60 62 L44 26 M60 62 L58 18 M60 62 L74 22 M60 62 L86 34 M60 82 L30 60"/></g><g fill="#fff"><circle cx="60" cy="100" r="6"/><circle cx="60" cy="62" r="5"/><circle cx="44" cy="26" r="5"/><circle cx="58" cy="18" r="5"/><circle cx="74" cy="22" r="5"/><circle cx="86" cy="34" r="5"/><circle cx="30" cy="60" r="5"/></g></svg>
+        <p>เปิดกล้องเพื่อเริ่มติดตามมือ หรือเลือกรูป/วิดีโอที่มีมืออยู่ในภาพ<br><span class="small" style="color:#9aa1aa">ทุกอย่างประมวลผลในเบราว์เซอร์ของคุณ ไม่มีการส่งภาพออกไปไหน</span></p>
+      </div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="cam" class="main" disabled>เปิดกล้อง</button>
+      <label class="btn">เลือกรูป/วิดีโอ<input id="file" type="file" accept="image/*,video/*"></label>
+      <button id="clear">ล้างภาพวาด</button>
+      <button id="copy">คัดลอกพิกัด</button>
+    </div>
+  </section>
+  <aside>
+    <div id="hands"></div>
+    <div class="box">
+      <h2>ตั้งค่า</h2>
+      <label class="tog">กลับด้านภาพ (เหมือนกระจก)<input type="checkbox" id="mirror" checked></label>
+      <label class="tog">วาดกลางอากาศ (จีบนิ้วโป้ง+นิ้วชี้)<input type="checkbox" id="draw"></label>
+      <label class="tog">แสดงหมายเลขจุด<input type="checkbox" id="nums"></label>
+      <label class="tog">จำนวนมือสูงสุด
+        <select id="max"><option>1</option><option selected>2</option><option>4</option></select></label>
+    </div>
+  </aside>
+</main>
+<footer>ใช้ MediaPipe Gesture Recognizer — ตรวจจับ 21 จุดต่อมือ, บอกมือซ้าย/ขวา, นับนิ้ว, และจำท่ามือ 7 แบบ</footer>
+
+<script type="module">
+{
+const VER = "1.2.3";
+const LIB = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}`;
+const MODEL = "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task";
+
+const $ = id => document.getElementById(id);
+const vid = $("vid"), pic = $("pic"), cv = $("cv"), ctx = cv.getContext("2d");
+const statusEl = $("status"), handsEl = $("hands"), fpsEl = $("fps");
+
+const GESTURE_TH = {Closed_Fist:"กำปั้น ✊",Open_Palm:"แบมือ ✋",Pointing_Up:"ชี้ขึ้น ☝",Thumb_Up:"ยกนิ้วโป้ง 👍",Thumb_Down:"คว่ำนิ้วโป้ง 👎",Victory:"ชูสองนิ้ว ✌",ILoveYou:"I love you 🤟",None:"—"};
+const FINGERS = ["โป้ง","ชี้","กลาง","นาง","ก้อย"];
+const CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+const COL = {Left:"#2f6bff",Right:"#ff5a36"};
+
+let rec = null, mode = "VIDEO", source = null, stream = null, last = null, lastTs = -1;
+let strokes = [], pinching = {}, frames = 0, fpsT = performance.now();
+const prefs = (() => { try { return JSON.parse(localStorage.getItem("ht-prefs")) || {}; } catch { return {}; } })();
+for (const k of ["mirror","draw","nums"]) if (k in prefs) $(k).checked = prefs[k];
+if (prefs.max) $("max").value = prefs.max;
+const savePrefs = () => { try { localStorage.setItem("ht-prefs", JSON.stringify({mirror:$("mirror").checked,draw:$("draw").checked,nums:$("nums").checked,max:$("max").value})); } catch {} };
+
+const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z - b.z) * 0.5);
+
+function fingersUp(lm) {
+  const up = [d(lm[4], lm[17]) > d(lm[3], lm[17]) * 1.05 && d(lm[4], lm[5]) > d(lm[0], lm[5]) * 0.45];
+  for (const [tip, pip] of [[8,6],[12,10],[16,14],[20,18]]) up.push(d(lm[tip], lm[0]) > d(lm[pip], lm[0]) * 1.1);
+  return up;
+}
+
+function pinchAmount(lm) {
+  const size = d(lm[0], lm[9]) || 1;
+  return d(lm[4], lm[8]) / size;
+}
+
+async function boot() {
+  try {
+    statusEl.textContent = "กำลังโหลดไลบรารี…";
+    const { GestureRecognizer, FilesetResolver } = await import(`${LIB}/vision_bundle.mjs`);
+    const files = await FilesetResolver.forVisionTasks(`${LIB}/wasm`);
+    statusEl.textContent = "กำลังโหลดโมเดล (~8 MB)…";
+    const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: "VIDEO", numHands: +$("max").value });
+    try { rec = await GestureRecognizer.createFromOptions(files, opts("GPU")); }
+    catch { rec = await GestureRecognizer.createFromOptions(files, opts("CPU")); }
+    statusEl.textContent = "พร้อมแล้ว";
+    $("cam").disabled = false;
+  } catch (e) {
+    statusEl.textContent = "โหลดโมเดลไม่สำเร็จ: ต้องต่ออินเทอร์เน็ตครั้งแรก (" + e.message + ")";
+  }
+}
+
+async function setMode(m) {
+  if (mode === m) return;
+  mode = m;
+  await rec.setOptions({ runningMode: m });
+}
+
+function stopSources() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  vid.pause(); vid.removeAttribute("src"); vid.srcObject = null;
+  pic.hidden = true; last = null; strokes = []; lastTs = -1;
+}
+
+async function startCam() {
+  if (stream) { stopSources(); source = null; $("cam").textContent = "เปิดกล้อง"; $("empty").hidden = false; fpsEl.style.display = "none"; render(); return; }
+  stopSources();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+  } catch (e) {
+    statusEl.textContent = "เปิดกล้องไม่ได้: " + (e.name === "NotAllowedError" ? "ไม่ได้รับอนุญาต — กดอนุญาตกล้องในเบราว์เซอร์" : e.message);
+    return;
+  }
+  vid.srcObject = stream;
+  await vid.play();
+  source = "cam";
+  await setMode("VIDEO");
+  $("cam").textContent = "ปิดกล้อง";
+  $("empty").hidden = true; fpsEl.style.display = "block";
+  statusEl.textContent = "กำลังติดตามมือ";
+  fit(vid.videoWidth, vid.videoHeight);
+  loop();
+}
+
+async function openFile(f) {
+  if (!f || !rec) return;
+  stopSources();
+  $("cam").textContent = "เปิดกล้อง";
+  $("empty").hidden = true;
+  const url = URL.createObjectURL(f);
+  if (f.type.startsWith("image/")) {
+    source = "img";
+    pic.src = url; pic.hidden = false;
+    await pic.decode();
+    fit(pic.naturalWidth, pic.naturalHeight);
+    await setMode("IMAGE");
+    last = rec.recognize(pic);
+    statusEl.textContent = last.landmarks.length ? `พบ ${last.landmarks.length} มือในรูป` : "ไม่พบมือในรูปนี้";
+    fpsEl.style.display = "none";
+    render(); showCards();
+  } else {
+    source = "file";
+    vid.src = url; vid.loop = true;
+    await vid.play();
+    await setMode("VIDEO");
+    fit(vid.videoWidth, vid.videoHeight);
+    fpsEl.style.display = "block";
+    statusEl.textContent = "กำลังติดตามมือในวิดีโอ";
+    loop();
+  }
+}
+
+function fit(w, h) {
+  cv.width = w; cv.height = h;
+  $("stage").style.aspectRatio = `${w}/${h}`;
+  applyMirror();
+}
+
+function applyMirror() {
+  const m = $("mirror").checked && source === "cam";
+  vid.classList.toggle("mir", m);
+}
+
+function loop() {
+  if (source !== "cam" && source !== "file") return;
+  if (vid.readyState >= 2) {
+    const ts = performance.now();
+    if (vid.currentTime !== lastTs) {
+      lastTs = vid.currentTime;
+      last = rec.recognizeForVideo(vid, ts);
+      track();
+      frames++;
+    }
+    render();
+    if (ts - fpsT > 500) { fpsEl.textContent = Math.round(frames * 1000 / (ts - fpsT)) + " fps"; frames = 0; fpsT = ts; showCards(); }
+  }
+  requestAnimationFrame(loop);
+}
+
+function handLabel(i) {
+  const raw = last.handedness[i]?.[0]?.categoryName || "Right";
+  // the model assumes a mirrored selfie image; raw camera frames are not mirrored
+  return source === "cam" ? (raw === "Left" ? "Right" : "Left") : raw;
+}
+
+function track() {
+  if (!$("draw").checked || !last) { pinching = {}; return; }
+  const seen = {};
+  last.landmarks.forEach((lm, i) => {
+    const side = handLabel(i); seen[side] = 1;
+    const p = pinchAmount(lm);
+    const pt = { x: (lm[4].x + lm[8].x) / 2, y: (lm[4].y + lm[8].y) / 2 };
+    if (p < 0.35) {
+      if (!pinching[side]) { pinching[side] = { pts: [], c: COL[side] }; strokes.push(pinching[side]); }
+      pinching[side].pts.push(pt);
+    } else if (p > 0.5) pinching[side] = null;
+  });
+  for (const s in pinching) if (!seen[s]) pinching[s] = null;
+}
+
+function render() {
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  if (!W) return;
+  const mir = $("mirror").checked && source === "cam";
+  const X = x => (mir ? 1 - x : x) * W, Y = y => y * H;
+  const s = Math.max(2, W / 320);
+  ctx.lineCap = ctx.lineJoin = "round";
+  for (const st of strokes) {
+    ctx.strokeStyle = st.c; ctx.lineWidth = s * 2.2;
+    ctx.beginPath();
+    st.pts.forEach((p, i) => i ? ctx.lineTo(X(p.x), Y(p.y)) : ctx.moveTo(X(p.x), Y(p.y)));
+    ctx.stroke();
+  }
+  if (!last) return;
+  last.landmarks.forEach((lm, i) => {
+    const c = COL[handLabel(i)];
+    ctx.strokeStyle = "#ffffffcc"; ctx.lineWidth = s * 1.6;
+    ctx.beginPath();
+    for (const [a, b] of CONN) { ctx.moveTo(X(lm[a].x), Y(lm[a].y)); ctx.lineTo(X(lm[b].x), Y(lm[b].y)); }
+    ctx.stroke();
+    lm.forEach((p, j) => {
+      ctx.fillStyle = c;
+      ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), s * ([4,8,12,16,20].includes(j) ? 2.2 : 1.5), 0, 7); ctx.fill();
+      if ($("nums").checked) {
+        ctx.fillStyle = "#fff"; ctx.font = `${Math.round(s * 4)}px sans-serif`;
+        ctx.fillText(j, X(p.x) + s * 2.5, Y(p.y) - s * 2);
+      }
+    });
+    const up = fingersUp(lm).filter(Boolean).length;
+    const wx = X(lm[0].x), wy = Y(lm[0].y) + s * 10;
+    ctx.font = `bold ${Math.round(s * 8)}px Anuphan, sans-serif`; ctx.textAlign = "center";
+    ctx.lineWidth = s * 2; ctx.strokeStyle = "#000a"; ctx.strokeText(up, wx, wy); ctx.fillStyle = c; ctx.fillText(up, wx, wy);
+    ctx.textAlign = "start";
+  });
+}
+
+function showCards() {
+  if (!last) { handsEl.innerHTML = ""; return; }
+  handsEl.innerHTML = last.landmarks.map((lm, i) => {
+    const side = handLabel(i), up = fingersUp(lm);
+    const g = last.gestures[i]?.[0];
+    const conf = Math.round((last.handedness[i]?.[0]?.score || 0) * 100);
+    const pinch = Math.max(0, Math.min(1, 1 - (pinchAmount(lm) - 0.2) / 0.8));
+    return `<div class="hand" style="--c:${COL[side]};margin-bottom:12px">
+      <div class="top"><b>มือ${side === "Left" ? "ซ้าย" : "ขวา"}</b><span class="small">มั่นใจ ${conf}%</span></div>
+      <div class="top" style="margin-top:6px"><span class="big">${up.filter(Boolean).length}</span><span>${GESTURE_TH[g?.categoryName] || "—"}${g && g.categoryName !== "None" ? ` <span class="small">${Math.round(g.score * 100)}%</span>` : ""}</span></div>
+      <div class="fing">${up.map((u, k) => `<span class="${u ? "on" : ""}">${FINGERS[k]}</span>`).join("")}</div>
+      <div class="small">จีบนิ้ว ${Math.round(pinch * 100)}%</div><div class="bar"><i style="width:${pinch * 100}%"></i></div>
+    </div>`;
+  }).join("");
+}
+
+$("cam").onclick = startCam;
+$("file").onchange = e => { openFile(e.target.files[0]); e.target.value = ""; };
+$("clear").onclick = () => { strokes = []; pinching = {}; render(); };
+$("copy").onclick = async () => {
+  const data = (last?.landmarks || []).map((lm, i) => ({ hand: handLabel(i), gesture: last.gestures[i]?.[0]?.categoryName, landmarks: lm.map(p => [+p.x.toFixed(4), +p.y.toFixed(4), +p.z.toFixed(4)]) }));
+  try { await navigator.clipboard.writeText(JSON.stringify(data)); statusEl.textContent = "คัดลอกพิกัดแล้ว"; }
+  catch { statusEl.textContent = "คัดลอกไม่ได้ในเบราว์เซอร์นี้"; }
+};
+$("mirror").onchange = () => { applyMirror(); render(); savePrefs(); };
+$("nums").onchange = () => { render(); savePrefs(); };
+$("draw").onchange = savePrefs;
+$("max").onchange = async () => { savePrefs(); if (rec) await rec.setOptions({ numHands: +$("max").value }); };
+
+boot();
+}
+</script>
+</body>
+</html>
