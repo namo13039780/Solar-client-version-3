@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hand tracker</title>
-<meta name="claude:search" content="ตัวติดตามมือแบบเรียลไทม์ผ่านกล้องเว็บแคม แสดงโครงกระดูกมือ 21 จุด นับนิ้ว จำท่ามือ และวาดกลางอากาศด้วยการจีบนิ้ว A webcam hand tracking tool with skeleton overlay, finger counting, gesture recognition and air drawing, built on MediaPipe.">
+<meta name="claude:search" content="ตัวติดตามมือแบบเรียลไทม์ผ่านกล้องเว็บแคม แสดงโครงกระดูกมือ 21 จุด นับนิ้ว จำท่ามือ วาดกลางอากาศด้วยการจีบนิ้ว และมีลูกพลังสีม่วงเรืองแสงที่ปลายนิ้วเมื่อชูนิ้วชี้ A webcam hand tracking tool with skeleton overlay, finger counting, gesture recognition and air drawing and a glowing purple energy orb when pointing up, built on MediaPipe.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -81,6 +81,7 @@ footer{padding:0 max(16px,3vw) 24px;color:var(--mute);font-size:14px}
       <h2>ตั้งค่า</h2>
       <label class="tog">กลับด้านภาพ (เหมือนกระจก)<input type="checkbox" id="mirror" checked></label>
       <label class="tog">วาดกลางอากาศ (จีบนิ้วโป้ง+นิ้วชี้)<input type="checkbox" id="draw"></label>
+      <label class="tog">พลังม่วงเมื่อชูนิ้วชี้<input type="checkbox" id="fx" checked></label>
       <label class="tog">แสดงหมายเลขจุด<input type="checkbox" id="nums"></label>
       <label class="tog">จำนวนมือสูงสุด
         <select id="max"><option>1</option><option selected>2</option><option>4</option></select></label>
@@ -107,9 +108,9 @@ const COL = {Left:"#2f6bff",Right:"#ff5a36"};
 let rec = null, mode = "VIDEO", source = null, stream = null, last = null, lastTs = -1;
 let strokes = [], pinching = {}, frames = 0, fpsT = performance.now();
 const prefs = (() => { try { return JSON.parse(localStorage.getItem("ht-prefs")) || {}; } catch { return {}; } })();
-for (const k of ["mirror","draw","nums"]) if (k in prefs) $(k).checked = prefs[k];
+for (const k of ["mirror","draw","nums","fx"]) if (k in prefs) $(k).checked = prefs[k];
 if (prefs.max) $("max").value = prefs.max;
-const savePrefs = () => { try { localStorage.setItem("ht-prefs", JSON.stringify({mirror:$("mirror").checked,draw:$("draw").checked,nums:$("nums").checked,max:$("max").value})); } catch {} };
+const savePrefs = () => { try { localStorage.setItem("ht-prefs", JSON.stringify({mirror:$("mirror").checked,draw:$("draw").checked,nums:$("nums").checked,fx:$("fx").checked,max:$("max").value})); } catch {} };
 
 const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z - b.z) * 0.5);
 
@@ -248,6 +249,78 @@ function track() {
   for (const s in pinching) if (!seen[s]) pinching[s] = null;
 }
 
+// ---- purple power: shows while only the index finger is raised ----
+const power = {};            // per hand side: { c: charge 0..1, parts: [] }
+let lastR = performance.now();
+const isPointing = (lm, g) => { const u = fingersUp(lm); return (u[1] && !u[2] && !u[3] && !u[4]) || g === "Pointing_Up"; };
+
+function updatePower(dt) {
+  const on = {};
+  if ($("fx").checked && last) last.landmarks.forEach((lm, i) => {
+    if (isPointing(lm, last.gestures[i]?.[0]?.categoryName)) on[handLabel(i)] = i;
+  });
+  for (const side of ["Left", "Right"]) {
+    const st = power[side] ??= { c: 0, parts: [], i: -1 };
+    const active = side in on;
+    st.i = active ? on[side] : st.i;
+    if (source === "img") st.c = active ? 1 : 0;
+    else st.c = Math.max(0, Math.min(1, st.c + (active ? dt * 2.2 : -dt * 3)));
+    if (active) {
+      const n = source === "img" && !st.parts.length ? 60 : Math.round(dt * 90 * st.c);
+      for (let k = 0; k < n; k++) st.parts.push({ a: Math.random() * 6.283, r: 0.4 + Math.random() * 1.4, v: (Math.random() - 0.3) * 1.6, life: source === "img" ? Math.random() : 1, sz: 0.5 + Math.random() * 1.5 });
+    }
+    for (const q of st.parts) { q.r += q.v * dt; q.a += dt * 0.8; q.life -= dt * 0.9; }
+    st.parts = st.parts.filter(q => q.life > 0 && q.r > 0.05).slice(-220);
+    if (!st.c && !active) st.parts.length = 0;
+  }
+}
+
+function drawPower(x, y, size, st, W, H, t) {
+  const c = st.c, R = size * (0.45 + 0.3 * c), pulse = 1 + 0.06 * Math.sin(t / 110);
+  ctx.save();
+  // purple darkening of the whole scene around the fingertip
+  const vg = ctx.createRadialGradient(x, y, R, x, y, Math.hypot(W, H));
+  vg.addColorStop(0, "rgba(120,40,255,0)");
+  vg.addColorStop(1, `rgba(45,0,110,${0.6 * c})`);
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = "lighter";
+  // aura
+  const ag = ctx.createRadialGradient(x, y, 0, x, y, R * 2.6 * pulse);
+  ag.addColorStop(0, `rgba(255,255,255,${c})`);
+  ag.addColorStop(0.1, `rgba(235,215,255,${0.9 * c})`);
+  ag.addColorStop(0.35, `rgba(160,80,255,${0.55 * c})`);
+  ag.addColorStop(0.7, `rgba(110,30,230,${0.25 * c})`);
+  ag.addColorStop(1, "rgba(80,0,200,0)");
+  ctx.fillStyle = ag; ctx.beginPath(); ctx.arc(x, y, R * 2.6 * pulse, 0, 7); ctx.fill();
+  // glowing ring
+  const rr = R * 1.3 * pulse;
+  ctx.strokeStyle = `rgba(170,90,255,${0.35 * c})`; ctx.lineWidth = size * 0.12;
+  ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.stroke();
+  ctx.strokeStyle = `rgba(245,230,255,${0.85 * c})`; ctx.lineWidth = size * 0.022;
+  ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.stroke();
+  // light rays (star flare)
+  for (let k = 0; k < 8; k++) {
+    const a = k * Math.PI / 4 + t / 4000, len = (k % 2 ? 1.9 : 4.2) * R * c * (0.9 + 0.1 * Math.sin(t / 80 + k));
+    const ex = x + Math.cos(a) * len, ey = y + Math.sin(a) * len;
+    const lg = ctx.createLinearGradient(x, y, ex, ey);
+    lg.addColorStop(0, `rgba(255,255,255,${c})`);
+    lg.addColorStop(0.4, `rgba(210,170,255,${0.5 * c})`);
+    lg.addColorStop(1, "rgba(150,80,255,0)");
+    ctx.strokeStyle = lg; ctx.lineWidth = size * (k % 2 ? 0.03 : 0.05);
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ex, ey); ctx.stroke();
+  }
+  // sparkles
+  for (const q of st.parts) {
+    const px = x + Math.cos(q.a) * q.r * R * 1.6, py = y + Math.sin(q.a) * q.r * R * 1.6;
+    ctx.fillStyle = `rgba(${200 + Math.round(55 * q.life)},${170 + Math.round(85 * q.life)},255,${Math.min(1, q.life * 1.5) * c})`;
+    ctx.beginPath(); ctx.arc(px, py, size * 0.012 * q.sz, 0, 7); ctx.fill();
+  }
+  // white-hot core
+  ctx.fillStyle = `rgba(255,255,255,${c})`;
+  ctx.beginPath(); ctx.arc(x, y, R * 0.22 * (1 + 0.12 * Math.sin(t / 50)), 0, 7); ctx.fill();
+  ctx.restore();
+}
+
 function render() {
   const W = cv.width, H = cv.height;
   ctx.clearRect(0, 0, W, H);
@@ -283,6 +356,15 @@ function render() {
     ctx.lineWidth = s * 2; ctx.strokeStyle = "#000a"; ctx.strokeText(up, wx, wy); ctx.fillStyle = c; ctx.fillText(up, wx, wy);
     ctx.textAlign = "start";
   });
+  const now = performance.now(), dt = Math.min(0.1, (now - lastR) / 1000);
+  lastR = now;
+  updatePower(dt);
+  for (const side in power) {
+    const st = power[side], lm = last.landmarks[st.i];
+    if (!st.c || !lm) continue;
+    const size = Math.hypot((lm[0].x - lm[9].x) * W, (lm[0].y - lm[9].y) * H);
+    drawPower(X(lm[8].x), Y(lm[8].y), size, st, W, H, now);
+  }
 }
 
 function showCards() {
@@ -296,6 +378,7 @@ function showCards() {
       <div class="top"><b>มือ${side === "Left" ? "ซ้าย" : "ขวา"}</b><span class="small">มั่นใจ ${conf}%</span></div>
       <div class="top" style="margin-top:6px"><span class="big">${up.filter(Boolean).length}</span><span>${GESTURE_TH[g?.categoryName] || "—"}${g && g.categoryName !== "None" ? ` <span class="small">${Math.round(g.score * 100)}%</span>` : ""}</span></div>
       <div class="fing">${up.map((u, k) => `<span class="${u ? "on" : ""}">${FINGERS[k]}</span>`).join("")}</div>
+      ${power[side]?.c > 0.05 ? `<div style="color:#8a3dff;font-weight:700;margin-bottom:6px">พลังม่วง ${Math.round(power[side].c * 100)}%</div>` : ""}
       <div class="small">จีบนิ้ว ${Math.round(pinch * 100)}%</div><div class="bar"><i style="width:${pinch * 100}%"></i></div>
     </div>`;
   }).join("");
@@ -311,6 +394,7 @@ $("copy").onclick = async () => {
 };
 $("mirror").onchange = () => { applyMirror(); render(); savePrefs(); };
 $("nums").onchange = () => { render(); savePrefs(); };
+$("fx").onchange = () => { render(); savePrefs(); };
 $("draw").onchange = savePrefs;
 $("max").onchange = async () => { savePrefs(); if (rec) await rec.setOptions({ numHands: +$("max").value }); };
 
