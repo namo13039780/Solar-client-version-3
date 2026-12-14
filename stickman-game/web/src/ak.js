@@ -7,6 +7,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import akGlb from '../assets/ak47.glb';
 import armsGlb from '../assets/fps_arms.glb';
+import glovesGlb from '../assets/gloves.glb';
+import { makeRifle } from './rifle.js';
 
 export const AK_GRIP = new THREE.Vector3(0, -0.03, -0.01);    // right hand
 export const AK_GUARD = new THREE.Vector3(0, 0.035, 0.29);    // left hand on the handguard
@@ -16,8 +18,8 @@ const MAG_PIVOT = new THREE.Vector3(0, 0.0597, 0.1698);       // top of the maga
 export const RELOAD_CLIP = { magOut: 0.85, magIn: 2.04, bolt: 2.63, len: 3.63, lenEmpty: 3.8 };
 
 const parse = (bin) => new Promise((ok) => new GLTFLoader().parse(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength), '', ok, (e) => console.warn('ak model', e)));
-let akModel = null, arms = null;
-const ready = Promise.all([parse(akGlb), parse(armsGlb)]).then(([a, b]) => { akModel = a.scene; arms = b; });
+let akModel = null, arms = null, gloves = null;
+const ready = Promise.all([parse(akGlb), parse(armsGlb), parse(glovesGlb)]).then(([a, b, c]) => { akModel = a.scene; arms = b; gloves = c.scene; });
 
 // a copy of the gun: { group, mag (moves on its own), muzzle }
 function buildGun() {
@@ -48,7 +50,9 @@ const _m = new THREE.Matrix4(), _r = new THREE.Matrix4().makeRotationY(Math.PI /
 
 // first person: its own little scene, drawn over the world after a depth clear
 export class AkView {
-  constructor() {
+  // kind: 'ak' (with the magazine on the magazine joint) or 'rifle' (the sniper, same hands and gloves)
+  constructor(kind = 'ak') {
+    this.kind = kind;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(65, 1, 0.01, 10);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.5));
@@ -65,8 +69,23 @@ export class AkView {
     this.rig = rig; this.holder.add(rig);
     // the arms take the player's colour (plain, like the stickman), keeping only the shape detail
     this.armMats = [];
+    // the tactical gloves, bound to the rig's skeleton so they grip and bend with the fingers; the
+    // rig's own glove is hidden
+    let rigGlove = null;
+    rig.traverse((o) => { if (o.isSkinnedMesh && /Glove/.test(o.name + (o.parent && o.parent.name))) rigGlove = rigGlove || o; });
+    if (!rigGlove) rig.traverse((o) => { if (o.isSkinnedMesh && !rigGlove) rigGlove = o; });
+    const gl = [];
+    gloves.traverse((o) => { if (o.isMesh) gl.push(o); });
+    for (const g of gl) {
+      const sm = new THREE.SkinnedMesh(g.geometry, g.material);
+      sm.frustumCulled = false;
+      rigGlove.parent.add(sm);
+      sm.position.copy(rigGlove.position); sm.quaternion.copy(rigGlove.quaternion); sm.scale.copy(rigGlove.scale);
+      sm.bind(rigGlove.skeleton, rigGlove.bindMatrix);
+    }
+    rigGlove.visible = false;
     rig.traverse((o) => {
-      if (!o.isMesh) return;
+      if (!o.isMesh || o.isSkinnedMesh && gl.some((g) => g.geometry === o.geometry)) return;
       o.frustumCulled = false;
       const m = o.material.clone(); m.map = null; m.color.set(this.color || '#ff4d4d'); m.roughness = 0.75; m.metalness = 0;
       o.material = m; this.armMats.push(m);
@@ -91,8 +110,17 @@ export class AkView {
     this.hold();
     rig.updateMatrixWorld(true);
     // the AK where the M4 was: its magazine lined up with the M4's, scaled to centimetres
-    const gun = buildGun();
     const place = new THREE.Matrix4().compose(new THREE.Vector3(0, -5.4, -9.7), new THREE.Quaternion(), new THREE.Vector3(100, 100, 100));
+    if (this.kind === 'rifle') {   // the sniper: its pistol grip where the AK's is
+      const r = makeRifle();
+      r.matrixAutoUpdate = false; main.add(r);
+      r.matrix.compose(new THREE.Vector3(-2, -13, -6), new THREE.Quaternion(), new THREE.Vector3(100, 100, 100));   // lower, so the big scope doesn't fill the view
+      r.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+      this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0.05, 1.05); r.add(this.muzzle);
+      this.ok = true;
+      return;
+    }
+    const gun = buildGun();
     gun.group.matrixAutoUpdate = false; gun.group.matrix.copy(place);
     main.add(gun.group);
     // the magazine follows the magazine joint (out and back in during the reload)

@@ -78,11 +78,23 @@ b = io.BytesIO(); im.save(b, 'JPEG', quality=84); sys.stdout.buffer.write(b.getv
   for (const n of root.listNodes()) {
     const m = n.getMesh();
     if (m && !/^Hand_Mesh/.test(m.getName())) n.setMesh(null);
+    else if (m) n.setName(m.getName());   // name the arm and glove nodes after their meshes (the game looks for them)
   }
   for (const mt of root.listMaterials()) mt.setMetallicRoughnessTexture(null).setOcclusionTexture(null).setEmissiveTexture(null);
+  // the bare hands go: the tactical gloves (tools/make_gloves.mjs) cover them; the forearms stay
+  {
+    const names = root.listSkins()[0].listJoints().map((j) => j.getName());
+    const pr = root.listMeshes().find((m) => m.getName() === 'Hand_Mesh_Hand_D_0').listPrimitives()[0];
+    const J = pr.getAttribute('JOINTS_0'), W = pr.getAttribute('WEIGHTS_0'), I = pr.getIndices().getArray();
+    const isHand = (i) => { const j = J.getElement(i, []), w = W.getElement(i, []); return /^(Right|Left)Hand/.test(names[j[w.indexOf(Math.max(...w))]]); };
+    const keep = [];
+    for (let t = 0; t < I.length; t += 3) if (!(isHand(I[t]) || isHand(I[t + 1]) || isHand(I[t + 2]))) keep.push(I[t], I[t + 1], I[t + 2]);
+    pr.getIndices().setArray(new Uint32Array(keep));
+  }
   for (const a of root.listAnimations()) if (!['Reload', 'Reload_Empty', 'Draw'].includes(a.getName())) a.dispose();   // recoil is done by the game
   for (const m of root.listMeshes()) for (const p of m.listPrimitives()) p.setAttribute('TANGENT', null);
-  await doc.transform(prune({ keepLeaves: true }), resample(), dedup(), quantize());
+  // (not quantized: the gloves from tools/make_gloves.mjs are bound in the hand meshes' own space)
+  await doc.transform(prune({ keepLeaves: true }), resample(), dedup());
   shrink(doc);
   root.getAsset().copyright = 'M4 - FPS Weapon Animations Pack by BarcodeGames (Sketchfab), CC BY 4.0';
   await io.write(pjoin(ROOT, 'web/assets/fps_arms.glb'), doc);

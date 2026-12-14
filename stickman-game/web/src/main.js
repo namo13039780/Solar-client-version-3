@@ -166,6 +166,7 @@ class Game {
     this.pd = null; this.bs = null; this.eatAnim = null; this.zone = 'surface';   // pond / boss snapshots
     this.lair = new LairView(this);
     this.akView = new AkView();   // first-person AK-47 (arms + reload animations)
+    this.rifleView = new AkView('rifle');   // the sniper, held by the same gloved hands
     this.trigger = false; this.akNext = 0; this.akLocal = 0; this.akWasReloading = false;
     this.lair.buildPond(this.surfaceGroup);
     this.tractor = { obj: makeTractor(), pos: new THREE.Vector3(), ry: 0, rx: 0, rz: 0, speed: 0, ready: false };
@@ -551,7 +552,8 @@ class Game {
     const d = [p.x - b.x, p.y - (b.y + (this.crouch ? 1.0 : 1.6)), p.z - b.z];
     this.sendState();
     this.net.send({ t: 'use', d: d.map((v) => +v.toFixed(3)) });
-    this.rifleReadyAt = this.time + (this.me.nc ? 0.2 : it.cooldown);   // admin with cooldowns off: rapid fire
+    this.rifleReadyAt = this.time + (this.me.nc ? 0.2 : it.cooldown);
+    this.rifleView.shot();   // admin with cooldowns off: rapid fire
     sfx.rifleShot(1);
     if (!this.me.nc) setTimeout(() => sfx.rifleReload(0.9), it.reloadDelay * 1000);
     this.recoil = 1;
@@ -934,7 +936,7 @@ class Game {
     this.updateCamera(dt);
     this.updateHud();
     this.renderer.render(this.scene, this.camera);
-    if (this.akFp) this.akView.render(this.renderer);   // the first-person AK over the world
+    if (this.gunView && (this.akFp || this.rifleFp)) this.gunView.render(this.renderer);   // the first-person gun over the world
   }
 
   updateLocal(dt) {
@@ -1219,10 +1221,12 @@ class Game {
     const me = this.me, vm = this.viewModel;
     vm.visible = this.fps && !!me && !me.dead && !this.scoped && !this.driving && !(me.pw > 0);
     this.akFp = vm.visible && me.it === 'ak';
-    if (this.akFp) {
+    this.rifleFp = vm.visible && me.it === 'rifle';
+    this.gunView = this.akFp ? this.akView : this.rifleFp ? this.rifleView : null;
+    if (this.gunView) {
       vm.visible = false;
-      this.akView.setColor(me.rg > 0 ? '#111111' : (this.players.get(this.localId)?.s.c || '#ffffff'));   // arms in my colour (black in rage form)
-      this.akView.update(dt, this.camera);
+      this.gunView.setColor(me.rg > 0 ? '#111111' : (this.players.get(this.localId)?.s.c || '#ffffff'));   // arms in my colour (black in rage form)
+      this.gunView.update(dt, this.camera);
     }
     this.recoil = Math.max(0, this.recoil - dt * 5);
     if (!vm.visible) return;
