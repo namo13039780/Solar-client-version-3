@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hand tracker</title>
-<meta name="claude:search" content="ตัวติดตามมือแบบเรียลไทม์ผ่านกล้องเว็บแคม แสดงโครงกระดูกมือ 21 จุด นับนิ้ว จำท่ามือ วาดกลางอากาศด้วยการจีบนิ้ว มีลูกพลังสีม่วงเรืองแสงที่ปลายนิ้วเมื่อชูนิ้วชี้ และแสงระเบิดเมื่อดีดนิ้ว A webcam hand tracking tool with skeleton overlay, finger counting, gesture recognition and air drawing and a glowing purple energy orb when pointing up or snapping fingers, built on MediaPipe.">
+<meta name="claude:search" content="ตัวติดตามมือแบบเรียลไทม์ผ่านกล้องเว็บแคม แสดงโครงกระดูกมือ 21 จุด นับนิ้ว จำท่ามือ วาดกลางอากาศด้วยการจีบนิ้ว มีลูกพลังสีม่วงเรืองแสงที่ปลายนิ้วเมื่อชูนิ้วชี้ และทำมือเป็นปืนแล้วกดนิ้วโป้งเพื่อยิงลำแสง A webcam hand tracking tool with skeleton overlay, finger counting, gesture recognition and air drawing and a glowing purple energy orb when pointing up, and a finger-gun that fires an energy shot when the thumb drops, built on MediaPipe.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -82,8 +82,8 @@ footer{padding:0 max(16px,3vw) 24px;color:var(--mute);font-size:14px}
       <label class="tog">กลับด้านภาพ (เหมือนกระจก)<input type="checkbox" id="mirror" checked></label>
       <label class="tog">วาดกลางอากาศ (จีบนิ้วโป้ง+นิ้วชี้)<input type="checkbox" id="draw"></label>
       <label class="tog">พลังม่วงเมื่อชูนิ้วชี้<input type="checkbox" id="fx" checked></label>
-      <label class="tog">ดีดนิ้วแล้วแสงขึ้น<input type="checkbox" id="snap" checked></label>
-      <label class="tog">ใช้เสียงไมค์ช่วยจับการดีดนิ้ว<input type="checkbox" id="mic"></label>
+      <label class="tog">มือปืน: ตั้งนิ้วโป้งแล้วกดลง = ยิง<input type="checkbox" id="gun" checked></label>
+      <label class="tog">เสียงยิง<input type="checkbox" id="sfx" checked></label>
       <label class="tog">แสดงหมายเลขจุด<input type="checkbox" id="nums"></label>
       <label class="tog">จำนวนมือสูงสุด
         <select id="max"><option>1</option><option selected>2</option><option>4</option></select></label>
@@ -110,9 +110,9 @@ const COL = {Left:"#2f6bff",Right:"#ff5a36"};
 let rec = null, mode = "VIDEO", source = null, stream = null, last = null, lastTs = -1;
 let strokes = [], pinching = {}, frames = 0, fpsT = performance.now();
 const prefs = (() => { try { return JSON.parse(localStorage.getItem("ht-prefs")) || {}; } catch { return {}; } })();
-for (const k of ["mirror","draw","nums","fx","snap"]) if (k in prefs) $(k).checked = prefs[k];
+for (const k of ["mirror","draw","nums","fx","gun","sfx"]) if (k in prefs) $(k).checked = prefs[k];
 if (prefs.max) $("max").value = prefs.max;
-const savePrefs = () => { try { localStorage.setItem("ht-prefs", JSON.stringify({mirror:$("mirror").checked,draw:$("draw").checked,nums:$("nums").checked,fx:$("fx").checked,snap:$("snap").checked,max:$("max").value})); } catch {} };
+const savePrefs = () => { try { localStorage.setItem("ht-prefs", JSON.stringify({mirror:$("mirror").checked,draw:$("draw").checked,nums:$("nums").checked,fx:$("fx").checked,gun:$("gun").checked,sfx:$("sfx").checked,max:$("max").value})); } catch {} };
 
 const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z - b.z) * 0.5);
 
@@ -222,7 +222,7 @@ function loop() {
       lastTs = vid.currentTime;
       last = rec.recognizeForVideo(vid, ts);
       track();
-      detectSnap(ts);
+      detectGun(ts);
       frames++;
     }
     render();
@@ -255,90 +255,143 @@ function track() {
 // ---- purple power: shows while only the index finger is raised ----
 const power = {};            // per hand side: { c: charge 0..1, parts: [] }
 let lastR = performance.now();
-const isPointing = (lm, g) => { const u = fingersUp(lm); return (u[1] && !u[2] && !u[3] && !u[4]) || g === "Pointing_Up"; };
+// pointing straight up = purple orb; pointing sideways = finger gun
+const isPointing = (lm, g) => { const u = fingersUp(lm); return ((u[1] && !u[2] && !u[3] && !u[4]) || g === "Pointing_Up") && upness(lm) > 0.7; };
 
-// ---- finger snap: thumb + middle tip touch, then the middle finger snaps down onto the palm ----
-const snaps = {};            // per side: { armT, lastFire }
-let bursts = [];             // flash + shockwave + sparks after a snap
-let micArmed = false, micLevel = 0, micFloor = 0.02, micT = 0;
+// ---- finger gun: index out, other fingers curled, thumb up; dropping the thumb fires ----
+const guns = {};             // per side: { cocked, gunT, lastShot }
+let shots = [], shotCount = 0, audio = null;
 
-function detectSnap(now) {
-  if (!$("snap").checked || !last) return;
+function upness(lm) {        // 1 = index points straight up on screen, -1 = straight down
+  const dx = (lm[8].x - lm[5].x) * cv.width, dy = (lm[8].y - lm[5].y) * cv.height;
+  return -dy / (Math.hypot(dx, dy) || 1);
+}
+
+function gunPose(lm) {
+  const u = fingersUp(lm), size = d(lm[0], lm[9]) || 1;
+  const indexOut = d(lm[8], lm[0]) > d(lm[6], lm[0]) * 1.1;
+  return { ok: indexOut && !u[2] && !u[3] && !u[4] && upness(lm) < 0.7, thumb: d(lm[4], lm[5]) / size };
+}
+
+function detectGun(now) {
+  if (!$("gun").checked || !last) return;
   last.landmarks.forEach((lm, i) => {
-    const side = handLabel(i), sn = snaps[side] ??= { armT: -1e9, lastFire: -1e9 };
-    const size = d(lm[0], lm[9]) || 1;
-    const tm = d(lm[4], lm[12]) / size;
-    const mRatio = d(lm[12], lm[0]) / (d(lm[10], lm[0]) || 1);
-    const middleDown = mRatio < 1.0 || d(lm[12], lm[2]) / size < 0.75;
-    if (tm < 0.38) { if (mRatio > 0.95) sn.armT = now; return; }   // a fist (middle curled) does not arm
-    const fresh = now - sn.armT < 550, released = tm > 0.55 && middleDown;
-    const heard = micArmed && now - micT < 250;
-    if (fresh && (released || heard) && now - sn.lastFire > 500) fireSnap(side, lm, now);
+    const side = handLabel(i), g = guns[side] ??= { cocked: false, gunT: -1e9, lastShot: -1e9 };
+    const p = gunPose(lm);
+    if (!p.ok) { g.cocked = false; return; }
+    g.gunT = now;
+    if (p.thumb > 0.6) g.cocked = true;                       // hammer up
+    else if (p.thumb < 0.42 && g.cocked && now - g.lastShot > 180) {   // hammer drops: fire
+      g.cocked = false; g.lastShot = now; fire(side, lm, now);
+    }
   });
 }
 
-function fireSnap(side, lm, now) {
-  const sn = snaps[side];
-  sn.lastFire = now; sn.armT = -1e9;
-  const st = power[side] ??= { c: 0, parts: [], i: -1 };
-  st.hold = 3; st.snap = true;
-  const x = (lm[4].x + lm[8].x) / 2, y = (lm[4].y + lm[8].y) / 2;
-  bursts.push({ x, y, t0: now, side, sparks: Array.from({ length: 46 }, () => ({ a: Math.random() * 6.283, v: 0.6 + Math.random() * 1.6, w: 0.5 + Math.random() })) });
-  statusEl.textContent = "ดีดนิ้ว! ✨";
-  try { navigator.vibrate?.(35); } catch {}
+function fire(side, lm, now) {
+  let ux = (lm[8].x - lm[5].x) * cv.width, uy = (lm[8].y - lm[5].y) * cv.height;
+  const n = Math.hypot(ux, uy) || 1; ux /= n; uy /= n;
+  shots.push({ o: { x: lm[8].x, y: lm[8].y }, ux, uy, t0: now, c: COL[side],
+    sparks: Array.from({ length: 28 }, () => ({ a: (Math.random() - 0.5) * 2.6, v: 0.4 + Math.random(), w: 0.5 + Math.random() })) });
+  shotCount++;
+  statusEl.textContent = `ปัง! 💥 ยิงไปแล้ว ${shotCount} นัด`;
+  pew();
+  try { navigator.vibrate?.(40); } catch {}
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+    $("stage").animate([{ transform: "none" }, { transform: "translate(-7px,4px)" }, { transform: "translate(5px,-3px)" }, { transform: "none" }], { duration: 170 });
 }
 
-async function startMic() {
-  try {
-    const ms = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-    const ac = new (window.AudioContext || window.webkitAudioContext)();
-    await ac.resume();
-    const src = ac.createMediaStreamSource(ms), hp = ac.createBiquadFilter(), an = ac.createAnalyser();
-    hp.type = "highpass"; hp.frequency.value = 1500;          // a snap is a sharp high click
-    an.fftSize = 1024; src.connect(hp); hp.connect(an);
-    const buf = new Float32Array(an.fftSize);
-    micArmed = true;
-    const tick = () => {
-      if (!micArmed) { ms.getTracks().forEach(t => t.stop()); ac.close(); return; }
-      an.getFloatTimeDomainData(buf);
-      let pk = 0; for (const v of buf) pk = Math.max(pk, Math.abs(v));
-      micLevel = pk;
-      if (pk > Math.max(0.12, micFloor * 5)) micT = performance.now();
-      micFloor = micFloor * 0.97 + Math.min(pk, 0.2) * 0.03;
-      requestAnimationFrame(tick);
-    };
-    tick();
-    statusEl.textContent = "เปิดไมค์แล้ว — ดีดนิ้วได้เลย";
-  } catch (e) {
-    $("mic").checked = false;
-    statusEl.textContent = "เปิดไมค์ไม่ได้: " + e.message;
-  }
+function ensureAudio() {
+  try { audio ??= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
 }
 
-function drawBursts(X, Y, W, H, now) {
-  bursts = bursts.filter(b => now - b.t0 < 900);
-  for (const b of bursts) {
-    const k = (now - b.t0) / 900, x = X(b.x), y = Y(b.y), M = Math.max(W, H);
+function pew() {
+  if (!audio || !$("sfx").checked) return;
+  const t = audio.currentTime, out = audio.createGain();
+  out.gain.setValueAtTime(0.35, t); out.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+  out.connect(audio.destination);
+  const o = audio.createOscillator();                          // laser "pew"
+  o.type = "sawtooth"; o.frequency.setValueAtTime(1400, t); o.frequency.exponentialRampToValueAtTime(90, t + 0.25);
+  o.connect(out); o.start(t); o.stop(t + 0.3);
+  const len = audio.sampleRate * 0.12, buf = audio.createBuffer(1, len, audio.sampleRate), ch = buf.getChannelData(0);
+  for (let k = 0; k < len; k++) ch[k] = (Math.random() * 2 - 1) * (1 - k / len) ** 3;   // crack of the shot
+  const nz = audio.createBufferSource(), hp = audio.createBiquadFilter();
+  hp.type = "highpass"; hp.frequency.value = 900;
+  nz.buffer = buf; nz.connect(hp); hp.connect(out); nz.start(t);
+}
+
+function drawSight(lm, X, Y, W, H, mir, cocked) {   // laser sight while holding the gun pose
+  let ux = (lm[8].x - lm[5].x) * W * (mir ? -1 : 1), uy = (lm[8].y - lm[5].y) * H;
+  const n = Math.hypot(ux, uy) || 1; ux /= n; uy /= n;
+  const ox = X(lm[8].x), oy = Y(lm[8].y), L = edgeDist(ox, oy, ux, uy, W, H), M = Math.max(W, H);
+  ctx.save();
+  ctx.strokeStyle = cocked ? "rgba(255,70,120,.8)" : "rgba(255,70,120,.35)";
+  ctx.lineWidth = M * 0.003 + 1; ctx.setLineDash([M * 0.015, M * 0.012]);
+  ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + ux * L, oy + uy * L); ctx.stroke();
+  ctx.setLineDash([]);
+  const ex = ox + ux * Math.min(L, M * 0.35), ey = oy + uy * Math.min(L, M * 0.35), r = M * 0.025;
+  ctx.lineWidth = M * 0.004 + 1;
+  ctx.beginPath(); ctx.arc(ex, ey, r, 0, 7);
+  for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(ex + a * r * 0.5, ey + b * r * 0.5); ctx.lineTo(ex + a * r * 1.6, ey + b * r * 1.6); }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function edgeDist(x, y, ux, uy, W, H) {
+  const tx = ux > 0 ? (W - x) / ux : ux < 0 ? -x / ux : Infinity;
+  const ty = uy > 0 ? (H - y) / uy : uy < 0 ? -y / uy : Infinity;
+  return Math.max(0, Math.min(tx, ty));
+}
+
+function drawShots(X, Y, W, H, now, mir) {
+  // age advances at most 60 ms per drawn frame, so slow devices still see the whole effect
+  for (const b of shots) { b.age = Math.min(now - b.t0, (b.age ?? -60) + 60); }
+  shots = shots.filter(b => b.age < 650);
+  const M = Math.max(W, H);
+  for (const b of shots) {
+    const k = b.age / 650, ux = mir ? -b.ux : b.ux, uy = b.uy;
+    const ox = X(b.o.x), oy = Y(b.o.y), L = edgeDist(ox, oy, ux, uy, W, H);
+    const travel = Math.min(1, k / 0.22), head = L * travel, tail = Math.max(0, head - M * 0.35);
+    const fade = k < 0.22 ? 1 : 1 - (k - 0.22) / 0.78;
     ctx.save();
-    if (k < 0.3) {                                         // screen flash
-      ctx.fillStyle = `rgba(235,215,255,${0.75 * (1 - k / 0.3)})`;
-      ctx.fillRect(0, 0, W, H);
-    }
+    if (k < 0.12) { ctx.fillStyle = `rgba(200,150,255,${0.3 * (1 - k / 0.12)})`; ctx.fillRect(0, 0, W, H); }   // quick flash
     ctx.globalCompositeOperation = "lighter";
-    for (const [delay, col] of [[0, "245,230,255"], [0.12, "160,80,255"]]) {   // shockwave rings
-      const q = Math.max(0, k - delay) / (1 - delay);
-      if (!q) continue;
-      ctx.strokeStyle = `rgba(${col},${1 - q})`;
-      ctx.lineWidth = M * 0.02 * (1 - q) + 1;
-      ctx.beginPath(); ctx.arc(x, y, M * 0.6 * (1 - (1 - q) ** 3), 0, 7); ctx.stroke();
+    ctx.lineCap = "round";
+    // energy bolt: wide violet glow, white-hot core
+    const hx = ox + ux * head, hy = oy + uy * head, tx = ox + ux * tail, ty = oy + uy * tail;
+    for (const [w, col] of [[0.07, `rgba(140,60,255,${0.4 * fade})`], [0.03, `rgba(210,160,255,${0.75 * fade})`], [0.011, `rgba(255,255,255,${fade})`]]) {
+      const g = ctx.createLinearGradient(tx, ty, hx, hy);
+      g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, col);
+      ctx.strokeStyle = g; ctx.lineWidth = M * w;
+      ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke();
     }
-    for (const sp of b.sparks) {                         // sparks flying out
-      const r1 = M * 0.45 * sp.v * (1 - (1 - k) ** 2), r0 = r1 * 0.75;
-      ctx.strokeStyle = `rgba(230,200,255,${1 - k})`; ctx.lineWidth = M * 0.004 * sp.w + 1;
+    if (travel < 1) {                                   // glowing bullet head
+      const hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, M * 0.075);
+      hg.addColorStop(0, "rgba(255,255,255,1)"); hg.addColorStop(0.3, "rgba(200,140,255,.8)"); hg.addColorStop(1, "rgba(120,40,255,0)");
+      ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(hx, hy, M * 0.075, 0, 7); ctx.fill();
+    }
+    if (k < 0.18) {                                     // muzzle flash
+      const q = 1 - k / 0.18, R = M * 0.14 * (0.6 + 0.4 * q);
+      const mg = ctx.createRadialGradient(ox, oy, 0, ox, oy, R);
+      mg.addColorStop(0, `rgba(255,255,255,${q})`); mg.addColorStop(0.35, `rgba(255,170,240,${0.8 * q})`); mg.addColorStop(1, "rgba(140,60,255,0)");
+      ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(ox, oy, R, 0, 7); ctx.fill();
+      ctx.strokeStyle = `rgba(255,255,255,${q})`; ctx.lineWidth = M * 0.006;
       ctx.beginPath();
-      ctx.moveTo(x + Math.cos(sp.a) * r0, y + Math.sin(sp.a) * r0);
-      ctx.lineTo(x + Math.cos(sp.a) * r1, y + Math.sin(sp.a) * r1);
+      for (const [a, len] of [[0, 1.8], [Math.PI / 2, 0.8], [-Math.PI / 2, 0.8], [0.5, 1], [-0.5, 1]]) {
+        const ca = Math.cos(a), sa = Math.sin(a), dx = ux * ca - uy * sa, dy = ux * sa + uy * ca;
+        ctx.moveTo(ox, oy); ctx.lineTo(ox + dx * R * len, oy + dy * R * len);
+      }
       ctx.stroke();
+    }
+    if (travel >= 1) {                                  // impact where the bolt leaves the frame
+      const q = (k - 0.22) / 0.78, ex = ox + ux * L, ey = oy + uy * L;
+      ctx.strokeStyle = `rgba(230,200,255,${1 - q})`; ctx.lineWidth = M * 0.012 * (1 - q) + 1;
+      ctx.beginPath(); ctx.arc(ex, ey, M * 0.24 * (1 - (1 - q) ** 3), 0, 7); ctx.stroke();
+      ctx.lineWidth = M * 0.004 + 1;
+      for (const sp of b.sparks) {
+        const ca = Math.cos(sp.a + Math.PI), sa = Math.sin(sp.a + Math.PI);
+        const dx = ux * ca - uy * sa, dy = ux * sa + uy * ca, r1 = M * 0.3 * sp.v * (1 - (1 - q) ** 2), r0 = r1 * 0.6;
+        ctx.beginPath(); ctx.moveTo(ex + dx * r0, ey + dy * r0); ctx.lineTo(ex + dx * r1, ey + dy * r1); ctx.stroke();
+      }
     }
     ctx.restore();
   }
@@ -352,12 +405,8 @@ function updatePower(dt) {
   });
   for (const side of ["Left", "Right"]) {
     const st = power[side] ??= { c: 0, parts: [], i: -1 };
-    st.hold = Math.max(0, (st.hold || 0) - dt);
-    const pointing = side in on;
-    const active = pointing || (st.hold > 0 && side in idx);
+    const active = side in on;
     st.i = side in idx ? idx[side] : st.i;
-    if (pointing) st.snap = false;
-    else if (st.hold > 0) { st.snap = true; if (st.hold > 2.7) st.c = Math.max(st.c, 0.9); }
     if (source === "img") st.c = active ? 1 : 0;
     else st.c = Math.max(0, Math.min(1, st.c + (active ? dt * 2.2 : -dt * 3)));
     if (active) {
@@ -430,7 +479,7 @@ function render() {
     st.pts.forEach((p, i) => i ? ctx.lineTo(X(p.x), Y(p.y)) : ctx.moveTo(X(p.x), Y(p.y)));
     ctx.stroke();
   }
-  if (!last) { drawBursts(X, Y, W, H, performance.now()); return; }
+  if (!last) { drawShots(X, Y, W, H, performance.now(), mir); return; }
   last.landmarks.forEach((lm, i) => {
     const c = COL[handLabel(i)];
     ctx.strokeStyle = "#ffffffcc"; ctx.lineWidth = s * 1.6;
@@ -458,11 +507,12 @@ function render() {
     const st = power[side], lm = last.landmarks[st.i];
     if (!st.c || !lm) continue;
     const size = Math.hypot((lm[0].x - lm[9].x) * W, (lm[0].y - lm[9].y) * H);
-    // after a snap the light sits between thumb and index tips; when pointing, at the index tip
-    const px = st.snap ? (lm[4].x + lm[8].x) / 2 : lm[8].x, py = st.snap ? (lm[4].y + lm[8].y) / 2 : lm[8].y;
-    drawPower(X(px), Y(py), size, st, W, H, now);
+    drawPower(X(lm[8].x), Y(lm[8].y), size, st, W, H, now);
   }
-  drawBursts(X, Y, W, H, now);
+  if ($("gun").checked) last.landmarks.forEach((lm, i) => {
+    if (gunPose(lm).ok) drawSight(lm, X, Y, W, H, mir, guns[handLabel(i)]?.cocked);
+  });
+  drawShots(X, Y, W, H, now, mir);
 }
 
 function showCards() {
@@ -476,14 +526,15 @@ function showCards() {
       <div class="top"><b>มือ${side === "Left" ? "ซ้าย" : "ขวา"}</b><span class="small">มั่นใจ ${conf}%</span></div>
       <div class="top" style="margin-top:6px"><span class="big">${up.filter(Boolean).length}</span><span>${GESTURE_TH[g?.categoryName] || "—"}${g && g.categoryName !== "None" ? ` <span class="small">${Math.round(g.score * 100)}%</span>` : ""}</span></div>
       <div class="fing">${up.map((u, k) => `<span class="${u ? "on" : ""}">${FINGERS[k]}</span>`).join("")}</div>
-      ${power[side]?.c > 0.05 ? `<div style="color:#8a3dff;font-weight:700;margin-bottom:6px">${power[side].snap ? "ดีดนิ้ว ✨" : "พลังม่วง"} ${Math.round(power[side].c * 100)}%</div>` : ""}
+      ${power[side]?.c > 0.05 ? `<div style="color:#8a3dff;font-weight:700;margin-bottom:6px">พลังม่วง ${Math.round(power[side].c * 100)}%</div>` : ""}
+      ${performance.now() - (guns[side]?.gunT ?? -1e9) < 400 ? `<div style="color:#e8336d;font-weight:700;margin-bottom:6px">โหมดปืน ${guns[side].cocked ? "— ง้างแล้ว พร้อมยิง" : "— ตั้งนิ้วโป้งเพื่อง้าง"} · ยิงไป ${shotCount} นัด</div>` : ""}
       <div class="small">จีบนิ้ว ${Math.round(pinch * 100)}%</div><div class="bar"><i style="width:${pinch * 100}%"></i></div>
     </div>`;
   }).join("");
 }
 
-$("cam").onclick = startCam;
-$("file").onchange = e => { openFile(e.target.files[0]); e.target.value = ""; };
+$("cam").onclick = () => { ensureAudio(); startCam(); };
+$("file").onchange = e => { ensureAudio(); openFile(e.target.files[0]); e.target.value = ""; };
 $("clear").onclick = () => { strokes = []; pinching = {}; render(); };
 $("copy").onclick = async () => {
   const data = (last?.landmarks || []).map((lm, i) => ({ hand: handLabel(i), gesture: last.gestures[i]?.[0]?.categoryName, landmarks: lm.map(p => [+p.x.toFixed(4), +p.y.toFixed(4), +p.z.toFixed(4)]) }));
@@ -493,8 +544,8 @@ $("copy").onclick = async () => {
 $("mirror").onchange = () => { applyMirror(); render(); savePrefs(); };
 $("nums").onchange = () => { render(); savePrefs(); };
 $("fx").onchange = () => { render(); savePrefs(); };
-$("snap").onchange = savePrefs;
-$("mic").onchange = () => { if ($("mic").checked) startMic(); else micArmed = false; };
+$("gun").onchange = () => { render(); savePrefs(); };
+$("sfx").onchange = () => { ensureAudio(); savePrefs(); };
 $("draw").onchange = savePrefs;
 $("max").onchange = async () => { savePrefs(); if (rec) await rec.setOptions({ numHands: +$("max").value }); };
 
