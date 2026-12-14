@@ -13,8 +13,10 @@ GAMES = {
     "heist": ("Animal Heist", "1", "80%"),
     "road": ("Cross The Road For Eggs", "0", "100%"),
     "crack": ("Crack an Egg!", "0", "75%"),
+    "blast": ("Blast Off! Catch Aliens", "0", "50%"),
+    "punch": ("Punch Dummies for Figures", "0", "100%"),
 }
-SEGMENTS = {"A": ("throw", "heist"), "B": ("road", "crack"), "C": ("crack", "throw")}
+SEGMENTS = {"A": ("throw", "heist"), "B": ("road", "crack"), "C": ("blast", "punch")}
 
 # camera steps: (zoom, centre x, centre y) in layout units
 STEPS = {
