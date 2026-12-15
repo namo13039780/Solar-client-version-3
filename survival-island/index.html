@@ -1448,6 +1448,7 @@ $('qSel').value=$('qSel2').value=qual;setSound(AU.on);
 $('sw').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(b){S.color=+b.dataset.c;markSw()}});
 function markSw(){[...$('sw').children].forEach((b,i)=>b.classList.toggle('sel',i===S.color))}
 $('nameIn').value=S.name;markSw();
+if(window.__APK){$('roomIn').closest('label').classList.add('hide');$('sub').textContent='ติดเกาะร้างกลางทะเล ตัดไม้ หาอาหาร สร้างที่พัก แล้วเอาชีวิตรอดจากคืนที่หมาป่าออกล่า — เวอร์ชันแอปเล่นคนเดียวได้แม้ไม่มีเน็ต';$('net').textContent='โหมดออฟไลน์';for(const e of document.querySelectorAll('.claude,#bFull,#bFull2'))e.classList.add('hide')}
 addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;const k=e.key.toLowerCase();keys[k]=true;
   if(!playing)return;
   if(k===' '){jumpReq=true;e.preventDefault()}else if(k==='e')interact();else if(k==='b'||k==='tab'){e.preventDefault();if($('bag').classList.contains('hide')){renderBag();openPanel('bag')}else $('bag').classList.add('hide')}
