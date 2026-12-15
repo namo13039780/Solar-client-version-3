@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "pocketphone",
+  "version": "${version}",
+  "name": "Pocket Phone",
+  "description": "A real phone in your left hand (press J). Text chat, voice & video calls, camera with selfie mode and a photo gallery. Install it on the server (or host a LAN world) too for voice, video and photos.",
+  "authors": ["namo13039780"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.pocketphone.PocketPhone"],
+    "client": ["dev.pocketphone.PocketPhoneClient"]
+  },
+  "mixins": ["pocketphone.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.18.4",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
