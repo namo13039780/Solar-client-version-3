@@ -13,22 +13,22 @@ import dev.pocketphone.media.Voice;
 import dev.pocketphone.net.EchoBot;
 import dev.pocketphone.net.PhoneNet;
 import dev.pocketphone.net.Proto;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.sound.PositionedSoundInstance;
-import net.minecraft.client.util.DefaultSkinHelper;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.resources.DefaultPlayerSkin;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.core.Holder;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 import java.io.Reader;
@@ -83,8 +83,8 @@ public final class Phone {
     }
 
     // ---------------------------------------------------------------- keys
-    public static final KeyBinding.Category KEY_CATEGORY = KeyBinding.Category.create(Identifier.of("pocketphone", "phone"));
-    public static KeyBinding keyPhone, keyFocus;
+    public static final KeyMapping.Category KEY_CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("pocketphone", "phone"));
+    public static KeyMapping keyPhone, keyFocus;
 
     // ---------------------------------------------------------------- hand / screen state
     public boolean out;
@@ -132,36 +132,36 @@ public final class Phone {
     private Phone() { }
 
     public static void initClient() {
-        keyPhone = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.pocketphone.phone", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_J, KEY_CATEGORY));
-        keyFocus = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.pocketphone.phone_mouse", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT, KEY_CATEGORY));
+        keyPhone = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.pocketphone.phone", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, KEY_CATEGORY));
+        keyFocus = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.pocketphone.phone_mouse", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT, KEY_CATEGORY));
         PhoneNet.init();
-        net.fabricmc.fabric.api.client.rendering.v1.LivingEntityFeatureRendererRegistrationCallback.EVENT.register((type, renderer, helper, ctx) -> {
-            if (renderer instanceof net.minecraft.client.render.entity.PlayerEntityRenderer<?> pr) {
+        net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback.EVENT.register((type, renderer, helper, ctx) -> {
+            if (renderer instanceof net.minecraft.client.renderer.entity.player.AvatarRenderer<?> pr) {
                 @SuppressWarnings("unchecked")
-                var c = (net.minecraft.client.render.entity.feature.FeatureRendererContext<net.minecraft.client.render.entity.state.PlayerEntityRenderState,
-                        net.minecraft.client.render.entity.model.PlayerEntityModel>) (Object) pr;
-                helper.register(new dev.pocketphone.render.PhoneFeatureRenderer(c));
+                var c = (net.minecraft.client.renderer.entity.RenderLayerParent<net.minecraft.client.renderer.entity.state.AvatarRenderState,
+                        net.minecraft.client.model.player.PlayerModel>) (Object) pr;
+                helper.register(new dev.pocketphone.render.PhoneRenderLayer(c));
             }
         });
     }
 
     // ================================================================= frame / tick
 
-    public void tick(MinecraftClient mc) {
+    public void tick(Minecraft mc) {
         prevRaise = raise;
         prevFocusAnim = focusAnim;
         boolean on = PhoneConfig.on() && mc.player != null;
         if (!on && out) putAway();
         if (on) {
-            while (keyPhone.wasPressed()) toggle();
-            while (keyFocus.wasPressed()) {
+            while (keyPhone.consumeClick()) toggle();
+            while (keyFocus.consumeClick()) {
                 if (out) focus();
             }
         } else {
-            while (keyPhone.wasPressed()) { }
-            while (keyFocus.wasPressed()) { }
+            while (keyPhone.consumeClick()) { }
+            while (keyFocus.consumeClick()) { }
         }
-        boolean focused = mc.currentScreen instanceof PhoneScreen;
+        boolean focused = mc.screen instanceof PhoneScreen;
         raise = approach(raise, out ? 1f : 0f, out ? 0.16f : 0.2f);
         focusAnim = approach(focusAnim, out && focused ? 1f : 0f, 0.2f);
         shake = call != null && call.state == Call.S.RINGING ? shake + 1 : 0;
@@ -182,8 +182,8 @@ public final class Phone {
             videoOut.clear();
         }
         if (PhoneConfig.I != null) {
-            Voice.volume = (float) (PhoneConfig.I.callVolume.get() / 100.0) * mc.options.getSoundVolume(SoundCategory.MASTER)
-                    * mc.options.getSoundVolume(SoundCategory.VOICE) * (call != null && !call.speaker ? 0.4f : 1f);
+            Voice.volume = (float) (PhoneConfig.I.callVolume.get() / 100.0) * mc.options.getSoundSourceVolume(SoundSource.MASTER)
+                    * mc.options.getSoundSourceVolume(SoundSource.VOICE) * (call != null && !call.speaker ? 0.4f : 1f);
             Voice.micGain = (float) (PhoneConfig.I.micGain.get() / 100.0);
         }
         if (saveAt != 0 && System.currentTimeMillis() > saveAt) {
@@ -225,30 +225,30 @@ public final class Phone {
     }
 
     public void takeOut() {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (!PhoneConfig.on() || mc.player == null) return;
         out = true;
         if (call != null && call.state != Call.S.ENDED) app = App.CALL;
-        play(SoundEvents.ITEM_ARMOR_EQUIP_GENERIC, 1.6f, 0.4f);
+        play(SoundEvents.ARMOR_EQUIP_GENERIC, 1.6f, 0.4f);
         if (PhoneConfig.I.focusOnOpen.get() && !(call != null && call.state == Call.S.ACTIVE)) focus();
     }
 
     public void putAway() {
         out = false;
         typing = false;
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.currentScreen instanceof PhoneScreen) mc.setScreen(null);
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen instanceof PhoneScreen) mc.setScreen(null);
     }
 
     public void focus() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (out && mc.currentScreen == null) mc.setScreen(new PhoneScreen());
+        Minecraft mc = Minecraft.getInstance();
+        if (out && mc.screen == null) mc.setScreen(new PhoneScreen());
     }
 
     public void unfocus() {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         typing = false;
-        if (mc.currentScreen instanceof PhoneScreen) mc.setScreen(null);
+        if (mc.screen instanceof PhoneScreen) mc.setScreen(null);
     }
 
     public void open(App a) {
@@ -308,12 +308,12 @@ public final class Phone {
     public record Contact(UUID id, String name, boolean hasPhone) { }
 
     public List<Contact> contacts() {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         List<Contact> out = new ArrayList<>();
-        if (mc.getNetworkHandler() != null && mc.player != null) {
-            for (PlayerListEntry e : mc.getNetworkHandler().getPlayerList()) {
+        if (mc.getConnection() != null && mc.player != null) {
+            for (PlayerInfo e : mc.getConnection().getOnlinePlayers()) {
                 UUID id = e.getProfile().id();
-                if (id == null || id.equals(mc.player.getUuid())) continue;
+                if (id == null || id.equals(mc.player.getUUID())) continue;
                 out.add(new Contact(id, e.getProfile().name(), phoneUsers.contains(id)));
             }
         }
@@ -327,13 +327,13 @@ public final class Phone {
     }
 
     public Identifier skin(UUID id) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (EchoBot.ID.equals(id) && mc.player != null) return mc.player.getSkin().body().texturePath();
-        if (mc.getNetworkHandler() != null && id != null) {
-            PlayerListEntry e = mc.getNetworkHandler().getPlayerListEntry(id);
-            if (e != null) return e.getSkinTextures().body().texturePath();
+        if (mc.getConnection() != null && id != null) {
+            PlayerInfo e = mc.getConnection().getPlayerInfo(id);
+            if (e != null) return e.getSkin().body().texturePath();
         }
-        return id != null ? DefaultSkinHelper.getSkinTextures(id).body().texturePath() : DefaultSkinHelper.getTexture();
+        return id != null ? DefaultPlayerSkin.get(id).body().texturePath() : DefaultPlayerSkin.getDefaultTexture();
     }
 
     public Convo convo(UUID id, String name) {
@@ -380,7 +380,7 @@ public final class Phone {
         m.time = System.currentTimeMillis();
         m.text = text;
         addMsg(to, name, m);
-        play(SoundEvents.BLOCK_NOTE_BLOCK_HAT, 1.8f, 0.25f);
+        play(SoundEvents.NOTE_BLOCK_HAT, 1.8f, 0.25f);
     }
 
     public void sendPhoto(UUID to, String name, Path photo) {
@@ -417,8 +417,8 @@ public final class Phone {
             convo(from, name).unread++;
             banner(name, m.photo != null ? "Photo" : m.text, from);
         }
-        play(SoundEvents.BLOCK_NOTE_BLOCK_CHIME, 1.5f, 0.55f);
-        play(SoundEvents.BLOCK_NOTE_BLOCK_CHIME, 2.0f, 0.45f);
+        play(SoundEvents.NOTE_BLOCK_CHIME, 1.5f, 0.55f);
+        play(SoundEvents.NOTE_BLOCK_CHIME, 2.0f, 0.45f);
     }
 
     public void banner(String title, String text, UUID peer) {
@@ -508,7 +508,7 @@ public final class Phone {
         Voice.micOn = call.mic;
         if (PhoneNet.relay() || EchoBot.ID.equals(call.peer)) Voice.start();
         sendState();
-        play(SoundEvents.BLOCK_NOTE_BLOCK_PLING, 1.8f, 0.4f);
+        play(SoundEvents.NOTE_BLOCK_PLING, 1.8f, 0.4f);
         // walk around while talking, like holding a phone
         if (out && !typing) unfocus();
     }
@@ -520,10 +520,10 @@ public final class Phone {
         call.endText = text;
         Voice.stop();
         remoteVideo.close();
-        play(SoundEvents.BLOCK_NOTE_BLOCK_BASS, 0.8f, 0.5f);
+        play(SoundEvents.NOTE_BLOCK_BASS, 0.8f, 0.5f);
     }
 
-    private void tickCall(MinecraftClient mc) {
+    private void tickCall(Minecraft mc) {
         if (call == null) return;
         long now = System.currentTimeMillis();
         ringTick++;
@@ -532,15 +532,15 @@ public final class Phone {
             case RINGING -> {
                 // ringtone: little bell melody every 2 seconds
                 int t = ringTick % 40;
-                if (t == 0) play(SoundEvents.BLOCK_NOTE_BLOCK_BELL, 1.19f, ringVol);
-                if (t == 3) play(SoundEvents.BLOCK_NOTE_BLOCK_BELL, 1.5f, ringVol);
-                if (t == 6) play(SoundEvents.BLOCK_NOTE_BLOCK_BELL, 1.78f, ringVol);
-                if (t == 9) play(SoundEvents.BLOCK_NOTE_BLOCK_BELL, 1.5f, ringVol);
+                if (t == 0) play(SoundEvents.NOTE_BLOCK_BELL, 1.19f, ringVol);
+                if (t == 3) play(SoundEvents.NOTE_BLOCK_BELL, 1.5f, ringVol);
+                if (t == 6) play(SoundEvents.NOTE_BLOCK_BELL, 1.78f, ringVol);
+                if (t == 9) play(SoundEvents.NOTE_BLOCK_BELL, 1.5f, ringVol);
                 if (now - call.started > 32000) endCall("Missed call");
             }
             case DIALING -> {
                 int t = ringTick % 60;
-                if (t == 0 || t == 8) play(SoundEvents.BLOCK_NOTE_BLOCK_PLING, 0.85f, ringVol * 0.35f);
+                if (t == 0 || t == 8) play(SoundEvents.NOTE_BLOCK_PLING, 0.85f, ringVol * 0.35f);
                 if (now - call.started > 32000) {
                     PhoneNet.send(call.peer, call.name, Proto.END, new byte[0]);
                     endCall("No answer");
@@ -691,10 +691,10 @@ public final class Phone {
         if (call == null || call.state != Call.S.ACTIVE || !call.remoteCam || !out || app != App.CALL) return null;
         if (EchoBot.ID.equals(call.peer)) return null;
         if (remoteVideo.ready() && System.currentTimeMillis() - remoteVideo.updated < 1500) return null;
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.world == null || mc.player == null) return null;
-        PlayerEntity p = mc.world.getPlayerByUuid(call.peer);
-        if (p == null || p.squaredDistanceTo(mc.player) > 96 * 96) return null;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) return null;
+        Player p = mc.level.getPlayerByUUID(call.peer);
+        if (p == null || p.distanceToSqr(mc.player) > 96 * 96) return null;
         return p;
     }
 
@@ -704,16 +704,16 @@ public final class Phone {
 
     // ================================================================= sounds
 
-    public static void play(RegistryEntry<SoundEvent> s, float pitch, float vol) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+    public static void play(Holder<SoundEvent> s, float pitch, float vol) {
+        Minecraft mc = Minecraft.getInstance();
         if (vol <= 0.001f) return;
-        mc.getSoundManager().play(PositionedSoundInstance.ui(s.value(), pitch, vol));
+        mc.getSoundManager().play(SimpleSoundInstance.forUI(s.value(), pitch, vol));
     }
 
     public static void play(SoundEvent s, float pitch, float vol) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (vol <= 0.001f) return;
-        mc.getSoundManager().play(PositionedSoundInstance.ui(s, pitch, vol));
+        mc.getSoundManager().play(SimpleSoundInstance.forUI(s, pitch, vol));
     }
 
     public static void click() {
@@ -730,11 +730,11 @@ public final class Phone {
     }
 
     /** Loads chat history for the server we just joined. */
-    public void onJoin(MinecraftClient mc) {
+    public void onJoin(Minecraft mc) {
         String key;
-        var si = mc.getCurrentServerEntry();
-        if (si != null) key = si.address;
-        else if (mc.getServer() != null) key = "sp_" + mc.getServer().getSaveProperties().getLevelName();
+        var si = mc.getCurrentServer();
+        if (si != null) key = si.ip;
+        else if (mc.getSingleplayerServer() != null) key = "sp_" + mc.getSingleplayerServer().getWorldData().getLevelName();
         else key = "local";
         key = key.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]", "_");
         if (key.equals(dataKey)) return;
@@ -780,6 +780,6 @@ public final class Phone {
     }
 
     public static Entity cameraEntity() {
-        return MinecraftClient.getInstance().getCameraEntity();
+        return Minecraft.getInstance().getCameraEntity();
     }
 }

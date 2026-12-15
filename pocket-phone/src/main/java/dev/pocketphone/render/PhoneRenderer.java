@@ -3,10 +3,10 @@ package dev.pocketphone.render;
 import dev.pocketphone.PhoneConfig;
 import dev.pocketphone.Phone;
 import dev.pocketphone.ui.PhoneUi;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.command.OrderedRenderCommandQueue;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.RotationAxis;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector4f;
@@ -25,8 +25,8 @@ public final class PhoneRenderer {
     private static long lastFrameNanos;
 
     /** First-person: called while the hands are drawn (matrices already include bobbing / sway). */
-    public static void render(MatrixStack ms, OrderedRenderCommandQueue queue, int light, float tick) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+    public static void render(PoseStack ms, SubmitNodeCollector queue, int light, float tick) {
+        Minecraft mc = Minecraft.getInstance();
         Phone ph = Phone.I;
         if (!ph.visible() || mc.player == null) return;
         float raise = ph.raise(tick);
@@ -38,7 +38,7 @@ public final class PhoneRenderer {
         };
         float u = 0.00192f * size;                 // blocks per phone pixel
 
-        ms.push();
+        ms.pushPose();
         // held low in the left hand -> lifted in front of you when using the mouse
         float hx = lerp(-0.54f, -0.21f, focus), hy = lerp(-0.15f, 0.0f, focus), hz = lerp(-0.80f, -0.70f, focus);
         float ry = lerp(15f, 6f, focus), rx = lerp(-5f, 0f, focus), rz = lerp(-3.5f, 0f, focus);
@@ -49,16 +49,16 @@ public final class PhoneRenderer {
         rx -= down * 45f;
         if (ph.shake > 0 && ph.out) rz += (float) Math.sin(ph.shake * 2.7) * 2.2f;
         ms.translate(hx, hy, hz);
-        ms.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(ry));
-        ms.multiply(RotationAxis.POSITIVE_X.rotationDegrees(rx));
-        ms.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rz));
+        ms.mulPose(Axis.YP.rotationDegrees(ry));
+        ms.mulPose(Axis.XP.rotationDegrees(rx));
+        ms.mulPose(Axis.ZP.rotationDegrees(rz));
         // phone pixel space: origin = screen top-left, y down, z towards you
         ms.translate(-W / 2f * u, H / 2f * u, 0f);
         ms.scale(u, -u, u);
 
         // remember the transform so the mouse can be mapped onto the screen next frame
-        Matrix4f camRot = new Matrix4f().rotation(mc.gameRenderer.getCamera().getRotation().conjugate(new Quaternionf()));
-        lastUiToView.set(camRot).mul(ms.peek().getPositionMatrix());
+        Matrix4f camRot = new Matrix4f().rotation(mc.gameRenderer.getMainCamera().rotation().conjugate(new Quaternionf()));
+        lastUiToView.set(camRot).mul(ms.last().pose());
         lastFov = handFov(tick);
         lastFrameNanos = System.nanoTime();
 
@@ -70,13 +70,12 @@ public final class PhoneRenderer {
         g.setZ(0.05f);
         PhoneUi.draw(g, ph, tick);
         g.flush();
-        ms.pop();
+        ms.popPose();
     }
 
     private static float handFov(float tick) {
         try {
-            return ((dev.pocketphone.mixin.GameRendererAccessor) MinecraftClient.getInstance().gameRenderer)
-                    .pocketphone$getFov(MinecraftClient.getInstance().gameRenderer.getCamera(), tick, false);
+            return Minecraft.getInstance().gameRenderer.getGameRenderState().levelRenderState.cameraRenderState.hudFov;
         } catch (Throwable t) {
             return 70f;
         }
@@ -146,8 +145,8 @@ public final class PhoneRenderer {
      */
     public static float[] toUi(double mouseX, double mouseY, int screenW, int screenH) {
         if (System.nanoTime() - lastFrameNanos > 500_000_000L || screenW <= 0 || screenH <= 0) return null;
-        MinecraftClient mc = MinecraftClient.getInstance();
-        float aspect = mc.getWindow().getFramebufferWidth() / (float) Math.max(1, mc.getWindow().getFramebufferHeight());
+        Minecraft mc = Minecraft.getInstance();
+        float aspect = mc.getWindow().getWidth() / (float) Math.max(1, mc.getWindow().getHeight());
         float ndcX = (float) (2.0 * mouseX / screenW - 1.0);
         float ndcY = (float) (1.0 - 2.0 * mouseY / screenH);
         float t = (float) Math.tan(Math.toRadians(lastFov) / 2.0);

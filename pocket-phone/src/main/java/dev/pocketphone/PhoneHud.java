@@ -2,19 +2,19 @@ package dev.pocketphone;
 
 import dev.pocketphone.PhoneConfig;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** Small notifications on the screen while the phone is in your pocket (messages, calls). */
 public final class PhoneHud {
-    public static void render(DrawContext ctx) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+    public static void render(GuiGraphicsExtractor ctx) {
+        Minecraft mc = Minecraft.getInstance();
         Phone p = Phone.I;
-        if (!PhoneConfig.on() || mc.player == null || mc.options.hudHidden) return;
-        boolean phoneVisible = p.out && mc.options.getPerspective().isFirstPerson();
-        int sw = ctx.getScaledWindowWidth();
+        if (!PhoneConfig.on() || mc.player == null || mc.options.hideGui) return;
+        boolean phoneVisible = p.out && mc.options.getCameraType().isFirstPerson();
+        int sw = ctx.guiWidth();
         long now = System.currentTimeMillis();
-        String key = Phone.keyPhone.getBoundKeyLocalizedText().getString();
+        String key = Phone.keyPhone.getTranslatedKeyMessage().getString();
 
         Phone.Call c = p.call;
         if (c != null && !phoneVisible) {
@@ -34,27 +34,27 @@ public final class PhoneHud {
                 line = c.endText;
                 col = 0xFF8E8E93;
             }
-            int w = mc.textRenderer.getWidth(line) + 16;
+            int w = mc.font.width(line) + 16;
             int x = sw / 2 - w / 2, y = 6;
             rrect(ctx, x, y, x + w, y + 16, 8, 0xE0101014);
             circle(ctx, x + 8, y + 8, 3, col);
-            ctx.drawTextWithShadow(mc.textRenderer, line, x + 14, y + 4, 0xFFFFFFFF);
+            ctx.text(mc.font, line, x + 14, y + 4, 0xFFFFFFFF);
         }
 
         if (!phoneVisible && p.bannerTitle != null && now < p.bannerUntil && (c == null || !p.bannerPeer.equals(c.peer))) {
             String t = p.bannerTitle + ": " + (p.bannerText == null ? "" : p.bannerText);
-            t = mc.textRenderer.trimToWidth(t, 220);
-            int w = mc.textRenderer.getWidth(t) + 22;
+            t = mc.font.plainSubstrByWidth(t, 220);
+            int w = mc.font.width(t) + 22;
             int x = sw - w - 6, y = 24;
             rrect(ctx, x, y, x + w, y + 18, 6, 0xE0F5F5F8);
             rrect(ctx, x + 4, y + 4, x + 14, y + 14, 3, 0xFF34C759);
-            ctx.drawText(mc.textRenderer, t, x + 18, y + 5, 0xFF111111, false);
+            ctx.text(mc.font, t, x + 18, y + 5, 0xFF111111, false);
             String hint = "(" + key + ")";
-            ctx.drawTextWithShadow(mc.textRenderer, hint, x + w - mc.textRenderer.getWidth(hint) - 2, y + 20, 0xAAFFFFFF);
+            ctx.text(mc.font, hint, x + w - mc.font.width(hint) - 2, y + 20, 0xAAFFFFFF);
         }
     }
 
-    private static void rrect(DrawContext c, int x1, int y1, int x2, int y2, int r, int color) {
+    private static void rrect(GuiGraphicsExtractor c, int x1, int y1, int x2, int y2, int r, int color) {
         r = Math.min(r, Math.min(x2 - x1, y2 - y1) / 2);
         c.fill(x1, y1 + r, x2, y2 - r, color);
         for (int i = 0; i < r; i++) {
@@ -65,7 +65,7 @@ public final class PhoneHud {
         }
     }
 
-    private static void circle(DrawContext c, int cx, int cy, int r, int color) {
+    private static void circle(GuiGraphicsExtractor c, int cx, int cy, int r, int color) {
         rrect(c, cx - r, cy - r, cx + r + 1, cy + r + 1, r, color);
     }
 

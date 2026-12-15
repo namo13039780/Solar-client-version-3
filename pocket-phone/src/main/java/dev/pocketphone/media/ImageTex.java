@@ -3,19 +3,19 @@ package dev.pocketphone.media;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.AddressMode;
 import com.mojang.blaze3d.textures.FilterMode;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.Identifier;
 
 /** A CPU image shown on the phone (incoming video frame, photo, thumbnail). Render thread only. */
 public final class ImageTex {
     private static int counter;
 
-    private static final class Tex extends NativeImageBackedTexture {
+    private static final class Tex extends DynamicTexture {
         Tex(String name, NativeImage img) {
             super(() -> name, img);
-            this.sampler = RenderSystem.getSamplerCache().get(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE, FilterMode.LINEAR, FilterMode.LINEAR, false);
+            this.sampler = RenderSystem.getSamplerCache().getSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE, FilterMode.LINEAR, FilterMode.LINEAR, false);
         }
     }
 
@@ -25,7 +25,7 @@ public final class ImageTex {
     public long updated;
 
     public ImageTex(String name) {
-        this.id = Identifier.of("pocketphone", "phone/" + name + "_" + (counter++));
+        this.id = Identifier.fromNamespaceAndPath("pocketphone", "phone/" + name + "_" + (counter++));
     }
 
     public boolean ready() {
@@ -37,15 +37,15 @@ public final class ImageTex {
         if (tex == null || width != w || height != h) {
             close();
             tex = new Tex(id.toString(), new NativeImage(width, height, false));
-            MinecraftClient.getInstance().getTextureManager().registerTexture(id, tex);
+            Minecraft.getInstance().getTextureManager().register(id, tex);
             w = width;
             h = height;
         }
-        NativeImage img = tex.getImage();
+        NativeImage img = tex.getPixels();
         if (img == null) return;
         for (int y = 0; y < height; y++) {
             int row = y * width;
-            for (int x = 0; x < width; x++) img.setColorArgb(x, y, argb[row + x] | 0xFF000000);
+            for (int x = 0; x < width; x++) img.setPixel(x, y, argb[row + x] | 0xFF000000);
         }
         tex.upload();
         updated = System.currentTimeMillis();
@@ -53,7 +53,7 @@ public final class ImageTex {
 
     public void close() {
         if (tex != null) {
-            MinecraftClient.getInstance().getTextureManager().destroyTexture(id);
+            Minecraft.getInstance().getTextureManager().release(id);
             tex = null;
         }
         w = h = 0;

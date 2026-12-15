@@ -2,12 +2,12 @@ package dev.pocketphone;
 
 import dev.pocketphone.render.PhoneRenderer;
 import dev.pocketphone.ui.PhoneUi;
-import net.minecraft.client.gui.Click;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.input.CharInput;
-import net.minecraft.client.input.KeyInput;
-import net.minecraft.text.Text;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
 /**
@@ -16,33 +16,33 @@ import org.lwjgl.glfw.GLFW;
  */
 public class PhoneScreen extends Screen {
     public PhoneScreen() {
-        super(Text.literal("Phone"));
+        super(Component.literal("Phone"));
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float deltaTicks) {
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float deltaTicks) {
         // no dark overlay / blur: you look at your phone in the world
     }
 
     @Override
-    public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
         Phone p = Phone.I;
         float[] uv = PhoneRenderer.toUi(mouseX, mouseY, width, height);
         p.ui.mouse(uv);
-        String hint = p.typing ? "Typing: Enter send · Esc stop" : "Esc / " + Phone.keyFocus.getBoundKeyLocalizedText().getString()
-                + ": walk with phone   " + Phone.keyPhone.getBoundKeyLocalizedText().getString() + ": put away   Right click: back";
-        int w = textRenderer.getWidth(hint);
+        String hint = p.typing ? "Typing: Enter send · Esc stop" : "Esc / " + Phone.keyFocus.getTranslatedKeyMessage().getString()
+                + ": walk with phone   " + Phone.keyPhone.getTranslatedKeyMessage().getString() + ": put away   Right click: back";
+        int w = font.width(hint);
         ctx.fill(width / 2 - w / 2 - 6, height - 18, width / 2 + w / 2 + 6, height - 5, 0x88000000);
-        ctx.drawTextWithShadow(textRenderer, hint, width / 2 - w / 2, height - 15, 0xFFE8F1FF);
+        ctx.text(font, hint, width / 2 - w / 2, height - 15, 0xFFE8F1FF);
     }
 
     @Override
-    public boolean mouseClicked(Click click, boolean doubled) {
+    public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
         Phone p = Phone.I;
         if (click.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
             p.back();
@@ -67,7 +67,7 @@ public class PhoneScreen extends Screen {
     }
 
     @Override
-    public boolean keyPressed(KeyInput input) {
+    public boolean keyPressed(KeyEvent input) {
         Phone p = Phone.I;
         int key = input.key();
         if (p.typing) {
@@ -75,29 +75,29 @@ public class PhoneScreen extends Screen {
                 p.typing = false;
                 return true;
             }
-            if (input.isEnter()) {
+            if (input.isConfirmation()) {
                 PhoneUi.sendDraft(p);
                 return true;
             }
             if (key == GLFW.GLFW_KEY_BACKSPACE) {
                 if (!p.draft.isEmpty()) {
                     int cut = p.draft.offsetByCodePoints(p.draft.length(), -1);
-                    p.draft = input.hasCtrlOrCmd() ? "" : p.draft.substring(0, cut);
+                    p.draft = input.hasControlDown() ? "" : p.draft.substring(0, cut);
                 }
                 return true;
             }
             if (input.isPaste()) {
-                String clip = client.keyboard.getClipboard();
+                String clip = minecraft.keyboardHandler.getClipboard();
                 if (clip != null) add(clip.replace('\n', ' '));
                 return true;
             }
             return true;
         }
-        if (Phone.keyPhone.matchesKey(input)) {
+        if (Phone.keyPhone.matches(input)) {
             p.putAway();
             return true;
         }
-        if (input.isEscape() || Phone.keyFocus.matchesKey(input)) {
+        if (input.isEscape() || Phone.keyFocus.matches(input)) {
             p.unfocus();
             return true;
         }
@@ -105,7 +105,7 @@ public class PhoneScreen extends Screen {
             p.back();
             return true;
         }
-        if (p.app == Phone.App.CHAT && (input.isEnter() || key == GLFW.GLFW_KEY_T)) {
+        if (p.app == Phone.App.CHAT && (input.isConfirmation() || key == GLFW.GLFW_KEY_T)) {
             p.typing = true;
             return true;
         }
@@ -113,10 +113,10 @@ public class PhoneScreen extends Screen {
     }
 
     @Override
-    public boolean charTyped(CharInput input) {
+    public boolean charTyped(CharacterEvent input) {
         Phone p = Phone.I;
-        if (p.typing && input.isValidChar()) {
-            add(input.asString());
+        if (p.typing && input.isAllowedChatCharacter()) {
+            add(input.codepointAsString());
             return true;
         }
         return false;

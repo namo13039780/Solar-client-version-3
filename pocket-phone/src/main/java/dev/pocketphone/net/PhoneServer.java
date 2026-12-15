@@ -5,7 +5,7 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -27,11 +27,11 @@ public final class PhoneServer {
     private static int ticks;
 
     public static void init() {
-        PayloadTypeRegistry.playC2S().registerLarge(PhonePacket.ID, PhonePacket.CODEC, PhonePacket.MAX_DATA + 64);
-        PayloadTypeRegistry.playS2C().registerLarge(PhonePacket.ID, PhonePacket.CODEC, PhonePacket.MAX_DATA + 64);
+        PayloadTypeRegistry.serverboundPlay().registerLarge(PhonePacket.ID, PhonePacket.CODEC, PhonePacket.MAX_DATA + 64);
+        PayloadTypeRegistry.clientboundPlay().registerLarge(PhonePacket.ID, PhonePacket.CODEC, PhonePacket.MAX_DATA + 64);
         ServerPlayNetworking.registerGlobalReceiver(PhonePacket.ID, (p, ctx) -> onPacket(ctx.server(), ctx.player(), p));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> server.execute(() -> {
-            UUID id = handler.player.getUuid();
+            UUID id = handler.player.getUUID();
             RATE.remove(id);
             if (PHONES.remove(id)) dirty = true;
         }));
@@ -41,7 +41,7 @@ public final class PhoneServer {
     private static void tick(MinecraftServer server) {
         if (++ticks % 40 == 0) {
             // forget phones of players that left without a disconnect event (world switch etc.)
-            if (PHONES.removeIf(id -> server.getPlayerManager().getPlayer(id) == null)) dirty = true;
+            if (PHONES.removeIf(id -> server.getPlayerList().getPlayer(id) == null)) dirty = true;
         }
         if (dirty) {
             dirty = false;
@@ -62,16 +62,16 @@ public final class PhoneServer {
         return r[1] <= 150 && r[2] <= 4_500_000;
     }
 
-    private static void onPacket(MinecraftServer server, ServerPlayerEntity from, PhonePacket p) {
-        if (!allow(from.getUuid(), p.data().length)) return;
+    private static void onPacket(MinecraftServer server, ServerPlayer from, PhonePacket p) {
+        if (!allow(from.getUUID(), p.data().length)) return;
         if (p.kind() == Proto.HELLO) {
-            PHONES.add(from.getUuid());
+            PHONES.add(from.getUUID());
             dirty = true;
             return;
         }
-        ServerPlayerEntity to = server.getPlayerManager().getPlayer(p.peer());
+        ServerPlayer to = server.getPlayerList().getPlayer(p.peer());
         if (to != null && to != from && ServerPlayNetworking.canSend(to, PhonePacket.ID)) {
-            ServerPlayNetworking.send(to, new PhonePacket(from.getUuid(), p.kind(), p.data()));
+            ServerPlayNetworking.send(to, new PhonePacket(from.getUUID(), p.kind(), p.data()));
         } else if (p.kind() == Proto.CALL || p.kind() == Proto.MSG || p.kind() == Proto.PHOTO) {
             ServerPlayNetworking.send(from, new PhonePacket(p.peer(), Proto.UNREACHABLE, new byte[]{p.kind()}));
         }
@@ -81,7 +81,7 @@ public final class PhoneServer {
         List<UUID> ids = new ArrayList<>(PHONES);
         byte[] data = Proto.uuids(ids);
         for (UUID id : ids) {
-            ServerPlayerEntity pl = server.getPlayerManager().getPlayer(id);
+            ServerPlayer pl = server.getPlayerList().getPlayer(id);
             if (pl != null && ServerPlayNetworking.canSend(pl, PhonePacket.ID)) {
                 ServerPlayNetworking.send(pl, new PhonePacket(Proto.SERVER, Proto.PRESENCE, data));
             }

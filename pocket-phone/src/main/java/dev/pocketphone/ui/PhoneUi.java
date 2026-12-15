@@ -14,9 +14,9 @@ import dev.pocketphone.media.Voice;
 import dev.pocketphone.net.EchoBot;
 import dev.pocketphone.net.PhoneNet;
 import dev.pocketphone.render.Gfx;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.StringVisitable;
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.network.chat.FormattedText;
 
 import java.nio.file.Path;
 import java.text.SimpleDateFormat;
@@ -91,7 +91,7 @@ public final class PhoneUi {
         for (int i = 0; i < 4; i++) g.rect(x + i * 3.2f, 13 - i * 2f, x + i * 3.2f + 2.2f, 14, c);
         g.text(PhoneNet.relay() ? "5G" : "LTE", x + 14, 8, c, 0.6f);
         // battery = your health
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         float hp = mc.player != null ? Math.max(0f, Math.min(1f, mc.player.getHealth() / mc.player.getMaxHealth())) : 1f;
         float bx = W - 22;
         g.rrect(bx, 7.5f, bx + 13, 13.5f, 1.6f, light ? 0xAAFFFFFF : 0xAA000000);
@@ -460,7 +460,7 @@ public final class PhoneUi {
 
     // ================================================================= CHAT
 
-    private record Bubble(Msg msg, List<OrderedText> lines, float w, float h, String stamp) { }
+    private record Bubble(Msg msg, List<FormattedCharSequence> lines, float w, float h, String stamp) { }
 
     private static void chat(Gfx g, Phone p, Ui ui) {
         screenBg(g, WHITE);
@@ -483,9 +483,9 @@ public final class PhoneUi {
             if (m.photo != null) {
                 bubbles.add(new Bubble(m, List.of(), 74, 108, stamp));
             } else {
-                List<OrderedText> lines = g.font.wrapLines(StringVisitable.plain(m.text == null ? "" : m.text), (int) (maxW / ts));
+                List<FormattedCharSequence> lines = g.font.split(FormattedText.of(m.text == null ? "" : m.text), (int) (maxW / ts));
                 float w = 0;
-                for (OrderedText t : lines) w = Math.max(w, g.font.getWidth(t) * ts);
+                for (FormattedCharSequence t : lines) w = Math.max(w, g.font.width(t) * ts);
                 bubbles.add(new Bubble(m, lines, w + 14, Math.max(1, lines.size()) * 8.4f + 8, stamp));
             }
         }
@@ -517,7 +517,7 @@ public final class PhoneUi {
                     if (me) g.quad(x2 - 6, by2 - 8, x2 - 4, by2, x2 + 2, by2, x2 - 1, by2 - 4, BLUE);
                     else g.quad(x1 + 6, by2 - 8, x1 + 1, by2 - 4, x1 - 2, by2, x1 + 4, by2, BUBBLE);
                     float ly = by1 + 4.5f;
-                    for (OrderedText t : b.lines) {
+                    for (FormattedCharSequence t : b.lines) {
                         g.text(t, x1 + 7, ly, me ? WHITE : TEXT, ts);
                         ly += 8.4f;
                     }
@@ -805,8 +805,8 @@ public final class PhoneUi {
 
     private static void shoot(Phone p) {
         p.flashUntil = System.currentTimeMillis() + 180;
-        Phone.play(net.minecraft.sound.SoundEvents.BLOCK_NOTE_BLOCK_HAT, 2.0f, 0.5f);
-        Phone.play(net.minecraft.sound.SoundEvents.ENTITY_ITEM_FRAME_REMOVE_ITEM, 1.6f, 0.4f);
+        Phone.play(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_HAT, 2.0f, 0.5f);
+        Phone.play(net.minecraft.sounds.SoundEvents.ITEM_FRAME_REMOVE_ITEM, 1.6f, 0.4f);
         PhoneCamera.takePhoto(path -> p.showToast("Saved to Photos"));
     }
 
@@ -948,8 +948,8 @@ public final class PhoneUi {
         y = row(g, ui, y, rowH, "Mouse when opened", m.focusOnOpen.get() ? "On" : "Off", () -> m.focusOnOpen.toggle());
         y += 6;
         y = section(g, y, "KEYS");
-        y = row(g, ui, y, rowH, "Take out / put away", Phone.keyPhone.getBoundKeyLocalizedText().getString(), null);
-        y = row(g, ui, y, rowH, "Mouse on / off", Phone.keyFocus.getBoundKeyLocalizedText().getString(), null);
+        y = row(g, ui, y, rowH, "Take out / put away", Phone.keyPhone.getTranslatedKeyMessage().getString(), null);
+        y = row(g, ui, y, rowH, "Mouse on / off", Phone.keyFocus.getTranslatedKeyMessage().getString(), null);
         y = row(g, ui, y, rowH, "Back", "right click", null);
         float content = y + p.scroll - 62 + 20;
         clampScroll(p, content, H - 62 - 16);

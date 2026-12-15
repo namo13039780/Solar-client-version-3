@@ -1,19 +1,19 @@
 package dev.pocketphone.render;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.RenderLayers;
-import net.minecraft.client.render.RenderSetup;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.command.OrderedRenderCommandQueue;
-import net.minecraft.client.render.command.RenderCommandQueue;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,13 +26,13 @@ import java.util.List;
 public final class Gfx {
     private static final int BASE_ORDER = 40;
     /** Same look as sign-text backgrounds, but NOT depth-sorted, so shapes keep the order they are drawn in. */
-    private static final RenderLayer QUADS = RenderLayer.of("pocketphone_quads",
-            RenderSetup.builder(RenderPipelines.RENDERTYPE_TEXT_BG).useLightmap().build());
+    private static final RenderType QUADS = RenderType.create("pocketphone_quads",
+            RenderSetup.builder(RenderPipelines.TEXT_BACKGROUND).useLightmap().createRenderSetup());
     private static final float DZ = 0.012f;
 
-    private final OrderedRenderCommandQueue queue;
-    private final MatrixStack ms;
-    public final TextRenderer font;
+    private final SubmitNodeCollector queue;
+    private final PoseStack ms;
+    public final Font font;
     public final int light;
     private float z;
     private int pass;
@@ -40,17 +40,17 @@ public final class Gfx {
     private boolean twoSided = true;   // both windings: never culled whatever the transform
     private boolean imageInPass;
 
-    public Gfx(OrderedRenderCommandQueue queue, MatrixStack ms, int light) {
+    public Gfx(SubmitNodeCollector queue, PoseStack ms, int light) {
         this.queue = queue;
         this.ms = ms;
         this.light = light;
-        this.font = MinecraftClient.getInstance().textRenderer;
+        this.font = Minecraft.getInstance().font;
     }
 
-    public MatrixStack matrices() { return ms; }
+    public PoseStack matrices() { return ms; }
 
-    private RenderCommandQueue q() {
-        return queue.getBatchingQueue(BASE_ORDER + pass);
+    private OrderedSubmitNodeCollector q() {
+        return queue.order(BASE_ORDER + pass);
     }
 
     /** Things drawn after this call blend over everything drawn before (use for see-through overlays). */
@@ -158,15 +158,15 @@ public final class Gfx {
     // ------------------------------------------------------------------ text
 
     public int width(String s) {
-        return font.getWidth(s);
+        return font.width(s);
     }
 
     public void text(String s, float x, float y, int argb) {
-        text(Text.literal(s).asOrderedText(), x, y, argb, 1f);
+        text(Component.literal(s).getVisualOrderText(), x, y, argb, 1f);
     }
 
     public void text(String s, float x, float y, int argb, float scale) {
-        text(Text.literal(s).asOrderedText(), x, y, argb, scale);
+        text(Component.literal(s).getVisualOrderText(), x, y, argb, scale);
     }
 
     public void textCentered(String s, float cx, float y, int argb, float scale) {
@@ -177,28 +177,28 @@ public final class Gfx {
         text(s, rx - width(s) * scale, y, argb, scale);
     }
 
-    public void text(OrderedText t, float x, float y, int argb, float scale) {
+    public void text(FormattedCharSequence t, float x, float y, int argb, float scale) {
         if ((argb >>> 24) < 8) return;
-        ms.push();
+        ms.pushPose();
         ms.translate(x, y, nz());
         ms.scale(scale, scale, 1f);
-        q().submitText(ms, 0, 0, t, false, TextRenderer.TextLayerType.POLYGON_OFFSET, light, argb, 0, 0);
-        ms.pop();
+        q().submitText(ms, 0, 0, t, false, Font.DisplayMode.POLYGON_OFFSET, light, argb, 0, 0);
+        ms.popPose();
     }
 
     public void textBold(String s, float x, float y, int argb, float scale) {
-        text(Text.literal(s).formatted(Formatting.BOLD).asOrderedText(), x, y, argb, scale);
+        text(Component.literal(s).withStyle(ChatFormatting.BOLD).getVisualOrderText(), x, y, argb, scale);
     }
 
     public void textBoldCentered(String s, float cx, float y, int argb, float scale) {
-        OrderedText t = Text.literal(s).formatted(Formatting.BOLD).asOrderedText();
-        text(t, cx - font.getWidth(t) * scale / 2f, y, argb, scale);
+        FormattedCharSequence t = Component.literal(s).withStyle(ChatFormatting.BOLD).getVisualOrderText();
+        text(t, cx - font.width(t) * scale / 2f, y, argb, scale);
     }
 
     public String trim(String s, float maxW, float scale) {
         if (width(s) * scale <= maxW) return s;
         String dots = "...";
-        return font.trimToWidth(s, (int) (maxW / scale) - width(dots)) + dots;
+        return font.plainSubstrByWidth(s, (int) (maxW / scale) - width(dots)) + dots;
     }
 
     // ------------------------------------------------------------------ images
@@ -208,8 +208,8 @@ public final class Gfx {
         final float zz = nz();
         final int l = light;
         imageInPass = true;
-        RenderLayer layer = RenderLayers.text(tex);
-        q().submitCustom(ms, layer, (e, vc) -> {
+        RenderType layer = RenderTypes.text(tex);
+        q().submitCustomGeometry(ms, layer, (e, vc) -> {
             vtx(vc, e, x1, y1, zz, argb, u1, v1, l);
             vtx(vc, e, x1, y2, zz, argb, u1, v2, l);
             vtx(vc, e, x2, y2, zz, argb, u2, v2, l);
@@ -252,8 +252,8 @@ public final class Gfx {
         image(skin, x - size * 0.06f, y - size * 0.06f, x + size * 1.06f, y + size * 1.06f, 40 / 64f, 8 / 64f, 48 / 64f, 16 / 64f, 0xFFFFFFFF);
     }
 
-    private static void vtx(VertexConsumer vc, MatrixStack.Entry e, float x, float y, float z, int argb, float u, float v, int light) {
-        vc.vertex(e, x, y, z).color(argb).texture(u, v).light(light);
+    private static void vtx(VertexConsumer vc, PoseStack.Pose e, float x, float y, float z, int argb, float u, float v, int light) {
+        vc.addVertex(e, x, y, z).setColor(argb).setUv(u, v).setLight(light);
     }
 
     // ------------------------------------------------------------------ flush
@@ -264,7 +264,7 @@ public final class Gfx {
         quads.clear();
         final int l = light;
         final boolean both = twoSided;
-        q().submitCustom(ms, QUADS, (e, vc) -> {
+        q().submitCustomGeometry(ms, QUADS, (e, vc) -> {
             for (float[] p : list) {
                 int c = Float.floatToRawIntBits(p[9]);
                 if (Float.isNaN(p[8])) {
@@ -296,7 +296,7 @@ public final class Gfx {
         });
     }
 
-    private static void put(VertexConsumer vc, MatrixStack.Entry e, float x, float y, float z, int argb, int light) {
-        vc.vertex(e, x, y, z).color(argb).light(light);
+    private static void put(VertexConsumer vc, PoseStack.Pose e, float x, float y, float z, int argb, int light) {
+        vc.addVertex(e, x, y, z).setColor(argb).setLight(light);
     }
 }

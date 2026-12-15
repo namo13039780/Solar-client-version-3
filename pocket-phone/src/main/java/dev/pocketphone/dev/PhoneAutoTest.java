@@ -7,9 +7,9 @@ import dev.pocketphone.media.Photos;
 import dev.pocketphone.media.Voice;
 import dev.pocketphone.net.EchoBot;
 import dev.pocketphone.net.PhoneNet;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.option.Perspective;
-import net.minecraft.client.util.ScreenshotRecorder;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.Screenshot;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -27,19 +27,19 @@ public final class PhoneAutoTest {
         return MODE != null;
     }
 
-    private static void shot(MinecraftClient mc, String name) {
-        ScreenshotRecorder.saveScreenshot(mc.runDirectory, "phonetest_" + MODE + "_" + name + ".png", mc.getFramebuffer(), 1, m -> { });
+    private static void shot(Minecraft mc, String name) {
+        Screenshot.grab(mc.gameDirectory, "phonetest_" + MODE + "_" + name + ".png", mc.getMainRenderTarget(), 1, m -> { });
         PocketPhone.LOGGER.info("[phonetest] shot {} app={} call={} relay={} voiceSent={} voiceRecv={} users={}",
                 name, Phone.I.app, Phone.I.call == null ? "-" : Phone.I.call.state, PhoneNet.relay(), Voice.framesSent, Voice.framesReceived, Phone.I.phoneUsers.size());
     }
 
-    private static UUID other(MinecraftClient mc, String name) {
+    private static UUID other(Minecraft mc, String name) {
         UUID id = PhoneNet.uuidOf(name);
         return id;
     }
 
-    public static void tick(MinecraftClient mc) {
-        if (MODE == null || mc.player == null || mc.getNetworkHandler() == null) return;
+    public static void tick(Minecraft mc) {
+        if (MODE == null || mc.player == null || mc.getConnection() == null) return;
         t++;
         Phone p = Phone.I;
         // Alice waits for Bob before starting her script
@@ -52,11 +52,11 @@ public final class PhoneAutoTest {
         }
     }
 
-    private static void cmd(MinecraftClient mc, String c) {
-        mc.getNetworkHandler().sendChatCommand(c);
+    private static void cmd(Minecraft mc, String c) {
+        mc.getConnection().sendCommand(c);
     }
 
-    private static void solo(MinecraftClient mc, Phone p) {
+    private static void solo(Minecraft mc, Phone p) {
         switch (t) {
             case 20 -> {
                 cmd(mc, "item replace entity @s weapon.offhand with minecraft:torch");
@@ -111,23 +111,23 @@ public final class PhoneAutoTest {
             case 525 -> p.putAway();
             case 560 -> shot(mc, "14_away");
             case 565 -> {
-                mc.options.setPerspective(Perspective.THIRD_PERSON_BACK);
+                mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
                 p.takeOut();
                 p.unfocus();
             }
             case 600 -> shot(mc, "15_third_person");
-            case 605 -> mc.options.setPerspective(Perspective.THIRD_PERSON_FRONT);
+            case 605 -> mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
             case 625 -> shot(mc, "16_third_person_front");
             case 630 -> {
-                mc.options.setPerspective(Perspective.FIRST_PERSON);
+                mc.options.setCameraType(CameraType.FIRST_PERSON);
                 p.putAway();
             }
-            case 660 -> mc.scheduleStop();
+            case 660 -> mc.stop();
             default -> { }
         }
     }
 
-    private static void alice(MinecraftClient mc, Phone p) {
+    private static void alice(Minecraft mc, Phone p) {
         UUID bob = other(mc, "Bob");
         switch (t) {
             case 20 -> {
@@ -164,14 +164,14 @@ public final class PhoneAutoTest {
             case 560 -> shot(mc, "05_my_cam_off");
             case 600 -> p.hangUp();
             case 620 -> shot(mc, "06_ended");
-            case 700 -> mc.scheduleStop();
+            case 700 -> mc.stop();
             default -> { }
         }
     }
 
     private static int ringingSince = -1, msgAt = -1, activeAt = -1, camOffAt = -1, endedAt = -1;
 
-    private static void bob(MinecraftClient mc, Phone p) {
+    private static void bob(Minecraft mc, Phone p) {
         if (t == 20) cmd(mc, "item replace entity @s weapon.offhand with minecraft:torch");
         if (t == 40) {
             p.takeOut();
@@ -192,8 +192,8 @@ public final class PhoneAutoTest {
         if (camOffAt >= 0 && t == camOffAt + 25) shot(mc, "06_alice_cam_off");
         if (p.call != null && p.call.state == Phone.Call.S.ENDED && endedAt < 0) endedAt = t;
         if (endedAt >= 0 && t == endedAt + 10) shot(mc, "07_ended");
-        if (endedAt >= 0 && t == endedAt + 80) mc.scheduleStop();
-        if (t > 4000) mc.scheduleStop();
+        if (endedAt >= 0 && t == endedAt + 80) mc.stop();
+        if (t > 4000) mc.stop();
     }
 
 

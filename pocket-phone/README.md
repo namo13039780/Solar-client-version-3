@@ -1,4 +1,4 @@
-# Pocket Phone (Fabric 1.21.11)
+# Pocket Phone (Fabric, Minecraft 26.1)
 
 มอดมือถือจริงๆ ในมือซ้าย (ไม่ใช่ไอเทม) — กด **J** มือถือจะขึ้นมาที่มือซ้าย ของที่ถือในมือซ้ายจะหายไปจากมือ (แต่ยังอยู่ในช่องเก็บของเหมือนเดิม)
 แยกเป็นมอดของตัวเอง ไม่เกี่ยวกับ Solar Client (ลงคู่กันได้)
@@ -6,7 +6,7 @@
 A real phone held in your left hand (not an item). Separate mod, works with or without Solar Client.
 
 ## ติดตั้ง / Install
-1. ใช้ Minecraft **1.21.11** + Fabric Loader **0.18.4+** + **Fabric API**
+1. ใช้ Minecraft **26.1** (ทดสอบกับ **26.1.2**) + Fabric Loader **0.20.1+** + **Fabric API** สำหรับ 26.1
 2. ใส่ `pocket-phone-1.0.0.jar` ในโฟลเดอร์ `.minecraft/mods`
 3. ทุกคนที่จะโทร/แชทกันต้องลงมอดนี้
 4. อยากให้ **คุยด้วยเสียง + วิดีโอคอล + ส่งรูป** ได้: ใส่มอดนี้ในเซิร์ฟเวอร์ Fabric ด้วย
@@ -46,5 +46,5 @@ A real phone held in your left hand (not an item). Separate mod, works with or w
 
 ## Build
 ```
-gradle build      # Gradle 9.2.1, JDK 21  ->  build/libs/pocket-phone-1.0.0.jar
+gradle build      # Gradle 9.8.2, JDK 25  ->  build/libs/pocket-phone-1.0.0.jar
 ```

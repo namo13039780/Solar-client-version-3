@@ -1,8 +1,8 @@
 package dev.pocketphone.media;
 
 import dev.pocketphone.PocketPhone;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.NativeImage;
+import net.minecraft.client.Minecraft;
+import com.mojang.blaze3d.platform.NativeImage;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -37,7 +37,7 @@ public final class Photos {
     private static boolean fullLoading;
 
     public static Path dir() {
-        Path d = MinecraftClient.getInstance().runDirectory.toPath().resolve("screenshots").resolve("PocketPhone");
+        Path d = Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots").resolve("PocketPhone");
         try {
             Files.createDirectories(d);
         } catch (IOException ignored) { }
@@ -86,7 +86,7 @@ public final class Photos {
         Path p = dir().resolve("IMG_" + stamp() + ".png");
         IO.submit(() -> {
             try {
-                img.writeTo(p);
+                img.writeToFile(p);
                 MAIN.add(() -> {
                     added(p);
                     if (done != null) done.accept(p);

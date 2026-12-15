@@ -5,9 +5,9 @@ import dev.pocketphone.Phone;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.text.Text;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.network.chat.Component;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -49,8 +49,8 @@ public final class PhoneNet {
     /** True when the server (or LAN host) runs Pocket Phone: voice, video and photos are available. */
     public static boolean relay() {
         if (FORCE_BASIC) return false;
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.getNetworkHandler() == null) return false;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.getConnection() == null) return false;
         try {
             return ClientPlayNetworking.canSend(PhonePacket.ID);
         } catch (Throwable t) {
@@ -59,12 +59,12 @@ public final class PhoneNet {
     }
 
     public static boolean online() {
-        return MinecraftClient.getInstance().getNetworkHandler() != null;
+        return Minecraft.getInstance().getConnection() != null;
     }
 
     public static void tick() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.getNetworkHandler() == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.getConnection() == null) return;
         if (!helloSent && relay()) {
             helloSent = true;
             ClientPlayNetworking.send(new PhonePacket(Proto.SERVER, Proto.HELLO, new byte[0]));
@@ -74,7 +74,7 @@ public final class PhoneNet {
             lastWhisper = now;
             String cmd = WHISPERS.pollFirst();
             try {
-                mc.getNetworkHandler().sendChatCommand(cmd);
+                mc.getConnection().sendCommand(cmd);
             } catch (Throwable ignored) { }
         }
         EchoBot.tick();
@@ -136,7 +136,7 @@ public final class PhoneNet {
     }
 
     /** Looks for a hidden phone whisper inside a chat line. Returns true if it was one (then it is hidden). */
-    private static boolean onText(Text message, GameProfile sender) {
+    private static boolean onText(Component message, GameProfile sender) {
         String s;
         try {
             s = message.getString();
@@ -179,31 +179,31 @@ public final class PhoneNet {
         }
         final byte k = kind;
         final byte[] d = data;
-        MinecraftClient.getInstance().execute(() -> Phone.I.onPacket(from, fromName, k, d, false));
+        Minecraft.getInstance().execute(() -> Phone.I.onPacket(from, fromName, k, d, false));
         return true;
     }
 
     // ------------------------------------------------------------------ helpers
 
     public static String myName() {
-        return MinecraftClient.getInstance().getSession().getUsername();
+        return Minecraft.getInstance().getUser().getName();
     }
 
     public static String nameOf(UUID id) {
         if (EchoBot.ID.equals(id)) return EchoBot.NAME;
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.getNetworkHandler() != null) {
-            PlayerListEntry e = mc.getNetworkHandler().getPlayerListEntry(id);
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.getConnection() != null) {
+            PlayerInfo e = mc.getConnection().getPlayerInfo(id);
             if (e != null) return e.getProfile().name();
         }
         return null;
     }
 
     public static UUID uuidOf(String name) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.getNetworkHandler() == null || name == null) return null;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.getConnection() == null || name == null) return null;
         String n = name.toLowerCase(Locale.ROOT);
-        for (PlayerListEntry e : mc.getNetworkHandler().getPlayerList()) {
+        for (PlayerInfo e : mc.getConnection().getOnlinePlayers()) {
             if (e.getProfile().name().toLowerCase(Locale.ROOT).equals(n)) return e.getProfile().id();
         }
         return null;

@@ -1,13 +1,13 @@
 {
   "required": true,
   "package": "dev.pocketphone.mixin",
-  "compatibilityLevel": "JAVA_21",
+  "compatibilityLevel": "JAVA_25",
   "client": [
     "GameRendererAccessor",
     "GameRendererMixin",
-    "HeldItemRendererMixin",
-    "PlayerEntityRendererMixin",
-    "PlayerEntityModelMixin"
+    "ItemInHandRendererMixin",
+    "AvatarRendererMixin",
+    "PlayerModelMixin"
   ],
   "injectors": {
     "defaultRequire": 1
