@@ -658,6 +658,12 @@ public final class PhoneUi {
         else if (active && !c.remoteMic) g.textCentered("muted", W / 2f, 52, 0xFFFFCC66, 0.55f);
         if (active && !c.remoteCam) g.textCentered("camera off", W / 2f, 172, 0xDDFFFFFF, 0.65f);
         if (Voice.micError != null && active) g.textCentered(Voice.micError, W / 2f, 186, 0xFFFF9F0A, 0.6f);
+        if (Voice.speakerError != null && active) g.textCentered(Voice.speakerError, W / 2f, 196, 0xFFFF9F0A, 0.6f);
+        if (active && relay) {
+            // tiny voice stats: sent / received / played, to see where sound stops
+            g.textCentered("voice  up " + Voice.framesSent + "  down " + Voice.framesReceived + "  play " + Voice.framesPlayed,
+                    W / 2f, 58, 0xAAFFFFFF, 0.45f);
+        }
 
         switch (c.state) {
             case RINGING -> {

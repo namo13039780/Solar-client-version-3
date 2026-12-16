@@ -23,7 +23,8 @@ public final class Voice {
     public static volatile String micError;
     public static volatile String speakerError;
     public static volatile long lastRemoteAudio;
-    public static volatile int framesSent, framesReceived;
+    public static volatile int framesSent, framesReceived, framesPlayed;
+    public static volatile String output = "";
 
     private static final ConcurrentLinkedQueue<byte[]> OUT = new ConcurrentLinkedQueue<>();
     private static final LinkedBlockingDeque<short[]> IN = new LinkedBlockingDeque<>();
@@ -38,6 +39,7 @@ public final class Voice {
         IN.clear();
         micError = null;
         speakerError = null;
+        framesSent = framesReceived = framesPlayed = 0;
         capThread = new Thread(Voice::captureEntry, "PocketPhone-Mic");
         capThread.setDaemon(true);
         capThread.start();
@@ -170,10 +172,10 @@ public final class Voice {
                             double rms = Math.sqrt(sum / FRAME) / 32768.0;
                             micLevel = (float) Math.min(1.0, rms * 6.0);
                             // simple noise gate: don't send silence (saves bandwidth), keep 0.4 s after speech
-                            if (rms > 0.006) hangover = 10;
+                            hangover = 10;   // always send while the mic is on (a gate dropped quiet phone mics)
                             if (micOn && hangover > 0) {
                                 hangover--;
-                                byte[] enc = Adpcm.encode(frame, FRAME);
+                                byte[] enc = Adpcm.encode(agc(frame, rms), FRAME);
                                 byte[] pkt = new byte[enc.length + 2];
                                 pkt[0] = (byte) seq;
                                 pkt[1] = (byte) (seq >> 8);
@@ -248,6 +250,8 @@ public final class Voice {
                         bytes[i * 2 + 1] = (byte) (out[i] >> 8);
                     }
                     line.write(bytes, 0, bytes.length);
+                    framesPlayed++;
+                    output = "java sound";
                 }
             } catch (InterruptedException ignored) {
             } catch (Throwable t) {
@@ -265,6 +269,20 @@ public final class Voice {
         }
     }
 
+    private static float agcGain = 1f;
+
+    /** Automatic gain: quiet microphones (phones) are boosted up to 8x, loud ones are not clipped. */
+    static short[] agc(short[] f, double rms) {
+        if (rms > 0.002) {
+            float target = (float) Math.max(1.0, Math.min(8.0, 0.10 / rms));
+            agcGain += (target - agcGain) * (target < agcGain ? 0.5f : 0.08f);
+        }
+        if (agcGain <= 1.01f) return f;
+        short[] out = new short[f.length];
+        for (int i = 0; i < f.length; i++) out[i] = (short) Math.max(-32768, Math.min(32767, Math.round(f[i] * agcGain)));
+        return out;
+    }
+
     private static void captureEntry() {
         if (System.getProperty("pocketphone.fakemic") != null) {
             fakeMic();
@@ -279,7 +297,7 @@ public final class Voice {
     }
 
     private static void playEntry() {
-        if (ANDROID && playLoopAL()) return;
+        if (playLoopAL()) return;
         try {
             JS.playLoop();
         } catch (Throwable t) {
@@ -327,10 +345,10 @@ public final class Voice {
                 }
                 double rms = Math.sqrt(sum / FRAME) / 32768.0;
                 micLevel = micOn ? (float) Math.min(1.0, rms * 6.0) : 0;
-                if (rms > 0.006) hangover = 10;
+                hangover = 10;   // always send while the mic is on (a gate dropped quiet phone mics)
                 if (micOn && hangover > 0) {
                     hangover--;
-                    byte[] enc = Adpcm.encode(frame, FRAME);
+                    byte[] enc = Adpcm.encode(agc(frame, rms), FRAME);
                     byte[] pkt = new byte[enc.length + 2];
                     pkt[0] = (byte) seq;
                     pkt[1] = (byte) (seq >> 8);
@@ -370,6 +388,7 @@ public final class Voice {
             return false;
         }
         PocketPhone.LOGGER.info("Phone speaker: OpenAL");
+        output = "game audio";
         speakerError = null;
         java.util.ArrayDeque<Integer> free = new java.util.ArrayDeque<>();
         for (int b : bufs) free.add(b);
@@ -392,6 +411,7 @@ public final class Voice {
                 int b = free.poll();
                 org.lwjgl.openal.AL10.alBufferData(b, org.lwjgl.openal.AL10.AL_FORMAT_MONO16, data, RATE);
                 org.lwjgl.openal.AL10.alSourceQueueBuffers(src, b);
+                framesPlayed++;
                 org.lwjgl.openal.AL10.alSourcef(src, org.lwjgl.openal.AL10.AL_GAIN, Math.max(0f, Math.min(4f, volume)));
                 if (org.lwjgl.openal.AL10.alGetSourcei(src, org.lwjgl.openal.AL10.AL_SOURCE_STATE) != org.lwjgl.openal.AL10.AL_PLAYING
                         && org.lwjgl.openal.AL10.alGetSourcei(src, org.lwjgl.openal.AL10.AL_BUFFERS_QUEUED) >= 2) {
