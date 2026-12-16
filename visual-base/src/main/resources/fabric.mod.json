@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "visualbase",
+  "version": "${version}",
+  "name": "Visual Base",
+  "description": "Put .litematic files in the visualbase folder, pick one and press Place: a base appears around you that only you can see.",
+  "authors": [
+    "Visual Base"
+  ],
+  "license": "MIT",
+  "icon": "assets/visualbase/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.visualbase.VisualBaseClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "~26.1",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "mixins": [
+    "visualbase.mixins.json"
+  ]
+}

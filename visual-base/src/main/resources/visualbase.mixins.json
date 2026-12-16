@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "com.visualbase.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["LevelMixin", "BlockStateBaseMixin", "ClientLevelMixin"],
+  "injectors": { "defaultRequire": 1 }
+}
