@@ -58,6 +58,9 @@ public final class PhoneUi {
             case PHOTOS -> photos(g, p, ui);
             case PHOTO -> photo(g, p, ui);
             case SETTINGS -> settings(g, p, ui);
+            case FEED -> AppsExtra.feed(g, p, ui);
+            case NEW_POST -> AppsExtra.newPost(g, p, ui);
+            case MAP -> AppsExtra.map(g, p, ui);
         }
         if (pickerFor != null) picker(g, p, ui);
         banner(g, p, ui, now);
@@ -77,11 +80,11 @@ public final class PhoneUi {
         return LocalTime.now().format(DateTimeFormatter.ofPattern("H:mm"));
     }
 
-    private static void screenBg(Gfx g, int color) {
+    static void screenBg(Gfx g, int color) {
         g.rrect(0, 0, W, H, SR, color);
     }
 
-    private static void statusBar(Gfx g, Phone p, boolean light) {
+    static void statusBar(Gfx g, Phone p, boolean light) {
         int c = light ? WHITE : BLACK;
         g.textBold(time(), 18, 7, c, 0.85f);
         // dynamic island
@@ -99,12 +102,12 @@ public final class PhoneUi {
         g.rect(bx + 13.4f, 9.5f, bx + 14.4f, 11.5f, light ? 0xAAFFFFFF : 0xAA000000);
     }
 
-    private static void homeBar(Gfx g, Phone p, Ui ui, boolean light) {
+    static void homeBar(Gfx g, Phone p, Ui ui, boolean light) {
         g.rrect(W / 2f - 30, H - 8, W / 2f + 30, H - 5, 1.5f, light ? 0xDDFFFFFF : 0xDD000000);
         ui.button(W / 2f - 45, H - 16, W / 2f + 45, H, p::home);
     }
 
-    private static void backButton(Gfx g, Phone p, Ui ui, float y, String label, int color) {
+    static void backButton(Gfx g, Phone p, Ui ui, float y, String label, int color) {
         boolean hov = ui.hover(4, y - 6, 60, y + 14);
         g.line(14, y + 4, 9, y + 8.5f, 1.6f, color);
         g.line(9, y + 8.5f, 14, y + 13, 1.6f, color);
@@ -171,7 +174,7 @@ public final class PhoneUi {
         return 0xFF000000 | (int) (ar + (br - ar) * t) << 16 | (int) (ag + (bg - ag) * t) << 8 | (int) (ab + (bb - ab) * t);
     }
 
-    private static void gradient(Gfx g, float x1, float y1, float x2, float y2, int top, int bottom, int steps) {
+    static void gradient(Gfx g, float x1, float y1, float x2, float y2, int top, int bottom, int steps) {
         float h = (y2 - y1) / steps;
         for (int i = 0; i < steps; i++) {
             g.rect(x1, y1 + i * h, x2, y1 + (i + 1) * h + 0.4f, lerpC(top, bottom, (i + 0.5f) / steps));
@@ -327,6 +330,12 @@ public final class PhoneUi {
         icon(g, ui, Icon.CAMERA, gap * 3 + s * 2, y, s, "Camera", 0, () -> p.open(App.CAMERA));
         icon(g, ui, Icon.PHONE, gap * 4 + s * 3, y, s, "Contacts", 0, () -> p.open(App.CONTACTS));
 
+        float y2 = y + s + 20;
+        AppsExtra.feedIcon(g, ui, gap, y2, s, dev.pocketphone.Social.I.unseenPosts, () -> {
+            dev.pocketphone.Social.I.unseenPosts = 0;
+            p.open(App.FEED);
+        });
+        AppsExtra.mapIcon(g, ui, gap * 2 + s, y2, s, () -> p.open(App.MAP));
         // keys hint
         g.textCentered("J  put away   ·   Left Alt  mouse", W / 2f, 300, 0xBBFFFFFF, 0.55f);
 
@@ -357,7 +366,7 @@ public final class PhoneUi {
 
     // ================================================================= MESSAGES
 
-    private static void header(Gfx g, String title) {
+    static void header(Gfx g, String title) {
         g.textBold(title, 12, 34, TEXT, 1.45f);
     }
 
@@ -405,7 +414,7 @@ public final class PhoneUi {
         homeBar(g, p, ui, false);
     }
 
-    private static void clampScroll(Phone p, float content, float view) {
+    static void clampScroll(Phone p, float content, float view) {
         float max = Math.max(0, content - view);
         if (p.scrollTarget > max) p.scrollTarget = max;
         if (p.scrollTarget < 0) p.scrollTarget = 0;
@@ -594,6 +603,16 @@ public final class PhoneUi {
         }
         if (p.typing) g.textCentered("Enter = send   Esc = stop typing", W / 2f, H - 13, 0xFFAEAEB2, 0.5f);
         else homeBar(g, p, ui, false);
+    }
+
+    /** Enter while typing: send the chat message, share the post or rename the map pin. */
+    public static void submitTyping(Phone p) {
+        switch (p.app) {
+            case CHAT -> sendDraft(p);
+            case NEW_POST -> p.typing = false;
+            case MAP -> AppsExtra.renamePin(p);
+            default -> p.typing = false;
+        }
     }
 
     public static void sendDraft(Phone p) {
@@ -837,7 +856,11 @@ public final class PhoneUi {
             if (t != null) g.imageCover(t.id, t.w, t.h, x, y, x + cw, y + chh, false, 0xFFFFFFFF);
             if (ui.hover(x, y, x + cw, y + chh) && ui.my > top) g.rect(x, y, x + cw, y + chh, 0x22000000);
             ui.button(x, Math.max(y, top), x + cw, y + chh, () -> {
-                if (p.sendPhotoTo != null) {
+                if (p.pickForPost) {
+                    p.pickForPost = false;
+                    dev.pocketphone.Social.I.postPhoto = path;
+                    p.open(App.NEW_POST);
+                } else if (p.sendPhotoTo != null) {
                     UUID to = p.sendPhotoTo;
                     p.sendPhotoTo = null;
                     Convo c = p.convo(to, null);
@@ -855,7 +878,10 @@ public final class PhoneUi {
         }
         g.rect(0, 0, W, top, WHITE);
         statusBar(g, p, false);
-        if (p.sendPhotoTo != null) {
+        if (p.pickForPost) {
+            backButton(g, p, ui, 24, "Post", BLUE);
+            g.textBold("Pick a photo", 12, 40, TEXT, 0.95f);
+        } else if (p.sendPhotoTo != null) {
             backButton(g, p, ui, 24, "Chat", BLUE);
             g.textBold("Pick a photo", 12, 40, TEXT, 0.95f);
         } else {

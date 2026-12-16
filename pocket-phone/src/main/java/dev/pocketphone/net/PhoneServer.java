@@ -47,6 +47,7 @@ public final class PhoneServer {
             dirty = false;
             broadcastPresence(server);
         }
+        if (ticks % 20 == 0 && !PHONES.isEmpty()) broadcastPositions(server);
     }
 
     private static boolean allow(UUID id, int bytes) {
@@ -69,12 +70,47 @@ public final class PhoneServer {
             dirty = true;
             return;
         }
+        if (Proto.SERVER.equals(p.peer()) && (p.kind() == Proto.POST || p.kind() == Proto.LIKE)) {
+            // a Pixgram post / like goes to everybody who has the phone
+            for (UUID id : PHONES) {
+                ServerPlayer pl = server.getPlayerList().getPlayer(id);
+                if (pl != null && pl != from && ServerPlayNetworking.canSend(pl, PhonePacket.ID)) {
+                    ServerPlayNetworking.send(pl, new PhonePacket(from.getUUID(), p.kind(), p.data()));
+                }
+            }
+            return;
+        }
         ServerPlayer to = server.getPlayerList().getPlayer(p.peer());
         if (to != null && to != from && ServerPlayNetworking.canSend(to, PhonePacket.ID)) {
             ServerPlayNetworking.send(to, new PhonePacket(from.getUUID(), p.kind(), p.data()));
         } else if (p.kind() == Proto.CALL || p.kind() == Proto.MSG || p.kind() == Proto.PHOTO) {
             ServerPlayNetworking.send(from, new PhonePacket(p.peer(), Proto.UNREACHABLE, new byte[]{p.kind()}));
         }
+    }
+
+    /** Once a second: where every player is, so the Maps app can show far-away friends. */
+    private static void broadcastPositions(MinecraftServer server) {
+        try {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            java.io.DataOutputStream out = new java.io.DataOutputStream(bos);
+            List<ServerPlayer> all = server.getPlayerList().getPlayers();
+            out.writeInt(all.size());
+            for (ServerPlayer pl : all) {
+                out.writeLong(pl.getUUID().getMostSignificantBits());
+                out.writeLong(pl.getUUID().getLeastSignificantBits());
+                out.writeUTF(pl.getGameProfile().name());
+                out.writeInt((int) Math.floor(pl.getX()));
+                out.writeInt((int) Math.floor(pl.getZ()));
+                out.writeUTF(pl.level().dimension().identifier().toString());
+            }
+            byte[] data = bos.toByteArray();
+            for (UUID id : PHONES) {
+                ServerPlayer pl = server.getPlayerList().getPlayer(id);
+                if (pl != null && ServerPlayNetworking.canSend(pl, PhonePacket.ID)) {
+                    ServerPlayNetworking.send(pl, new PhonePacket(Proto.SERVER, Proto.POSITIONS, data));
+                }
+            }
+        } catch (Exception ignored) { }
     }
 
     private static void broadcastPresence(MinecraftServer server) {

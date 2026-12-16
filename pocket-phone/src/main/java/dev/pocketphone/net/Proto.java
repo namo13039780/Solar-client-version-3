@@ -21,6 +21,9 @@ public final class Proto {
     public static final byte HELLO = 30;       // client -> server: "I have the phone"
     public static final byte PRESENCE = 31;    // server -> client: list of players that have the phone
     public static final byte UNREACHABLE = 32; // server -> client: that player can't receive it
+    public static final byte POST = 40;        // Pixgram post (to SERVER = everyone with the phone)
+    public static final byte LIKE = 41;        // like / unlike a post (to SERVER = everyone)
+    public static final byte POSITIONS = 42;   // server -> client: where every player is (for Maps)
 
     public static final UUID SERVER = new UUID(0L, 0L);
 

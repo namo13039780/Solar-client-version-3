@@ -52,7 +52,7 @@ public class PhoneScreen extends Screen {
         if (click.button() != GLFW.GLFW_MOUSE_BUTTON_LEFT) return true;
         float[] uv = PhoneRenderer.toUi(click.x(), click.y(), width, height);
         if (uv != null && uv[0] >= -6 && uv[0] <= PhoneUi.W + 6 && uv[1] >= -6 && uv[1] <= PhoneUi.H + 6) {
-            if (p.typing && !(p.app == Phone.App.CHAT && uv[1] > PhoneUi.H - 40)) p.typing = false;
+            if (p.typing && p.app == Phone.App.CHAT && uv[1] <= PhoneUi.H - 40) p.typing = false;
             p.ui.click(uv[0], uv[1]);
         } else {
             p.typing = false;
@@ -76,7 +76,7 @@ public class PhoneScreen extends Screen {
                 return true;
             }
             if (input.isConfirmation()) {
-                PhoneUi.sendDraft(p);
+                PhoneUi.submitTyping(p);
                 return true;
             }
             if (key == GLFW.GLFW_KEY_BACKSPACE) {

@@ -21,7 +21,11 @@ public final class Ui {
         }
     }
 
+    public float lastClickX, lastClickY;
+
     public void click(float x, float y) {
+        lastClickX = x;
+        lastClickY = y;
         cx = x;
         cy = y;
         hasClick = true;

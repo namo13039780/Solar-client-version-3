@@ -164,7 +164,18 @@ public final class PhoneAutoTest {
             case 560 -> shot(mc, "05_my_cam_off");
             case 600 -> p.hangUp();
             case 620 -> shot(mc, "06_ended");
-            case 700 -> mc.stop();
+            case 650 -> {
+                List<Path> l = Photos.list();
+                if (!l.isEmpty()) dev.pocketphone.Social.I.publish(l.get(0), "Sunset vibes from Pocket Phone! #minecraft");
+            }
+            case 690 -> p.open(Phone.App.FEED);
+            case 720 -> shot(mc, "07_feed");
+            case 725 -> {
+                p.open(Phone.App.MAP);
+                dev.pocketphone.Social.I.addPin((int) mc.player.getX() + 20, (int) mc.player.getZ() - 30);
+            }
+            case 775 -> shot(mc, "08_map");
+            case 800 -> mc.stop();
             default -> { }
         }
     }
@@ -192,7 +203,11 @@ public final class PhoneAutoTest {
         if (camOffAt >= 0 && t == camOffAt + 25) shot(mc, "06_alice_cam_off");
         if (p.call != null && p.call.state == Phone.Call.S.ENDED && endedAt < 0) endedAt = t;
         if (endedAt >= 0 && t == endedAt + 10) shot(mc, "07_ended");
-        if (endedAt >= 0 && t == endedAt + 80) mc.stop();
+        if (endedAt >= 0 && t == endedAt + 110) p.open(Phone.App.FEED);
+        if (endedAt >= 0 && t == endedAt + 140) shot(mc, "08_feed");
+        if (endedAt >= 0 && t == endedAt + 150) p.open(Phone.App.MAP);
+        if (endedAt >= 0 && t == endedAt + 200) shot(mc, "09_map");
+        if (endedAt >= 0 && t == endedAt + 220) mc.stop();
         if (t > 4000) mc.stop();
     }
 

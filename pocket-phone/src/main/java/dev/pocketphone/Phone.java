@@ -52,7 +52,7 @@ import java.util.concurrent.Executors;
 public final class Phone {
     public static final Phone I = new Phone();
 
-    public enum App { HOME, MESSAGES, CHAT, CONTACTS, CALL, CAMERA, PHOTOS, PHOTO, SETTINGS }
+    public enum App { HOME, MESSAGES, CHAT, CONTACTS, CALL, CAMERA, PHOTOS, PHOTO, SETTINGS, FEED, NEW_POST, MAP }
 
     public static final class Msg {
         public boolean me;
@@ -98,7 +98,8 @@ public final class Phone {
     public boolean typing;
     public float scroll, scrollTarget;
     public Path viewing;
-    public UUID sendPhotoTo;                 // picking a photo from the gallery to send to this chat
+    public UUID sendPhotoTo;
+    public boolean pickForPost;             // picking a photo for a Pixgram post                 // picking a photo from the gallery to send to this chat
     public long flashUntil;                  // camera shutter flash
     public String toast;                     // small text shown on the phone
     public long toastUntil;
@@ -168,6 +169,7 @@ public final class Phone {
         scroll += (scrollTarget - scroll) * 0.45f;
 
         PhoneNet.tick();
+        Social.I.tickMap();
         tickCall(mc);
 
         // send queued voice / video
@@ -285,14 +287,18 @@ public final class Phone {
             case CHAT -> open(App.MESSAGES);
             case PHOTO -> open(App.PHOTOS);
             case PHOTOS -> {
-                if (sendPhotoTo != null) {
+                if (pickForPost) {
+                    pickForPost = false;
+                    open(App.NEW_POST);
+                } else if (sendPhotoTo != null) {
                     UUID id = sendPhotoTo;
                     sendPhotoTo = null;
                     Convo c = convos.get(id);
                     openChat(id, c != null ? c.name : PhoneNet.nameOf(id));
                 } else open(App.HOME);
             }
-            case CONTACTS, MESSAGES, CAMERA, SETTINGS -> open(App.HOME);
+            case CONTACTS, MESSAGES, CAMERA, SETTINGS, FEED, MAP -> open(App.HOME);
+            case NEW_POST -> open(App.FEED);
             case CALL -> open(returnApp == App.CALL ? App.HOME : returnApp);
             default -> { }
         }
@@ -643,6 +649,9 @@ public final class Phone {
                     });
                 }
             }
+            case Proto.POST -> Social.I.onPost(from, fromName, data);
+            case Proto.LIKE -> Social.I.onLike(data);
+            case Proto.POSITIONS -> Social.I.onPositions(data);
             case Proto.UNREACHABLE -> {
                 byte what = data.length > 0 ? data[0] : 0;
                 if (what == Proto.CALL && call != null && from.equals(call.peer)) endCall("Unavailable");
@@ -739,6 +748,7 @@ public final class Phone {
         key = key.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]", "_");
         if (key.equals(dataKey)) return;
         dataKey = key;
+        Social.I.load(key);
         convos.clear();
         try {
             Path f = file();
@@ -758,6 +768,7 @@ public final class Phone {
     }
 
     public void save() {
+        Social.I.save();
         if (dataKey == null) return;
         try {
             Path f = file();
