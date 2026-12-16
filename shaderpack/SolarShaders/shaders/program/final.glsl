@@ -20,7 +20,7 @@ void main() {
     float day = dayFactor(sunDirW.y);
     // keep daytime exposure through golden hour so sunsets stay rich instead of washed out
     float dusk = smoothstep(-0.16, 0.04, sunDirW.y);
-    float outdoor = mix(2.1, 0.88, dusk) * (1.0 + rainStrength * 0.25);
+    float outdoor = mix(2.1, 0.92, dusk) * (1.0 + rainStrength * 0.25);
     exposure = mix(2.4, outdoor, eyeSky);
     nightDesat = (1.0 - day) * eyeSky * 0.5;
 #elif defined NETHER
@@ -53,7 +53,7 @@ vec3 tonemapLottes(vec3 x) {
     const float d = 0.977;
     const float hdrMax = 10.0;
     const float midIn = 0.18;
-    const float midOut = 0.24;
+    const float midOut = 0.22;
     float ha = pow(hdrMax, a);
     float had = pow(hdrMax, a * d);
     float ma = pow(midIn, a);
@@ -95,7 +95,7 @@ void main() {
     bloom /= wsum;
     // only let bright light spill: keeps the image crisp instead of hazy
     vec3 glow = max(bloom - vec3(0.6), vec3(0.0));
-    color = mix(color, bloom, 0.035 * BLOOM_STRENGTH) + glow * 0.12 * BLOOM_STRENGTH;
+    color = mix(color, bloom, 0.02 * BLOOM_STRENGTH) + glow * 0.12 * BLOOM_STRENGTH;
     #endif
 
     // moonlit scenes lose colour like real night vision

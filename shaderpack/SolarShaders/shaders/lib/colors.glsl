@@ -15,7 +15,7 @@ vec3 getLightColor(float sunY) {
     #if LIGHTING_STYLE == 1
     vec3 sunC = mix(vec3(1.0, 0.87, 0.70), vec3(1.0, 0.58, 0.30), ss) * (3.0 * SUN_INTENSITY);
     #else
-    vec3 sunC = mix(vec3(1.0, 0.90, 0.78), vec3(1.0, 0.60, 0.32), ss) * (2.6 * SUN_INTENSITY);
+    vec3 sunC = mix(vec3(1.0, 0.89, 0.74), vec3(1.0, 0.60, 0.32), ss) * (2.8 * SUN_INTENSITY);
     #endif
     vec3 moonC = vec3(0.40, 0.58, 1.0) * (0.13 * MOON_INTENSITY);
     float sunVis = smoothstep(0.0, 0.12, sunY);
@@ -46,9 +46,9 @@ vec3 getAmbientColor(float sunY) {
 // How much of the sky ambient reaches block faces, and vanilla-like face shading.
 // "Contrast" style keeps more of the light coming from the sun, so shadows get deeper.
 #if LIGHTING_STYLE == 1
-const float terrainAmbient = 0.6;
+const float terrainAmbient = 0.6 * max(1.7 - 1.0 * SHADOW_STRENGTH, 0.25);
 #else
-const float terrainAmbient = 1.0;
+const float terrainAmbient = 1.0 * max(1.7 - 1.0 * SHADOW_STRENGTH, 0.25);
 #endif
 
 float faceShading(vec3 worldNormal) {

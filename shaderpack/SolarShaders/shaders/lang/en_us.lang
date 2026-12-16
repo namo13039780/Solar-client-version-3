@@ -19,6 +19,8 @@ option.shadowMapResolution=Shadow Resolution
 option.shadowMapResolution.comment=Higher = sharper shadows, slower.
 option.shadowDistance=Shadow Distance
 option.shadowDistance.comment=How far shadows are drawn. Lower = more FPS.
+option.SHADOW_STRENGTH=Shadow Darkness
+option.SHADOW_STRENGTH.comment=Higher = darker, deeper shadows.
 option.SHADOW_FILTER=Shadow Softness Filter
 value.SHADOW_FILTER.0=Hard (fastest)
 value.SHADOW_FILTER.1=Soft

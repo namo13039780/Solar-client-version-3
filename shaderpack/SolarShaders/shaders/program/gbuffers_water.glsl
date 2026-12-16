@@ -136,7 +136,7 @@ void main() {
 
         outColor = vec4(c, alpha);
         outData = vec4(encodeNormal(worldNormal), 1.0, 1.0);
-        outMat = vec4(float(MAT_WATER) / 255.0, skyL, dot(shadow, vec3(0.333)) * skyGate, 1.0);
+        outMat = vec4(float(MAT_WATER) / 255.0, skyL, packShadowFlag(dot(shadow, vec3(0.333)) * skyGate, false), 1.0);
         return;
     }
 
@@ -157,6 +157,6 @@ void main() {
 
     outColor = vec4(lit, albedo.a);
     outData = vec4(encodeNormal(worldNormal), smoothness, 1.0);
-    outMat = vec4(float(mat) / 255.0, skyL, dot(shadow, vec3(0.333)) * skyGate, 1.0);
+    outMat = vec4(float(mat) / 255.0, skyL, packShadowFlag(dot(shadow, vec3(0.333)) * skyGate, false), 1.0);
 }
 #endif

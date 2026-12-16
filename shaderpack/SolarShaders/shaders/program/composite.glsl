@@ -122,9 +122,9 @@ vec3 traceReflection(vec3 viewPos, vec3 dir, float dither, int steps, int refine
     return vec3(0.0);
 }
 
-vec3 reflectionFallback(vec3 dirW, float skyL, bool withClouds) {
+vec3 reflectionFallback(vec3 dirW, float skyL, bool withClouds, float glowAmount) {
 #if defined OVERWORLD
-    vec3 sky = getSkyColor(dirW, sunDirW, false);
+    vec3 sky = getSkyColor(dirW, sunDirW, false, glowAmount);
     #if defined CLOUDS && defined REFLECT_CLOUDS
     if (withClouds) {
         vec4 cl = getClouds(dirW, sunDirW, lightCol, ambientCol);
@@ -164,6 +164,9 @@ void main() {
         int mat = int(matData.r * 255.0 + 0.5);
         float skyL = matData.g;
         float smoothness = data.b;
+        float surfShadow;
+        bool isFoliage;
+        unpackShadowFlag(matData.b, surfShadow, isFoliage);
         vec3 normalW = decodeNormal(data.rg);
         vec3 normalV = mat3(gbufferModelView) * normalW;
         vec3 v = -viewDir;
@@ -187,7 +190,7 @@ void main() {
 
             vec3 trans = exp(-waterAbsorb * wdist / WATER_CLARITY);
             float scatter = 1.0 - exp(-wdist * 0.16 / WATER_CLARITY);
-            vec3 waterLight = ambientCol * skyAmbientFactor(skyL) * 1.6 + lightCol * 0.18 * matData.b + vec3(0.004);
+            vec3 waterLight = ambientCol * skyAmbientFactor(skyL) * 1.6 + lightCol * 0.18 * surfShadow + vec3(0.004);
             vec3 deep = waterDeepColor * waterLight * 2.2;
             #if WATER_STYLE == 2
             color = mix(under * trans, color, 0.5);
@@ -219,11 +222,20 @@ void main() {
 
             // rough surfaces only show a blurred sheen: skip tiny ones and trace them cheaper
             bool roughSurface = mat != MAT_WATER && smoothness < 0.65;
+            // ...and fade it out with distance so far terrain stays crisp (and cheap)
+            bool softFloor = mat == MAT_FLOOR && smoothness < 0.8;
+            if (softFloor) {
+                // natural ground fades out early, built floors a bit later
+                float fadeStart = smoothness < 0.66 ? 8.0 : 18.0;
+                fresnel *= 1.0 - smoothstep(fadeStart, fadeStart * 3.5, dist);
+            }
             // head-on rough surfaces barely show a reflection: skip the ray march there
             if (fresnel > (roughSurface ? 0.045 : 0.01)) {
                 vec3 rV = reflect(viewDir, normalV);
                 vec3 rW = mat3(gbufferModelViewInverse) * rV;
-                vec3 refl = reflectionFallback(rW, skyL, mat == MAT_WATER || mat == MAT_GLASS);
+                vec3 refl = reflectionFallback(rW, skyL, mat == MAT_WATER || mat == MAT_GLASS, roughSurface ? 0.0 : 1.0);
+                // the sky seen in a rough surface that sits in shadow should not light the shadow back up
+                if (roughSurface) refl *= mix(0.35, 1.0, surfShadow);
 
                 int steps = roughSurface ? max(SSR_STEPS / 2, 4) : SSR_STEPS;
                 vec3 hit = smoothness < 0.5 ? vec3(0.0)
@@ -256,7 +268,7 @@ void main() {
                 float D = a2 / (PI * d * d);
                 float F = 0.02 + 0.98 * pow(1.0 - saturate(dot(h, v)), 5.0);
                 float NdotL = saturate(dot(normalV, lightDirV));
-                color += lightCol * matData.b * min(D * F * NdotL * 0.25, 40.0);
+                color += lightCol * surfShadow * min(D * F * NdotL * 0.25, 40.0);
             }
         }
         #endif
@@ -273,7 +285,7 @@ void main() {
             // second difference of 1/depth is zero on any flat face, so only real edges light up
             float lap = (abs(l + r - 2.0 * c) + abs(u + d - 2.0 * c)) / c;
             float edge = smoothstep(0.04, 0.12, lap) * (1.0 - smoothstep(far * 0.35, far * 0.75, dist));
-            float foliageMask = mat == MAT_NONE ? matData.b : 0.0;
+            float foliageMask = isFoliage ? 1.0 : 0.0;
             edge *= 1.0 - foliageMask * 0.7;
             #if WORLD_OUTLINE == 1
             color *= 1.0 - edge * 0.72 * min(WORLD_OUTLINE_STRENGTH, 1.35);
@@ -285,10 +297,10 @@ void main() {
 
         // ------------------------------------------------ fog
         #if defined OVERWORLD
-        float density = 0.0008 * FOG_DENSITY * (1.0 + rainStrength * 4.0 + sunsetFactor(sunDirW.y) * 0.4);
+        float density = 0.0005 * FOG_DENSITY * (1.0 + rainStrength * 6.0 + sunsetFactor(sunDirW.y) * 0.5);
         float fogF = (1.0 - exp(-dist * density)) * (0.4 + 0.6 * eyeSky);
         #ifdef BORDER_FOG
-        fogF = max(fogF, smoothstep(far * 0.62, far * 0.98, dist));
+        fogF = max(fogF, smoothstep(far * 0.8, far * 0.99, dist));
         #endif
         if (isEyeInWater == 0 && fogF > 0.001) {
             vec3 fogCol = getSkyColor(playerDir, sunDirW, false);

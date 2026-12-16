@@ -155,7 +155,7 @@ void main() {
     } else if (matId == 50 || matId == 51) {
         // natural blocks (grass, dirt, sand, stone...): reflect like wood in "all blocks" mode
         #if FLOOR_REFLECTIONS == 3
-        smoothness = (matId == 51 ? 0.60 : 0.56) + 0.18 * lum;
+        smoothness = (matId == 51 ? 0.55 : 0.50) + 0.16 * lum;
         f0 = 0.05;
         mat = MAT_FLOOR;
         #endif
@@ -258,7 +258,9 @@ void main() {
         float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
         float D = a2 / (PI * d * d);
         float F = f0 + (1.0 - f0) * pow(1.0 - saturate(dot(h, v)), 5.0);
-        float spec = min(D * F * saturate(NdotL) * 0.25, 24.0);
+        // only polished / metal / wet surfaces get a sun hotspot (no glare blobs on grass)
+        float specMask = mat == MAT_METAL ? 1.0 : smoothstep(0.66, 0.9, smoothness);
+        float spec = min(D * F * saturate(NdotL) * 0.25, 24.0) * specMask;
         vec3 tint = mat == MAT_METAL ? color : vec3(1.0);
         lit += lightCol * shadow * skyGate * spec * tint * (1.0 - rainStrength * 0.9);
     }
@@ -269,6 +271,6 @@ void main() {
 
     outColor = vec4(lit, albedo.a);
     outData = vec4(encodeNormal(worldNormal), smoothness, 1.0);
-    outMat = vec4(float(mat) / 255.0, skyL, foliage ? 1.0 : 0.0, 1.0);
+    outMat = vec4(float(mat) / 255.0, skyL, packShadowFlag(dot(shadow, vec3(0.333)) * skyGate, foliage), 1.0);
 }
 #endif

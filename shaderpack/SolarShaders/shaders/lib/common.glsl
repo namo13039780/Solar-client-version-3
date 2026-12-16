@@ -70,6 +70,16 @@ vec3 decodeNormal(vec2 enc) {
     return normalize(n);
 }
 
+// colortex4.b holds the sun shadow (7 bits) and a foliage flag (top bit).
+float packShadowFlag(float shadow, bool flag) {
+    return (floor(saturate(shadow) * 127.0 + 0.5) + (flag ? 128.0 : 0.0)) / 255.0;
+}
+void unpackShadowFlag(float v, out float shadow, out bool flag) {
+    float x = floor(v * 255.0 + 0.5);
+    flag = x >= 128.0;
+    shadow = (x - (flag ? 128.0 : 0.0)) / 127.0;
+}
+
 vec3 projectAndDivide(mat4 m, vec3 p) {
     vec4 h = m * vec4(p, 1.0);
     return h.xyz / h.w;

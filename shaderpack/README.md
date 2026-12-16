@@ -3,7 +3,22 @@
 ชุดเชดเดอร์ภาพสวยสไตล์ Complementary แต่ทำมาให้ **เบาสำหรับมือถือ** (ทดสอบให้เหมาะกับ Poco F6 Pro / Snapdragon 8 Gen 2)
 เล่นผ่าน **Zalith Launcher 2 + Fabric + Sodium + Iris**
 
-ไฟล์ที่ใช้ติดตั้ง: **`SolarShaders-v1.4.zip`** (อยู่ในโฟลเดอร์นี้)
+ไฟล์ที่ใช้ติดตั้ง: **`SolarShaders-v1.5.zip`** (อยู่ในโฟลเดอร์นี้)
+
+## มีอะไรใหม่ใน v1.5
+
+- **มองไกลชัดขึ้น**:
+  - หญ้า ดิน หินที่อยู่ไกลเลิกสะท้อนท้องฟ้า เพราะทำให้ภาพไกลๆ ดูขุ่นเหมือนมีหมอก ใกล้ตัวยังสะท้อนอยู่
+  - หมอกขอบโลกเริ่มช้าลง หมอกกลางวันบางลง แสงฟุ้งน้อยลง และภาพคมขึ้น
+- **ส่วนที่ไม่ต้องคำนวณภาพสะท้อนแล้วจะข้ามไปเลย** จึงกินเครื่องน้อยลง
+- **เงาชัดและเข้มขึ้น**:
+  - แสงท้องฟ้าในที่ร่มลดลง
+  - ท้องฟ้าที่สะท้อนบนพื้นในที่ร่มไม่ทำให้เงาจางอีก
+  - เพิ่มตั้งค่า `เงา → ความเข้มของเงา`
+- **เงาไปได้ไกลขึ้น**: ค่าเริ่มต้น 112 บล็อก ความละเอียด 2048 และตัวผู้เล่นมีเงาตอนมองบุคคลที่ 1 ด้วย
+  เงาทั้งหมดขยับตามพระอาทิตย์แบบเรียลไทม์
+- **ไม่มีจุดแสงขาวบนหญ้าแล้ว** แสงแดดสะท้อนเป็นจุดจะขึ้นเฉพาะบล็อกขัดเงา โลหะ และพื้นเปียก
+- **สีใกล้ Complementary ขึ้น**: หญ้าเขียวไม่เป็นสีมะนาว คอนทราสต์มากขึ้น แดดอุ่นขึ้นเล็กน้อย
 
 ## มีอะไรใหม่ใน v1.4
 
@@ -69,11 +84,11 @@
 
 1. ต้องมี **Fabric + Sodium + Iris** สำหรับ 26.1 ติดตั้งอยู่แล้ว (ถ้าเล่นเชดเดอร์อื่นได้อยู่แล้วแปลว่าพร้อม)
 2. ตั้งค่า Renderer ของ Zalith เป็น **MobileGlues** (ตัวที่รองรับเชดเดอร์ Iris ได้ดีที่สุด)
-3. เอาไฟล์ `SolarShaders-v1.4.zip` ไปใส่ในโฟลเดอร์ **`shaderpacks`** ของเกม
+3. เอาไฟล์ `SolarShaders-v1.5.zip` ไปใส่ในโฟลเดอร์ **`shaderpacks`** ของเกม
    ใช้ตัวจัดการไฟล์หรือเมนูจัดการเชดเดอร์ใน Zalith Launcher 2
    ถ้าเปิดแยกโฟลเดอร์ตามเวอร์ชัน (version isolation) ให้ใส่ในโฟลเดอร์ `shaderpacks` ของเวอร์ชันนั้น
    **ไม่ต้องแตกไฟล์ zip**
-4. เข้าเกม → Options → Video Settings → **Shader Packs** → เลือก **SolarShaders-v1.4** → Apply
+4. เข้าเกม → Options → Video Settings → **Shader Packs** → เลือก **SolarShaders-v1.5** → Apply
    (ถ้ามีเวอร์ชันเก่าอยู่ ลบทิ้งได้เลย)
 
 ## ตั้งค่าแนะนำสำหรับ Poco F6 Pro
@@ -108,7 +123,7 @@
 ### English
 
 Solar Shaders is a phone-friendly Iris shader pack for Minecraft 26.1 (Zalith Launcher 2 + MobileGlues). Install it by
-putting `SolarShaders-v1.4.zip` into your `shaderpacks` folder (do not unzip it) and selecting it in
+putting `SolarShaders-v1.5.zip` into your `shaderpacks` folder (do not unzip it) and selecting it in
 Video Settings → Shader Packs.
 
 Features: RTX-style screen-space reflections on building floors, mirror-like polished and metal blocks, wavy reflective

@@ -1,6 +1,6 @@
 // Procedural overworld sky and 2D cloud layer. Needs colors.glsl.
 
-vec3 getSkyColor(vec3 dir, vec3 sunDir, bool withSun) {
+vec3 getSkyColor(vec3 dir, vec3 sunDir, bool withSun, float glowAmount) {
     float sunY = sunDir.y;
     float day = dayFactor(sunY);
     float sunset = sunsetFactor(sunY);
@@ -35,7 +35,7 @@ vec3 getSkyColor(vec3 dir, vec3 sunDir, bool withSun) {
     float sunVis = smoothstep(-0.12, 0.04, sunY);
     vec3 glowCol = mix(vec3(1.0, 0.84, 0.66), vec3(1.0, 0.52, 0.2), sunset);
     float glow = pow(cosSp, 6.0) * (0.08 + sunset * 0.3) + pow(cosSp, 48.0) * (0.5 + sunset * 0.45);
-    sky += glowCol * glow * sunVis * (1.0 - rainStrength * 0.8);
+    sky += glowCol * glow * sunVis * (1.0 - rainStrength * 0.8) * glowAmount;
 
     // Moon glow
     float cosM = saturate(-cosS);
@@ -52,6 +52,10 @@ vec3 getSkyColor(vec3 dir, vec3 sunDir, bool withSun) {
     float l = luma(sky);
     sky = mix(sky, vec3(l) * vec3(0.60, 0.64, 0.70) * 0.6, rainStrength * 0.9);
     return sky;
+}
+
+vec3 getSkyColor(vec3 dir, vec3 sunDir, bool withSun) {
+    return getSkyColor(dir, sunDir, withSun, 1.0);
 }
 
 // Procedural round moon with phases and soft craters.
