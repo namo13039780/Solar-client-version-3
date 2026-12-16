@@ -30,7 +30,7 @@ option.FLOOR_REFLECTIONS.comment=RTX style mirror floors. Building blocks reflec
 value.FLOOR_REFLECTIONS.0=Off
 value.FLOOR_REFLECTIONS.1=Polished & Metal Only
 value.FLOOR_REFLECTIONS.2=Building Floors (RTX)
-value.FLOOR_REFLECTIONS.3=All Blocks (RTX + grass/dirt/stone)
+value.FLOOR_REFLECTIONS.3=Every Block, Every Side (floors, walls, grass, dirt, chests)
 option.REFLECTION_STRENGTH=Reflection Strength
 option.SSR_STEPS=Reflection Quality
 option.SSR_STEPS.comment=Ray steps per pixel. Lower = more FPS.
@@ -53,6 +53,8 @@ option.CLOUDS=Clouds
 option.CLOUD_COVERAGE=Cloud Amount
 option.CLOUD_SPEED=Cloud Speed
 option.ROUND_SUN=Round Sun
+option.ROUND_MOON=Round Moon
+option.MOON_SIZE=Moon Size
 option.STAR_BRIGHTNESS=Star Brightness
 option.GODRAYS=God Rays
 option.GODRAYS_STRENGTH=God Ray Strength

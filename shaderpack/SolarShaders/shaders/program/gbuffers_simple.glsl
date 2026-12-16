@@ -56,7 +56,12 @@ in vec4 glcolor;
 flat in vec3 lightCol;
 flat in vec3 ambientCol;
 
-#if defined GBUFFERS_TEXTURED
+#if defined GBUFFERS_LINE
+// Lines (block selection box, hitboxes) get their own buffer and are laid over
+// the image after reflections, so floors never mirror the outline.
+/* RENDERTARGETS: 5 */
+layout(location = 0) out vec4 outColor;
+#elif defined GBUFFERS_TEXTURED
 /* RENDERTARGETS: 0,3,4 */
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outData;
@@ -69,7 +74,7 @@ layout(location = 0) out vec4 outColor;
 vec3 simpleLight() {
     float skyL = lmcoord.y;
     float bl = lmcoord.x;
-    vec3 blockLight = blockLightColor * (pow(bl, 3.6) * 1.7 + bl * 0.05) * BLOCKLIGHT_INTENSITY;
+    vec3 blockLight = getBlockLight(bl);
     vec3 sun = lightCol * pow(skyL, 6.0) * 0.6;
     vec3 minLight = vec3(0.6, 0.7, 1.0) * (0.0125 * MIN_LIGHT) + vec3(nightVision * 0.35);
     return ambientCol * terrainAmbient * skyAmbientFactor(skyL) + sun + blockLight + minLight;
@@ -90,7 +95,11 @@ void main() {
         #endif
     }
     #endif
+    #ifdef GBUFFERS_LINE
+    outColor = vec4(saturate(lc.rgb), lc.a);
+    #else
     outColor = vec4(toLinear(lc.rgb) * 1.2, lc.a);
+    #endif
 #else
     vec4 c = texture(gtexture, texcoord) * glcolor;
 

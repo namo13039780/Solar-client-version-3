@@ -153,22 +153,30 @@ void main() {
     } else if (matId == 42) {
         emissive = 1.2;
     } else if (matId == 50 || matId == 51) {
-        // natural ground in "all blocks" mode:
-        // soil/grass/sand get a soft sky sheen, natural stone gets blurred reflections
+        // natural blocks (grass, dirt, sand, stone...): reflect like wood in "all blocks" mode
         #if FLOOR_REFLECTIONS == 3
-        if (worldNormal.y > 0.5) {
-            smoothness = matId == 51 ? 0.55 + 0.15 * lum : 0.38 + 0.08 * lum;
-            f0 = 0.04;
-            mat = MAT_FLOOR;
-        }
-        #endif
-    } else if (worldNormal.y > 0.5) {
-        #if FLOOR_REFLECTIONS >= 2
-        smoothness = 0.58 + 0.2 * lum;
+        smoothness = (matId == 51 ? 0.60 : 0.56) + 0.18 * lum;
         f0 = 0.05;
         mat = MAT_FLOOR;
         #endif
+    } else {
+        // building blocks: floors in mode 2, every face (walls too) in mode 3
+        #if FLOOR_REFLECTIONS == 3
+        smoothness = 0.58 + 0.2 * lum;
+        f0 = 0.05;
+        mat = MAT_FLOOR;
+        #elif FLOOR_REFLECTIONS == 2
+        if (worldNormal.y > 0.5) {
+            smoothness = 0.58 + 0.2 * lum;
+            f0 = 0.05;
+            mat = MAT_FLOOR;
+        }
+        #endif
     }
+
+    #if FLOOR_REFLECTIONS >= 2
+    if (emissive > 0.5 || matId == 41) { smoothness = 0.0; mat = MAT_NONE; }
+    #endif
 
     #if defined RAIN_PUDDLES && defined OVERWORLD
     if (wetness > 0.001 && !foliage && worldNormal.y > 0.9 && emissive < 0.5) {
@@ -187,6 +195,13 @@ void main() {
         }
     }
     #endif
+    #endif
+
+    #if defined GBUFFERS_BLOCK && FLOOR_REFLECTIONS >= 2
+    // block entities: chests, signs, beds, banners, shulker boxes...
+    smoothness = 0.6 + 0.2 * lum;
+    f0 = 0.05;
+    mat = MAT_FLOOR;
     #endif
 
     // ---------------------------------------------------- lighting
@@ -223,14 +238,14 @@ void main() {
     float held = float(max(heldBlockLightValue, heldBlockLightValue2));
     bl = max(bl, saturate((held - viewDist) / 15.0));
     #endif
-    vec3 blockLight = blockLightColor * (pow(bl, 3.6) * 1.7 + bl * 0.05) * BLOCKLIGHT_INTENSITY;
+    vec3 blockLight = getBlockLight(bl);
     blockLight *= 0.55 + 0.45 * shade;
 
     vec3 minLight = vec3(0.6, 0.7, 1.0) * (0.0125 * MIN_LIGHT) + vec3(nightVision * 0.35);
 
     vec3 diffuseColor = mat == MAT_METAL ? color * 0.5 : color;
     vec3 lit = diffuseColor * (direct + ambient + blockLight + minLight);
-    lit += color * emissive * (2.6 * EMISSIVE_STRENGTH);
+    lit += color * emissive * (3.4 * EMISSIVE_STRENGTH);
 
     // Sun highlight on smooth surfaces
     if (smoothness > 0.1 && diff > 0.0) {

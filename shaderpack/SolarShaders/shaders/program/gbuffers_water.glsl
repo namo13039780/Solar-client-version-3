@@ -109,7 +109,7 @@ void main() {
     shadow = vec3(smoothstep(0.82, 0.97, skyL));
     #endif
     float skyGate = smoothstep(0.04, 0.3, skyL);
-    vec3 blockLight = blockLightColor * (pow(blockL, 3.6) * 1.7 + blockL * 0.05) * BLOCKLIGHT_INTENSITY;
+    vec3 blockLight = getBlockLight(blockL);
     vec3 ambient = ambientCol * skyAmbientFactor(skyL);
 
     if (matId == 10) {
@@ -151,7 +151,7 @@ void main() {
     float smoothness = 0.0;
     if (matId == 11) { mat = MAT_GLASS; smoothness = 0.96; }
     else if (matId == 12) { mat = MAT_GLASS; smoothness = 0.9; }
-    else if (matId == 43) { lit += color * 2.0 * EMISSIVE_STRENGTH; }
+    else if (matId == 43) { lit += color * 2.6 * EMISSIVE_STRENGTH; }
 
     outColor = vec4(lit, albedo.a);
     outData = vec4(encodeNormal(worldNormal), smoothness, 1.0);

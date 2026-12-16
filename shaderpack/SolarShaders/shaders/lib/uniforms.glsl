@@ -24,6 +24,7 @@ uniform float blindness;
 uniform float darknessFactor;
 
 uniform int isEyeInWater;
+uniform int moonPhase;
 uniform int heldBlockLightValue;
 uniform int heldBlockLightValue2;
 uniform ivec2 eyeBrightnessSmooth;

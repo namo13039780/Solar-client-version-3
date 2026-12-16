@@ -50,6 +50,9 @@ void main() {
         #if defined ROUND_SUN && defined MC_RENDER_STAGE_SUN
         if (renderStage == MC_RENDER_STAGE_SUN) discard;
         #endif
+        #if defined ROUND_MOON && defined MC_RENDER_STAGE_MOON
+        if (renderStage == MC_RENDER_STAGE_MOON) discard;
+        #endif
         outColor = vec4(toLinear(c.rgb) * 2.2, c.a);
     #else
         outColor = vec4(toLinear(c.rgb), c.a);

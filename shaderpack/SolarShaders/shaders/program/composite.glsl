@@ -33,6 +33,8 @@ const int colortex4Format = RGBA8;
 const vec4 colortex0ClearColor = vec4(0.0, 0.0, 0.0, 1.0);
 const vec4 colortex3ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 const vec4 colortex4ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
+const int colortex5Format = RGBA8;
+const vec4 colortex5ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 */
 #if defined REFLECTIONS && defined ROUGH_REFLECTIONS
 const bool colortex0MipmapEnabled = true;
@@ -41,6 +43,7 @@ const bool colortex0MipmapEnabled = true;
 uniform sampler2D colortex0;
 uniform sampler2D colortex3;
 uniform sampler2D colortex4;
+uniform sampler2D colortex5;
 uniform sampler2D depthtex0;
 uniform sampler2D depthtex1;
 
@@ -58,7 +61,7 @@ int readMaterial(vec2 uv) {
 }
 
 // Screen-space ray march. Returns (uv, 1) on hit, z = 0 on miss.
-vec3 traceReflection(vec3 viewPos, vec3 dir, float dither, int steps) {
+vec3 traceReflection(vec3 viewPos, vec3 dir, float dither, int steps, int refineSteps) {
     float rayLen = 600.0;
     if (dir.z > 0.0) rayLen = min(rayLen, (-0.1 - viewPos.z) / dir.z);
     if (rayLen <= 0.0) return vec3(0.0);
@@ -89,6 +92,7 @@ vec3 traceReflection(vec3 viewPos, vec3 dir, float dither, int steps) {
                 vec3 a = p - stepV;
                 vec3 b = p;
                 for (int j = 0; j < 4; j++) {
+                    if (j >= refineSteps) break;
                     vec3 m = (a + b) * 0.5;
                     if (textureLod(depthtex0, m.xy, 0.0).r < m.z) b = m; else a = m;
                 }
@@ -108,6 +112,9 @@ vec3 reflectionFallback(vec3 dirW, float skyL, bool withClouds) {
         vec4 cl = getClouds(dirW, sunDirW, lightCol, ambientCol);
         sky = sky * (1.0 - cl.a) + cl.rgb;
     }
+    #endif
+    #ifdef ROUND_MOON
+    if (withClouds) sky += getMoon(dirW, sunDirW);
     #endif
     float indoor = skyL * skyL * skyL;
     return mix(ambientCol * 0.08, sky, indoor);
@@ -187,22 +194,22 @@ void main() {
             if (mat != MAT_WATER) {
                 fresnel *= mix(0.35, 1.0, smoothness * smoothness);
                 // rough ground gets a sheen, never a mirror (otherwise grass looks flooded)
-                fresnel = min(fresnel, 0.12 + 0.88 * smoothstep(0.4, 0.85, smoothness));
+                fresnel = min(fresnel, 0.1 + 0.9 * smoothstep(0.45, 0.92, smoothness));
             }
             if (isEyeInWater == 1 && mat == MAT_WATER) fresnel = 0.0;
             fresnel = saturate(fresnel * strength);
 
             // rough surfaces only show a blurred sheen: skip tiny ones and trace them cheaper
             bool roughSurface = mat != MAT_WATER && smoothness < 0.65;
-            if (fresnel > (roughSurface ? 0.02 : 0.01)) {
+            // head-on rough surfaces barely show a reflection: skip the ray march there
+            if (fresnel > (roughSurface ? 0.045 : 0.01)) {
                 vec3 rV = reflect(viewDir, normalV);
                 vec3 rW = mat3(gbufferModelViewInverse) * rV;
                 vec3 refl = reflectionFallback(rW, skyL, mat == MAT_WATER || mat == MAT_GLASS);
 
                 int steps = roughSurface ? max(SSR_STEPS / 2, 4) : SSR_STEPS;
-                // very rough ground (grass, dirt, sand) only reflects the blurred sky: no ray march
                 vec3 hit = smoothness < 0.5 ? vec3(0.0)
-                         : traceReflection(viewPos + normalV * (0.01 + dist * 0.002), rV, dither, steps);
+                         : traceReflection(viewPos + normalV * (0.01 + dist * 0.002), rV, dither, steps, roughSurface ? 2 : 4);
                 if (hit.z > 0.5) {
                     float lod = 0.0;
                     #ifdef ROUGH_REFLECTIONS
@@ -326,6 +333,10 @@ void main() {
         }
     }
     #endif
+
+    // block selection box / hitboxes, drawn on top after reflections
+    vec4 lines = texture(colortex5, uv);
+    if (lines.a > 0.0) color = mix(color, toLinear(lines.rgb) * 1.2, saturate(lines.a));
 
     if (any(isnan(color))) color = vec3(0.0);
     outColor = vec4(max(color, vec3(0.0)), 1.0);

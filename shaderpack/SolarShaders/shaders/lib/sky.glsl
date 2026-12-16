@@ -51,6 +51,36 @@ vec3 getSkyColor(vec3 dir, vec3 sunDir, bool withSun) {
     return sky;
 }
 
+// Procedural round moon with phases and soft craters.
+// moonPhase: 0 full, 4 new (Minecraft order).
+vec3 getMoon(vec3 dir, vec3 sunDir) {
+    vec3 moonDir = -sunDir;
+    float cosM = dot(dir, moonDir);
+    float size = 0.042 * MOON_SIZE;
+    if (cosM < 1.0 - size * size * 2.2) return vec3(0.0);
+
+    vec3 helper = abs(moonDir.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+    vec3 right = normalize(cross(helper, moonDir));
+    vec3 up = cross(moonDir, right);
+    vec3 d = dir / max(cosM, 0.001) - moonDir;
+    vec2 p = vec2(dot(d, right), dot(d, up)) / size;
+    float r2 = dot(p, p);
+
+    float halo = exp(-max(r2 - 1.0, 0.0) * 1.3) * 0.06;
+    if (r2 >= 1.0) return vec3(0.55, 0.65, 0.9) * halo;
+
+    vec3 nrm = vec3(p, sqrt(1.0 - r2));
+    float ang = float(moonPhase) * (PI / 4.0);
+    vec3 L = vec3(sin(ang), 0.0, cos(ang));
+    float lit = smoothstep(-0.04, 0.12, dot(nrm, L));
+
+    float maria = noise2D(p * 2.2 + 3.7) * 0.6 + noise2D(p * 5.0 + 1.3) * 0.4;
+    float surface = 0.72 + 0.28 * smoothstep(0.62, 0.38, maria);
+    float edge = smoothstep(1.0, 0.9, r2);
+    vec3 moonCol = vec3(0.92, 0.95, 1.0) * 2.6 * surface * lit + vec3(0.02, 0.025, 0.04);
+    return moonCol * edge * (1.0 - rainStrength * 0.85);
+}
+
 float cloudFbm(vec2 p, int octaves) {
     float v = 0.0;
     float a = 0.5;

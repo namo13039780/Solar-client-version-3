@@ -46,6 +46,8 @@ const float drynessHalflife = 150.0;
 #define CLOUD_COVERAGE 0.5 //[0.2 0.3 0.4 0.5 0.6 0.7 0.8]
 #define CLOUD_SPEED 1.0 //[0.0 0.5 1.0 2.0 4.0]
 #define ROUND_SUN
+#define ROUND_MOON
+#define MOON_SIZE 1.0 //[0.6 0.8 1.0 1.25 1.5 2.0]
 #define STAR_BRIGHTNESS 1.0 //[0.0 0.5 1.0 2.0 3.0]
 #define GODRAYS
 #define GODRAYS_STRENGTH 1.0 //[0.25 0.5 0.75 1.0 1.5 2.0 3.0]
@@ -54,7 +56,7 @@ const float drynessHalflife = 150.0;
 #define BORDER_FOG
 
 // ---------------------------------------------------------------- Lighting
-#define LIGHTING_STYLE 1 //[0 1]
+#define LIGHTING_STYLE 0 //[0 1]
 #define SUN_INTENSITY 1.0 //[0.5 0.75 1.0 1.25 1.5 2.0]
 #define MOON_INTENSITY 1.0 //[0.5 1.0 1.5 2.0 3.0]
 #define AMBIENT_INTENSITY 1.0 //[0.5 0.75 1.0 1.25 1.5 2.0]
@@ -75,7 +77,7 @@ const float drynessHalflife = 150.0;
 #define SHARPEN 0.35 //[0.0 0.15 0.25 0.35 0.5 0.75 1.0]
 
 // ---------------------------------------------------------------- Outlines
-#define WORLD_OUTLINE 1 //[0 1 2]
+#define WORLD_OUTLINE 0 //[0 1 2]
 #define WORLD_OUTLINE_THICKNESS 1.0 //[1.0 1.5 2.0 3.0]
 #define WORLD_OUTLINE_STRENGTH 1.0 //[0.5 0.75 1.0 1.5 2.0]
 #define SELECTION_OUTLINE 0 //[0 1 2]

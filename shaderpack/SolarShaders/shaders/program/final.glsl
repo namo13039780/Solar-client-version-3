@@ -20,7 +20,7 @@ void main() {
     float day = dayFactor(sunDirW.y);
     float outdoor = mix(2.1, 0.9, day) * (1.0 + rainStrength * 0.25);
     exposure = mix(2.4, outdoor, eyeSky);
-    nightDesat = (1.0 - day) * eyeSky * 0.45;
+    nightDesat = (1.0 - day) * eyeSky * 0.5;
 #elif defined NETHER
     exposure = 1.7;
     nightDesat = 0.0;
@@ -97,7 +97,9 @@ void main() {
     #endif
 
     // moonlit scenes lose colour like real night vision
-    color = mix(color, vec3(luma(color)) * vec3(0.78, 0.9, 1.25), nightDesat);
+    // moonlit areas turn a cool blue, torch-lit areas keep their warm colour
+    float nightAmount = nightDesat * (1.0 - smoothstep(0.006, 0.06, luma(color)));
+    color = mix(color, vec3(luma(color)) * vec3(0.48, 0.72, 1.65), nightAmount);
 
     color *= exposure;
     color = tonemapLottes(color);

@@ -49,6 +49,9 @@ void main() {
 #if defined OVERWORLD
     // col holds the stars and the moon drawn by the vanilla sky passes.
     vec3 sky = getSkyColor(dir, sunDirW, true) + col.rgb;
+    #ifdef ROUND_MOON
+    sky += getMoon(dir, sunDirW);
+    #endif
     #ifdef CLOUDS
     vec4 cl = getClouds(dir, sunDirW, lightCol, ambientCol);
     sky = sky * (1.0 - cl.a) + cl.rgb;
