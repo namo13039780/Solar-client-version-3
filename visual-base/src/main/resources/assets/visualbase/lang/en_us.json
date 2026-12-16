@@ -1,5 +1,5 @@
 {
   "key.category.visualbase.main": "Visual Base",
-  "key.visualbase.open": "Open Visual Base menu",
-  "key.visualbase.toggle": "Visual Base ON / OFF"
+  "key.visualbase.switch": "Visual Base ON / OFF",
+  "key.visualbase.menu": "Open Visual Base menu"
 }

@@ -1,43 +1,72 @@
 package com.visualbase.gui;
 
+import com.visualbase.SwitchSprite;
 import com.visualbase.VisualBaseClient;
 import com.visualbase.VisualBaseConfig;
 import com.visualbase.VisualBaseManager;
 import com.visualbase.schematic.Schematic;
 import com.visualbase.schematic.SchematicFolders;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FontDescription;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 import net.minecraft.world.level.block.Rotation;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
-/** Pick a schematic from the watched folders and place it as a visual base. Works with mouse and touch. */
+/**
+ * Liquid-glass menu: a frosted panel over the blurred world, a sidebar with the logo and the
+ * schematic files (the selection is a glass pill that slides between rows), the video switch for
+ * showing / hiding the base, and glass buttons. Works with mouse and touch (tap / drag to scroll).
+ */
 public class VisualBaseScreen extends Screen {
-    // colours taken from the logo
-    private static final int GREEN = 0xFF1F5A34, GREEN_DARK = 0xE00C2414, RED = 0xFFC8102E, GOLD = 0xFFD9B65A;
-    private static final int WHITE = 0xFFFFFFFF, DIM = 0xFFB9CBBE, PANEL = 0xC0081A0F, ROW_SEL = 0xFF7A1424, ROW_HOVER = 0x40FFFFFF;
-    private static final int ROW_H = 20;
+    private static final FontDescription UI = new FontDescription.Resource(Identifier.fromNamespaceAndPath(VisualBaseClient.MOD_ID, "ui"));
+    private static final FontDescription TITLE = new FontDescription.Resource(Identifier.fromNamespaceAndPath(VisualBaseClient.MOD_ID, "title"));
+    private static final Identifier MARK = Identifier.fromNamespaceAndPath(VisualBaseClient.MOD_ID, "textures/gui/mark.png");
+    private static final int WHITE = 0xFFFFFFFF, SOFT = 0xD9FFFFFF, DIM = 0x99FFFFFF, FAINT = 0x66FFFFFF, RED = 0xFFFF6B6B;
+    private static final int ROW_H = 24;
 
     private static int selected = -1;
     private static String selectedPath;
 
     private final Screen parent;
+    private final long openedAt = System.nanoTime();
+    private final SwitchSprite showSwitch = new SwitchSprite(VisualBaseConfig.get().visible);
     private List<SchematicFolders.Entry> files = new ArrayList<>();
+
+    // list scrolling / selection pill
     private float scroll;
+    private float pillY = Float.NaN;
     private boolean draggingList;
     private double dragDistance;
 
-    // layout
-    private int listX1, listX2, listY1, listY2;
-    private int colX, colW;
+    // immediate-mode hotspots from the last frame
+    private record Hot(String id, float x, float y, float w, float h, Runnable action) {
+        boolean hit(double mx, double my) {
+            return mx >= x && mx < x + w && my >= y && my < y + h;
+        }
+    }
+
+    private final List<Hot> hots = new ArrayList<>();
+    private final List<Hot> nextHots = new ArrayList<>();
+    private final Map<String, Float> hoverAnim = new HashMap<>();
+    private String pressed;
+    private long lastFrame = System.nanoTime();
+    private float dt;
+
+    // layout (GUI units), computed each frame
+    private float px, py, pw, ph, sideW, listX, listY, listW, listH;
 
     public VisualBaseScreen(Screen parent) {
         super(Component.literal("Visual Base"));
@@ -47,91 +76,6 @@ public class VisualBaseScreen extends Screen {
     @Override
     protected void init() {
         if (files.isEmpty()) refreshFiles();
-
-        int margin = 8;
-        int header = 46;
-        int bottom = height - 26;
-        colW = Math.min(210, Math.max(150, width / 2 - margin * 2));
-        colX = width - margin - colW;
-        listX1 = margin;
-        listX2 = colX - margin;
-        listY1 = header + 14;
-        listY2 = bottom - 4;
-
-        int y = header;
-        int half = (colW - 4) / 2;
-        boolean placed = VisualBaseManager.hasPlacement();
-        VisualBaseConfig cfg = VisualBaseConfig.get();
-
-        Button place = addRenderableWidget(Button.builder(Component.literal(placed ? "Place Here (replace)" : "Place Here"), b -> placeSelected())
-                .bounds(colX, y, colW, 20).build());
-        place.active = selectedEntry() != null && !VisualBaseManager.isLoading();
-        y += 22;
-
-        Button remove = addRenderableWidget(Button.builder(Component.literal("Remove"), b -> {
-            VisualBaseManager.remove();
-            rebuildWidgets();
-        }).bounds(colX, y, half, 20).build());
-        remove.active = placed;
-        addRenderableWidget(Button.builder(Component.literal("Show: " + (cfg.visible ? "ON" : "OFF")), b -> {
-            VisualBaseManager.toggleVisible();
-            rebuildWidgets();
-        }).bounds(colX + half + 4, y, colW - half - 4, 20).build());
-        y += 22;
-
-        int rotDeg = (placed ? VisualBaseManager.rotation().ordinal() : Math.floorMod(cfg.rotation, 4)) * 90;
-        addRenderableWidget(Button.builder(Component.literal("Rotate: " + rotDeg + "°"), b -> {
-            if (VisualBaseManager.hasPlacement()) {
-                VisualBaseManager.rotateCurrent();
-            } else {
-                cfg.rotation = Math.floorMod(cfg.rotation + 1, 4);
-                VisualBaseConfig.save();
-            }
-            rebuildWidgets();
-        }).bounds(colX, y, half, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Anchor: " + ("corner".equals(cfg.anchor) ? "Corner" : "Center")), b -> {
-            cfg.anchor = "corner".equals(cfg.anchor) ? "center" : "corner";
-            VisualBaseConfig.save();
-            rebuildWidgets();
-        }).bounds(colX + half + 4, y, colW - half - 4, 20).build());
-        y += 22;
-
-        // height under your feet for the next placement
-        int small = 20;
-        addRenderableWidget(Button.builder(Component.literal("-"), b -> {
-            cfg.yOffset = Math.max(-64, cfg.yOffset - 1);
-            VisualBaseConfig.save();
-        }).bounds(colX + colW - small * 2 - 2, y, small, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("+"), b -> {
-            cfg.yOffset = Math.min(64, cfg.yOffset + 1);
-            VisualBaseConfig.save();
-        }).bounds(colX + colW - small, y, small, 20).build());
-        y += 22;
-
-        // move the placed base one block at a time
-        int bw = (colW - 10) / 6;
-        String[] labels = {"X-", "X+", "Y-", "Y+", "Z-", "Z+"};
-        int[][] moves = {{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
-        for (int i = 0; i < 6; i++) {
-            int[] mv = moves[i];
-            Button mb = addRenderableWidget(Button.builder(Component.literal(labels[i]), b -> VisualBaseManager.nudge(mv[0], mv[1], mv[2]))
-                    .bounds(colX + i * (bw + 2), y + 10, bw, 18).build());
-            mb.active = placed;
-        }
-
-        // bottom bar
-        int bw3 = Math.min(100, (width - margin * 2 - 8) / 3);
-        int bx = (width - (bw3 * 3 + 8)) / 2;
-        addRenderableWidget(Button.builder(Component.literal("Refresh"), b -> {
-            refreshFiles();
-            rebuildWidgets();
-        }).bounds(bx, bottom, bw3, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Open Folder"), b -> {
-            SchematicFolders.ensureMainFolder();
-            Util.getPlatform().openPath(SchematicFolders.mainFolder());
-        }).bounds(bx + bw3 + 4, bottom, bw3, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Done"), b -> onClose())
-                .bounds(bx + (bw3 + 4) * 2, bottom, bw3, 20).build());
     }
 
     private void refreshFiles() {
@@ -142,18 +86,11 @@ public class VisualBaseScreen extends Screen {
             if (files.get(i).path().toString().equals(want)) selected = i;
         }
         if (selected < 0 && files.size() == 1) selected = 0;
+        pillY = Float.NaN;
     }
 
     private SchematicFolders.Entry selectedEntry() {
         return selected >= 0 && selected < files.size() ? files.get(selected) : null;
-    }
-
-    private void placeSelected() {
-        SchematicFolders.Entry e = selectedEntry();
-        if (e == null) return;
-        Rotation rot = Rotation.values()[Math.floorMod(VisualBaseConfig.get().rotation, 4)];
-        VisualBaseManager.loadAndPlaceHere(e.path(), rot);
-        onClose();
     }
 
     @Override
@@ -166,95 +103,287 @@ public class VisualBaseScreen extends Screen {
         return false;
     }
 
+    // ------------------------------------------------------------------ text helpers
+
+    private static MutableComponent ui(String s) {
+        return Component.literal(s).withStyle(st -> st.withFont(UI));
+    }
+
+    private static MutableComponent title(String s) {
+        return Component.literal(s).withStyle(st -> st.withFont(TITLE));
+    }
+
+    private void text(GuiGraphicsExtractor g, Component c, float x, float y, int color) {
+        g.text(font, c, Math.round(x), Math.round(y), color, false);
+    }
+
+    private void textCentered(GuiGraphicsExtractor g, Component c, float cx, float y, int color) {
+        g.text(font, c, Math.round(cx - font.width(c) / 2f), Math.round(y), color, false);
+    }
+
+    private String fit(String s, float maxW) {
+        if (font.width(ui(s)) <= maxW) return s;
+        while (s.length() > 1 && font.width(ui(s + "...")) > maxW) s = s.substring(0, s.length() - 1);
+        return s + "...";
+    }
+
     // ------------------------------------------------------------------ drawing
+
+    @Override
+    public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        // blurred world behind the glass, slightly darkened so white glass reads well
+        if (minecraft.level != null) extractBlurredBackground(g);
+        else extractPanorama(g, delta);
+        g.fill(0, 0, width, height, 0x38000000);
+    }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         super.extractRenderState(g, mouseX, mouseY, delta);
-        VisualBaseConfig cfg = VisualBaseConfig.get();
+        long now = System.nanoTime();
+        dt = Math.min(0.05f, (now - lastFrame) / 1e9f);
+        lastFrame = now;
+        nextHots.clear();
 
-        // header: logo + title + status
-        g.fill(0, 0, width, 42, GREEN_DARK);
-        g.fill(0, 42, width, 43, RED);
-        g.blit(RenderPipelines.GUI_TEXTURED, VisualBaseClient.LOGO, 6, 3, 0f, 0f, 36, 36, 256, 256, 256, 256);
-        g.text(font, "VISUAL BASE", 48, 9, WHITE, true);
-        String status;
-        if (VisualBaseManager.isLoading()) {
-            status = "Loading...";
-        } else if (VisualBaseManager.hasPlacement()) {
-            Schematic s = VisualBaseManager.schematic();
-            status = s.name + "  -  " + (cfg.visible ? "ON" : "OFF");
-        } else {
-            status = "No base placed";
-        }
-        g.text(font, status, 48, 24, VisualBaseManager.hasPlacement() && cfg.visible ? 0xFF7CE38B : DIM, false);
+        // open animation: fades in and settles from 94 % scale (iOS sheet feel)
+        float open = Math.min(1f, (now - openedAt) / 1e9f / 0.30f);
+        float e = 1 - (float) Math.pow(1 - open, 3);
+        float alpha = e;
+
+        pw = Math.min(width - 20, 470);
+        ph = Math.min(height - 16, 280);
+        px = (width - pw) / 2f;
+        py = (height - ph) / 2f;
+        sideW = Math.max(130, Math.min(190, pw * 0.40f));
+
+        float sc = 0.94f + 0.06f * e;
+        g.pose().pushMatrix();
+        g.pose().translate(width / 2f, height / 2f);
+        g.pose().scale(sc, sc);
+        g.pose().translate(-width / 2f, -height / 2f);
+
+        // ---- glass panel + sidebar
+        Glass.begin(g);
+        Glass.panel(g, px, py, pw, ph, 18, 0.4f, alpha, true);
+        Glass.rect(g, px + 6, py + 6, sideW - 12, ph - 12, 13, Glass.argb(0.10f * alpha, 255), Glass.argb(0.04f * alpha, 255));
+        Glass.ring(g, px + 6, py + 6, sideW - 12, ph - 12, 13, 0.6f, Glass.argb(0.40f * alpha, 255), Glass.argb(0.10f * alpha, 255));
+        Glass.end(g);
+
+        drawSidebar(g, mouseX, mouseY, alpha);
+        drawContent(g, mouseX, mouseY, alpha);
+
+        g.pose().popMatrix();
+        hots.clear();
+        hots.addAll(nextHots);
+    }
+
+    private void drawSidebar(GuiGraphicsExtractor g, int mx, int my, float alpha) {
+        float x = px + 16, y = py + 16;
+        // logo + name
+        float markW = 30, markH = markW * 184f / 256f;
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(markW / 256f, markW / 256f);
+        g.blit(RenderPipelines.GUI_TEXTURED, MARK, 0, 0, 0f, 0f, 256, 184, 256, 184, Glass.withAlpha(0xFFFFFF, alpha));
+        g.pose().popMatrix();
+        text(g, title("Visual Base"), x + markW + 7, y + 1, Glass.withAlpha(0xFFFFFF, alpha));
+        text(g, ui("Only you can see it"), x + markW + 7, y + 13, Glass.mulAlpha(DIM, alpha));
+
+        // section label
+        y += markH + 12;
+        text(g, ui("Files"), x, y, Glass.mulAlpha(DIM, alpha));
+        int count = files.size();
+        Component cnt = ui(String.valueOf(count));
+        text(g, cnt, px + sideW - 16 - font.width(cnt), y, Glass.mulAlpha(FAINT, alpha));
 
         // file list
-        g.text(font, "Files (" + files.size() + ")", listX1 + 2, listY1 - 11, GOLD, false);
-        g.fill(listX1, listY1, listX2, listY2, PANEL);
-        outline(g, listX1, listY1, listX2, listY2, 0x60D9B65A);
+        listX = px + 10;
+        listY = y + 12;
+        listW = sideW - 20;
+        float bottomBar = py + ph - 34;
+        listH = bottomBar - listY - 4;
         clampScroll();
-        g.enableScissor(listX1 + 1, listY1 + 1, listX2 - 1, listY2 - 1);
+
+        g.enableScissor(Math.round(listX), Math.round(listY), Math.round(listX + listW), Math.round(listY + listH));
         if (files.isEmpty()) {
-            int ty = listY1 + 8;
-            for (String line : new String[]{"No .litematic files found.", "Put them in:", ".minecraft/visualbase", "or .minecraft/schematics", "or Download/visualbase", "then press Refresh."}) {
-                g.text(font, line, listX1 + 6, ty, line.startsWith(".") || line.startsWith("Download") ? GOLD : DIM, false);
+            float ty = listY + 6;
+            for (String line : new String[]{"No .litematic files yet.", "Put them in:", "  .minecraft/visualbase", "  .minecraft/schematics", "  Download/visualbase", "then tap Refresh."}) {
+                text(g, ui(line), listX + 6, ty, Glass.mulAlpha(line.startsWith("  ") ? SOFT : DIM, alpha));
                 ty += 11;
             }
         }
-        for (int i = 0; i < files.size(); i++) {
-            int ry = listY1 + 2 + i * ROW_H - Math.round(scroll);
-            if (ry + ROW_H < listY1 || ry > listY2) continue;
-            boolean sel = i == selected;
-            boolean hov = mouseX >= listX1 && mouseX < listX2 && mouseY >= Math.max(ry, listY1) && mouseY < Math.min(ry + ROW_H, listY2);
-            if (sel) g.fill(listX1 + 2, ry, listX2 - 2, ry + ROW_H - 2, ROW_SEL);
-            else if (hov) g.fill(listX1 + 2, ry, listX2 - 2, ry + ROW_H - 2, ROW_HOVER);
-            SchematicFolders.Entry e = files.get(i);
-            g.text(font, ellipsize(e.displayName(), listX2 - listX1 - 12), listX1 + 6, ry + 2, WHITE, false);
+        // the selection pill glides to the selected row
+        if (selected >= 0 && selected < count) {
+            float target = listY + selected * ROW_H - scroll;
+            pillY = Float.isNaN(pillY) ? target : pillY + (target - pillY) * Math.min(1f, dt * 14f);
+            Glass.begin(g);
+            Glass.rect(g, listX, pillY, listW, ROW_H - 2, 9, Glass.argb(0.26f * alpha, 255), Glass.argb(0.14f * alpha, 255));
+            Glass.ring(g, listX, pillY, listW, ROW_H - 2, 9, 0.6f, Glass.argb(0.70f * alpha, 255), Glass.argb(0.20f * alpha, 255));
+            Glass.end(g);
+        }
+        for (int i = 0; i < count; i++) {
+            float ry = listY + i * ROW_H - scroll;
+            if (ry + ROW_H < listY || ry > listY + listH) continue;
+            boolean hov = !draggingList && mx >= listX && mx < listX + listW && my >= Math.max(ry, listY) && my < Math.min(ry + ROW_H, listY + listH);
+            float ha = anim("row" + i, hov && i != selected);
+            if (ha > 0.01f) {
+                Glass.begin(g);
+                Glass.rect(g, listX, ry, listW, ROW_H - 2, 9, Glass.argb(0.08f * ha * alpha, 255), Glass.argb(0.05f * ha * alpha, 255));
+                Glass.end(g);
+            }
+            SchematicFolders.Entry en = files.get(i);
+            String name = en.displayName();
+            int slash = name.lastIndexOf('/');
+            String shortName = slash >= 0 ? name.substring(slash + 1) : name;
+            shortName = shortName.replaceAll("(?i)\\.litematic$", "");
+            text(g, ui(fit(shortName, listW - 14)), listX + 8, ry + 3, Glass.mulAlpha(WHITE, alpha));
             g.pose().pushMatrix();
-            g.pose().translate(listX1 + 6, ry + 11);
-            g.pose().scale(0.7f, 0.7f);
-            g.text(font, e.folderLabel() + "  -  " + kb(e.bytes()), 0, 0, sel ? 0xFFF3D7DC : 0xFF8FA597, false);
+            g.pose().translate(listX + 8, ry + 13);
+            g.pose().scale(0.78f, 0.78f);
+            String sub = (slash >= 0 ? name.substring(0, slash) + "  •  " : en.folderLabel() + "  •  ") + kb(en.bytes());
+            text(g, ui(fit(sub, (listW - 14) / 0.78f)), 0, 0, Glass.mulAlpha(DIM, alpha));
             g.pose().popMatrix();
         }
         g.disableScissor();
 
-        // right column labels
-        int y = 46 + 22 * 3;
-        g.text(font, "Height: " + (cfg.yOffset >= 0 ? "+" : "") + cfg.yOffset, colX + 2, y + 6, DIM, false);
-        y += 22;
-        g.text(font, "Move base", colX + 2, y, DIM, false);
-        y += 32;
+        // bottom buttons
+        float bw = (sideW - 28) / 2f;
+        button(g, mx, my, "refresh", px + 12, bottomBar + 4, bw, 20, ui("Refresh"), WHITE, alpha, () -> refreshFiles());
+        button(g, mx, my, "folder", px + 16 + bw, bottomBar + 4, bw, 20, ui("Folder"), WHITE, alpha, () -> {
+            SchematicFolders.ensureMainFolder();
+            Util.getPlatform().openPath(SchematicFolders.mainFolder());
+        });
+    }
 
-        // info
-        List<String> info = new ArrayList<>();
-        if (VisualBaseManager.hasPlacement()) {
+    private void drawContent(GuiGraphicsExtractor g, int mx, int my, float alpha) {
+        VisualBaseConfig cfg = VisualBaseConfig.get();
+        float x = px + sideW + 8, w = pw - sideW - 22, y = py + 16;
+        boolean placed = VisualBaseManager.hasPlacement();
+
+        // title + info
+        String head = VisualBaseManager.isLoading() ? "Loading..." : placed ? VisualBaseManager.schematic().name : "No base placed";
+        text(g, title(fit(head, w - 10)), x + 2, y, Glass.withAlpha(0xFFFFFF, alpha));
+        y += 15;
+        String info;
+        if (placed) {
             Schematic s = VisualBaseManager.schematic();
             BlockPos o = VisualBaseManager.origin();
-            info.add("Size: " + s.sizeText());
-            info.add("Blocks shown: " + VisualBaseManager.shownBlocks() + " / " + s.blockCount());
-            info.add("At: " + o.getX() + " " + o.getY() + " " + o.getZ());
+            info = s.sizeText() + "   •   " + VisualBaseManager.shownBlocks() + " / " + s.blockCount() + " blocks   •   " + o.getX() + " " + o.getY() + " " + o.getZ();
+        } else {
+            SchematicFolders.Entry sel = selectedEntry();
+            info = sel != null ? "Selected: " + sel.displayName() : "Pick a file on the left";
         }
-        info.add("Only you can see it.");
-        info.add("Real blocks hide it - build in the sky!");
-        for (String line : info) {
-            if (y + 9 > height - 30) break;
-            g.text(font, ellipsize(line, colW), colX + 2, y, line.startsWith("Real") || line.startsWith("Only") ? 0xFF8FA597 : WHITE, false);
-            y += 10;
+        text(g, ui(fit(info, w - 4)), x + 2, y, Glass.mulAlpha(DIM, alpha));
+        y += 16;
+
+        // ---- show / hide card with the liquid glass switch
+        float cardH = 34;
+        Glass.begin(g);
+        Glass.rect(g, x, y, w, cardH, 12, Glass.argb(0.13f * alpha, 255), Glass.argb(0.06f * alpha, 255));
+        Glass.ring(g, x, y, w, cardH, 12, 0.6f, Glass.argb(0.50f * alpha, 255), Glass.argb(0.12f * alpha, 255));
+        Glass.end(g);
+        text(g, ui("Show base"), x + 12, y + 7, Glass.mulAlpha(WHITE, alpha));
+        text(g, ui("Press B to switch"), x + 12, y + 18, Glass.mulAlpha(DIM, alpha));
+        if (showSwitch.target() != cfg.visible) showSwitch.animateTo(cfg.visible, 0f);
+        float swW = 54;
+        showSwitch.draw(g, x + w - 8 - swW / 2f, y + cardH / 2f, swW, alpha);
+        nextHots.add(new Hot("switch", x + w - 12 - swW, y, swW + 12, cardH, () -> {
+            VisualBaseManager.toggleVisible();
+            showSwitch.animateTo(VisualBaseConfig.get().visible, 0f);
+        }));
+        y += cardH + 7;
+
+        // ---- primary action
+        SchematicFolders.Entry sel = selectedEntry();
+        boolean canPlace = sel != null && !VisualBaseManager.isLoading();
+        button(g, mx, my, "place", x, y, w, 22, ui(placed ? "Place here (replace)" : "Place here"), canPlace ? WHITE : FAINT, alpha, canPlace ? () -> {
+            Rotation rot = Rotation.values()[Math.floorMod(cfg.rotation, 4)];
+            VisualBaseManager.loadAndPlaceHere(sel.path(), rot);
+            onClose();
+        } : null, 0.32f);
+        y += 27;
+
+        // ---- rotate / anchor / remove
+        float bw = (w - 10) / 3f;
+        int rotDeg = (placed ? VisualBaseManager.rotation().ordinal() : Math.floorMod(cfg.rotation, 4)) * 90;
+        button(g, mx, my, "rotate", x, y, bw, 22, ui("Rotate " + rotDeg + "°"), WHITE, alpha, () -> {
+            if (VisualBaseManager.hasPlacement()) {
+                VisualBaseManager.rotateCurrent();
+            } else {
+                cfg.rotation = Math.floorMod(cfg.rotation + 1, 4);
+                VisualBaseConfig.save();
+            }
+        });
+        button(g, mx, my, "anchor", x + bw + 5, y, bw, 22, ui("corner".equals(cfg.anchor) ? "Corner" : "Center"), WHITE, alpha, () -> {
+            cfg.anchor = "corner".equals(cfg.anchor) ? "center" : "corner";
+            VisualBaseConfig.save();
+        });
+        button(g, mx, my, "remove", x + (bw + 5) * 2, y, bw, 22, ui("Remove"), placed ? RED : FAINT, alpha,
+                placed ? VisualBaseManager::remove : null);
+        y += 27;
+
+        // ---- height under your feet
+        text(g, ui("Height"), x + 2, y + 6, Glass.mulAlpha(SOFT, alpha));
+        String hv = (cfg.yOffset >= 0 ? "+" : "") + cfg.yOffset;
+        float cbx = x + w - 22 * 2 - 40;
+        button(g, mx, my, "hminus", cbx, y, 22, 20, ui("−"), WHITE, alpha, () -> {
+            cfg.yOffset = Math.max(-64, cfg.yOffset - 1);
+            VisualBaseConfig.save();
+        });
+        textCentered(g, ui(hv), cbx + 22 + 20, y + 6, Glass.mulAlpha(WHITE, alpha));
+        button(g, mx, my, "hplus", cbx + 22 + 40, y, 22, 20, ui("+"), WHITE, alpha, () -> {
+            cfg.yOffset = Math.min(64, cfg.yOffset + 1);
+            VisualBaseConfig.save();
+        });
+        y += 25;
+
+        // ---- move the placed base
+        text(g, ui("Move"), x + 2, y + 6, Glass.mulAlpha(SOFT, alpha));
+        String[] labels = {"X−", "X+", "Y−", "Y+", "Z−", "Z+"};
+        int[][] moves = {{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
+        float mx0 = x + 36, mbw = (w - 36 - 5 * 3) / 6f;
+        for (int i = 0; i < 6; i++) {
+            int[] mv = moves[i];
+            button(g, mx, my, "move" + i, mx0 + i * (mbw + 3), y, mbw, 20, ui(labels[i]), placed ? WHITE : FAINT, alpha,
+                    placed ? () -> VisualBaseManager.nudge(mv[0], mv[1], mv[2]) : null);
+        }
+        y += 27;
+
+        if (y + 10 < py + ph - 8) {
+            text(g, ui(fit("Real blocks hide the base — build it in the sky.", w)), x + 2, y, Glass.mulAlpha(FAINT, alpha));
         }
     }
 
-    private static void outline(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2, int c) {
-        g.fill(x1, y1, x2, y1 + 1, c);
-        g.fill(x1, y2 - 1, x2, y2, c);
-        g.fill(x1, y1, x1 + 1, y2, c);
-        g.fill(x2 - 1, y1, x2, y2, c);
+    private void button(GuiGraphicsExtractor g, int mx, int my, String id, float x, float y, float w, float h,
+                        Component label, int color, float alpha, Runnable action) {
+        button(g, mx, my, id, x, y, w, h, label, color, alpha, action, 0f);
     }
 
-    private String ellipsize(String s, int maxW) {
-        if (font.width(s) <= maxW) return s;
-        while (s.length() > 1 && font.width(s + "...") > maxW) s = s.substring(0, s.length() - 1);
-        return s + "...";
+    /** A glass pill button. {@code emphasis} makes it milkier (primary action). */
+    private void button(GuiGraphicsExtractor g, int mx, int my, String id, float x, float y, float w, float h,
+                        Component label, int color, float alpha, Runnable action, float emphasis) {
+        boolean hov = action != null && mx >= x && mx < x + w && my >= y && my < y + h;
+        float ha = anim(id, hov);
+        float pa = anim(id + "#p", id.equals(pressed) && hov);
+        float r = h / 2f;
+        float shrink = pa * 0.8f;
+        Glass.begin(g);
+        Glass.rect(g, x + shrink, y + shrink, w - 2 * shrink, h - 2 * shrink, r,
+                Glass.argb((0.15f + emphasis * 0.5f + ha * 0.10f + pa * 0.08f) * alpha, 255),
+                Glass.argb((0.06f + emphasis * 0.35f + ha * 0.06f) * alpha, 255));
+        Glass.ring(g, x + shrink, y + shrink, w - 2 * shrink, h - 2 * shrink, r, 0.6f,
+                Glass.argb((0.60f + ha * 0.3f) * alpha, 255), Glass.argb(0.14f * alpha, 255));
+        Glass.end(g);
+        textCentered(g, label, x + w / 2f, y + (h - 8) / 2f, Glass.mulAlpha(color, alpha));
+        if (action != null) nextHots.add(new Hot(id, x, y, w, h, action));
+    }
+
+    /** Smoothly animated 0..1 value per element (hover / press highlights). */
+    private float anim(String id, boolean on) {
+        float v = hoverAnim.getOrDefault(id, 0f);
+        v += ((on ? 1f : 0f) - v) * Math.min(1f, dt * 16f);
+        hoverAnim.put(id, v);
+        return v;
     }
 
     private static String kb(long bytes) {
@@ -264,18 +393,28 @@ public class VisualBaseScreen extends Screen {
     }
 
     private void clampScroll() {
-        float max = Math.max(0, files.size() * ROW_H + 4 - (listY2 - listY1));
+        float max = Math.max(0, files.size() * ROW_H - listH);
         scroll = Math.max(0, Math.min(max, scroll));
     }
 
-    // ------------------------------------------------------------------ input (mouse + touch drag)
+    // ------------------------------------------------------------------ input (mouse + touch)
 
     private boolean inList(double x, double y) {
-        return x >= listX1 && x < listX2 && y >= listY1 && y < listY2;
+        return x >= listX && x < listX + listW && y >= listY && y < listY + listH;
+    }
+
+    private Hot hotAt(double x, double y) {
+        for (Hot h : hots) if (h.hit(x, y)) return h;
+        return null;
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        Hot h = hotAt(event.x(), event.y());
+        if (h != null) {
+            pressed = h.id();
+            return true;
+        }
         if (inList(event.x(), event.y())) {
             draggingList = true;
             dragDistance = 0;
@@ -297,15 +436,21 @@ public class VisualBaseScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (pressed != null) {
+            Hot h = hotAt(event.x(), event.y());
+            String id = pressed;
+            pressed = null;
+            if (h != null && h.id().equals(id)) h.action().run();
+            return true;
+        }
         if (draggingList) {
             draggingList = false;
             // a tap (not a scroll drag) selects the row
             if (dragDistance < 4 && inList(event.x(), event.y())) {
-                int idx = (int) ((event.y() - listY1 - 2 + scroll) / ROW_H);
+                int idx = (int) ((event.y() - listY + scroll) / ROW_H);
                 if (idx >= 0 && idx < files.size()) {
                     selected = idx;
                     selectedPath = files.get(idx).path().toString();
-                    rebuildWidgets();
                 }
             }
             return true;
@@ -321,5 +466,15 @@ public class VisualBaseScreen extends Screen {
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontal, vertical);
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        // the switch key works inside the menu too
+        if (VisualBaseClient.toggleKeyMatches(event)) {
+            VisualBaseManager.toggleVisible();
+            return true;
+        }
+        return super.keyPressed(event);
     }
 }

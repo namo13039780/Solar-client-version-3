@@ -40,6 +40,10 @@ import java.util.concurrent.Executors;
  *
  * <p>Mixins make the fake blocks "not there" for gameplay: no collision, they can't be targeted or
  * clicked, and they are not seen as fluids, so you walk and fly through them like air.
+ *
+ * <p>The base appears and disappears layer by layer: a "reveal height" rises from the bottom when it is
+ * built and falls from the top when it is switched off, and {@link BuildLinesRenderer} draws the white
+ * outline that travels with it.
  */
 public final class VisualBaseManager {
     private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SKIP_ALL_SIDEEFFECTS;
@@ -61,10 +65,24 @@ public final class VisualBaseManager {
     private static final Long2ObjectOpenHashMap<Bucket> BUCKETS = new Long2ObjectOpenHashMap<>();
     /** block pos -> fake block wanted there (whether shown or not) */
     private static final Long2ObjectOpenHashMap<BlockState> TARGETS = new Long2ObjectOpenHashMap<>();
+    /** layer (y above the origin) -> positions in that layer */
+    private static final ObjectArrayList<LongArrayList> LAYERS = new ObjectArrayList<>();
     /** block pos -> fake block that is currently written into the client world */
     private static final Long2ObjectOpenHashMap<BlockState> ACTIVE = new Long2ObjectOpenHashMap<>();
     private static final LongLinkedOpenHashSet CHUNK_QUEUE = new LongLinkedOpenHashSet();
     private static final LongOpenHashSet RETRY = new LongOpenHashSet();
+
+    // --------------------------------------------------- build / erase animation
+    /** Layers [0, shownLayers) may be in the world. */
+    private static int shownLayers;
+    /** Animated reveal height in layers: a block in layer L is shown when L + 1 <= reveal. */
+    private static float revealFrom;
+    private static long animStart;
+    /** +1 building up, -1 erasing down, 0 idle. */
+    private static int animDir;
+    private static float layersPerSecond = 4f;
+    /** What to do once an erase animation reaches the bottom. */
+    private static boolean removeAfterErase;
 
     /** Fast check used by the mixins (hot paths): false whenever no fake block exists. */
     public static volatile boolean any;
@@ -114,7 +132,7 @@ public final class VisualBaseManager {
         any = !ACTIVE.isEmpty();
     }
 
-    // =================================================================== info for GUI / HUD
+    // =================================================================== info for GUI / HUD / lines
 
     public static boolean hasPlacement() {
         return schematic != null;
@@ -144,6 +162,26 @@ public final class VisualBaseManager {
         return VisualBaseConfig.get().visible;
     }
 
+    public static int animDirection() {
+        return animDir;
+    }
+
+    public static int height() {
+        return LAYERS.size();
+    }
+
+    public static LongArrayList layer(int y) {
+        return y >= 0 && y < LAYERS.size() ? LAYERS.get(y) : null;
+    }
+
+    /** Current reveal height (in layers, smooth, for rendering). */
+    public static float reveal() {
+        if (animDir == 0) return shownLayers;
+        float t = (System.nanoTime() - animStart) / 1_000_000_000f;
+        float r = revealFrom + animDir * layersPerSecond * t;
+        return Math.max(0, Math.min(LAYERS.size(), r));
+    }
+
     // =================================================================== actions
 
     /** Loads a file in the background, then places it around the player. */
@@ -151,7 +189,6 @@ public final class VisualBaseManager {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return;
         loading = true;
-        say("Loading " + file.getFileName() + "...");
         CompletableFuture.supplyAsync(() -> {
             try {
                 return SchematicLoader.load(file);
@@ -171,7 +208,7 @@ public final class VisualBaseManager {
                 return;
             }
             if (mc.player == null) return;
-            place(s, file, anchorFor(s, rot, mc.player.blockPosition()), rot);
+            place(s, file, anchorFor(s, rot, mc.player.blockPosition()), rot, true);
         }));
     }
 
@@ -185,15 +222,16 @@ public final class VisualBaseManager {
         return new BlockPos(feet.getX() - sx / 2, y, feet.getZ() - sz / 2);
     }
 
-    public static void place(Schematic s, Path file, BlockPos at, Rotation rot) {
+    /**
+     * @param animate true: the base is built up from the bottom with the white line;
+     *                false: it appears at once (used when moving / rotating an existing base)
+     */
+    public static void place(Schematic s, Path file, BlockPos at, Rotation rot, boolean animate) {
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
         if (level == null) return;
         clearFromWorld();
-        BUCKETS.clear();
-        TARGETS.clear();
-        CHUNK_QUEUE.clear();
-        RETRY.clear();
+        clearPlacementData();
 
         schematic = s;
         schematicFile = file;
@@ -205,6 +243,7 @@ public final class VisualBaseManager {
 
         Map<BlockState, BlockState> rotated = new IdentityHashMap<>();
         int minY = level.getMinY(), maxY = level.getMaxY();
+        for (int y = 0; y < s.sizeY; y++) LAYERS.add(new LongArrayList());
         for (int i = 0; i < s.states.length; i++) {
             int x = s.xs[i], z = s.zs[i];
             int rx, rz;
@@ -227,14 +266,24 @@ public final class VisualBaseManager {
             if (TARGETS.put(posKey, st) == null) {
                 b.pos.add(posKey);
                 b.states.add(st);
+                LAYERS.get(s.ys[i]).add(posKey);
             } else {
                 b.states.set(b.pos.indexOf(posKey), st);
             }
         }
 
-        if (VisualBaseConfig.get().visible) CHUNK_QUEUE.addAll(BUCKETS.keySet());
-
         VisualBaseConfig cfg = VisualBaseConfig.get();
+        cfg.visible = true;
+        removeAfterErase = false;
+        if (animate) {
+            shownLayers = 0;
+            startAnim(+1, 0);
+        } else {
+            shownLayers = LAYERS.size();
+            animDir = 0;
+            CHUNK_QUEUE.addAll(BUCKETS.keySet());
+        }
+
         VisualBaseConfig.Placement p = new VisualBaseConfig.Placement();
         p.file = file.toString();
         p.x = at.getX();
@@ -245,13 +294,12 @@ public final class VisualBaseManager {
         cfg.lastFile = file.toString();
         cfg.rotation = rot.ordinal();
         VisualBaseConfig.save();
-        say("Visual Base placed: " + s.name + " (" + s.sizeText() + ")");
     }
 
     /** Moves the current base by a few blocks. */
     public static void nudge(int dx, int dy, int dz) {
         if (schematic == null) return;
-        place(schematic, schematicFile, origin.offset(dx, dy, dz), rotation);
+        place(schematic, schematicFile, origin.offset(dx, dy, dz), rotation, false);
     }
 
     /** Rotates the current base 90 degrees around its centre. */
@@ -263,44 +311,58 @@ public final class VisualBaseManager {
         int cx = origin.getX() + oldX / 2, cz = origin.getZ() + oldZ / 2;
         // new footprint swaps X/Z; keep the same centre
         BlockPos at = new BlockPos(cx - oldZ / 2, origin.getY(), cz - oldX / 2);
-        place(schematic, schematicFile, at, next);
+        place(schematic, schematicFile, at, next, false);
     }
 
-    /** Removes the base completely (and forgets it for this server). */
+    /** Removes the base (erased from the top with the white line, then forgotten for this server). */
     public static void remove() {
-        if (schematic != null) {
-            VisualBaseConfig.get().placements.remove(placementKey(serverKey, dimension));
-            VisualBaseConfig.save();
-            say("Visual Base removed");
+        if (schematic == null) return;
+        VisualBaseConfig.get().placements.remove(placementKey(serverKey, dimension));
+        VisualBaseConfig.save();
+        if (shownLayers > 0 || animDir != 0) {
+            removeAfterErase = true;
+            startAnim(-1, reveal());
+        } else {
+            removeNow();
         }
+    }
+
+    private static void removeNow() {
         clearFromWorld();
-        BUCKETS.clear();
-        TARGETS.clear();
-        CHUNK_QUEUE.clear();
-        RETRY.clear();
+        clearPlacementData();
         schematic = null;
         schematicFile = null;
         origin = null;
+        animDir = 0;
+        shownLayers = 0;
+        removeAfterErase = false;
     }
 
-    /** Shows / hides the base without forgetting it (like the LARP ON/OFF switch). */
+    /** Shows / hides the base (the ON/OFF switch). */
     public static void setVisible(boolean v) {
         VisualBaseConfig cfg = VisualBaseConfig.get();
-        if (cfg.visible == v) return;
+        boolean changed = cfg.visible != v;
         cfg.visible = v;
         VisualBaseConfig.save();
-        if (v) {
-            CHUNK_QUEUE.addAll(BUCKETS.keySet());
-        } else {
-            clearFromWorld();
-            CHUNK_QUEUE.clear();
-            RETRY.clear();
-        }
-        say("Visual Base: " + (v ? "ON" : "OFF"));
+        SwitchOverlay.show(v, changed);
+        if (!changed || schematic == null) return;
+        removeAfterErase = false;
+        startAnim(v ? +1 : -1, reveal());
     }
 
     public static void toggleVisible() {
         setVisible(!VisualBaseConfig.get().visible);
+    }
+
+    private static void startAnim(int dir, float from) {
+        int h = Math.max(1, LAYERS.size());
+        // not too fast: ~2 s for a small house, up to ~6 s for a tall base
+        float seconds = Math.max(1.8f, Math.min(6f, h * 0.16f));
+        if (dir < 0) seconds *= 0.85f;
+        layersPerSecond = h / seconds;
+        revealFrom = from;
+        animStart = System.nanoTime();
+        animDir = dir;
     }
 
     // =================================================================== events
@@ -313,7 +375,7 @@ public final class VisualBaseManager {
         // fresh data from the server: nothing of ours is in it
         for (int i = 0; i < b.pos.size(); i++) ACTIVE.remove(b.pos.getLong(i));
         any = !ACTIVE.isEmpty();
-        if (VisualBaseConfig.get().visible) CHUNK_QUEUE.add(key);
+        if (shownLayers > 0) CHUNK_QUEUE.add(key);
     }
 
     public static void onChunkUnload(ClientLevel level, LevelChunk chunk) {
@@ -329,8 +391,33 @@ public final class VisualBaseManager {
     public static void tick(Minecraft mc) {
         ClientLevel level = mc.level;
         if (level != lastLevel) onLevelChanged(level);
-        if (level == null || schematic == null || !VisualBaseConfig.get().visible) return;
+        if (level == null || schematic == null) return;
         if (!level.dimension().equals(dimension)) return;
+
+        // ---- animation: grow or shrink the set of shown layers
+        if (animDir != 0) {
+            float r = reveal();
+            int want = (int) Math.floor(r + 1e-4f);
+            if (want > shownLayers) {
+                for (int y = shownLayers; y < want; y++) writeLayer(level, y);
+                shownLayers = want;
+            } else if (want < shownLayers) {
+                for (int y = shownLayers - 1; y >= want; y--) eraseLayer(level, y);
+                shownLayers = want;
+            }
+            if (animDir > 0 && r >= LAYERS.size()) {
+                animDir = 0;
+                shownLayers = LAYERS.size();
+            } else if (animDir < 0 && r <= 0) {
+                animDir = 0;
+                shownLayers = 0;
+                clearFromWorld();
+                if (removeAfterErase) {
+                    removeNow();
+                    return;
+                }
+            }
+        }
 
         int budget = BUDGET_PER_TICK;
         if (!RETRY.isEmpty()) {
@@ -339,7 +426,7 @@ public final class VisualBaseManager {
                 long key = it.nextLong();
                 it.remove();
                 BlockState want = TARGETS.get(key);
-                if (want != null) {
+                if (want != null && layerOf(key) < shownLayers) {
                     writeIfAir(level, BlockPos.of(key), want);
                     budget--;
                 }
@@ -355,13 +442,53 @@ public final class VisualBaseManager {
             BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
             for (int i = 0; i < b.pos.size(); i++) {
                 long key = b.pos.getLong(i);
-                if (ACTIVE.containsKey(key)) continue;
+                if (ACTIVE.containsKey(key) || layerOf(key) >= shownLayers) continue;
                 m.set(key);
                 BlockState real = chunk.getBlockState(m);
                 if (!real.isAir()) continue; // a real block is here: it wins
                 write(level, m.immutable(), b.states.get(i));
             }
             budget -= b.pos.size();
+        }
+        any = !ACTIVE.isEmpty();
+    }
+
+    private static int layerOf(long posKey) {
+        return BlockPos.getY(posKey) - origin.getY();
+    }
+
+    private static void writeLayer(ClientLevel level, int y) {
+        LongArrayList l = LAYERS.get(y);
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int i = 0; i < l.size(); i++) {
+            long key = l.getLong(i);
+            if (ACTIVE.containsKey(key)) continue;
+            m.set(key);
+            int cx = m.getX() >> 4, cz = m.getZ() >> 4;
+            if (!level.hasChunk(cx, cz)) continue;
+            if (!level.getChunk(cx, cz).getBlockState(m).isAir()) continue;
+            write(level, m.immutable(), TARGETS.get(key));
+        }
+    }
+
+    private static void eraseLayer(ClientLevel level, int y) {
+        LongArrayList l = LAYERS.get(y);
+        BlockState air = Blocks.AIR.defaultBlockState();
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        writing = true;
+        try {
+            for (int i = 0; i < l.size(); i++) {
+                long key = l.getLong(i);
+                BlockState fake = ACTIVE.remove(key);
+                if (fake == null) continue;
+                m.set(key);
+                int cx = m.getX() >> 4, cz = m.getZ() >> 4;
+                if (!level.hasChunk(cx, cz)) continue;
+                if (level.getChunk(cx, cz).getBlockState(m) != fake) continue;
+                level.setBlock(m.immutable(), air, FLAGS, 512);
+            }
+        } finally {
+            writing = false;
         }
         any = !ACTIVE.isEmpty();
     }
@@ -375,25 +502,30 @@ public final class VisualBaseManager {
         lastLevel = level;
         if (level == null) {
             schematic = null;
-            BUCKETS.clear();
-        TARGETS.clear();
+            clearPlacementData();
             return;
         }
         String key = currentServerKey();
         if (schematic != null && key.equals(serverKey) && level.dimension().equals(dimension)) {
-            if (VisualBaseConfig.get().visible) CHUNK_QUEUE.addAll(BUCKETS.keySet());
+            animDir = 0;
+            shownLayers = VisualBaseConfig.get().visible ? LAYERS.size() : 0;
+            if (removeAfterErase) {
+                removeNow();
+                return;
+            }
+            if (shownLayers > 0) CHUNK_QUEUE.addAll(BUCKETS.keySet());
             return;
         }
         // New server or dimension: bring back the base saved for it, if any.
         schematic = null;
-        BUCKETS.clear();
-        TARGETS.clear();
+        clearPlacementData();
         VisualBaseConfig.Placement p = VisualBaseConfig.get().placements.get(placementKey(key, level.dimension()));
         if (p == null || p.file == null) return;
         Path file = Path.of(p.file);
         if (!Files.exists(file)) return;
         Rotation rot = Rotation.values()[Math.floorMod(p.rotation, 4)];
         BlockPos at = new BlockPos(p.x, p.y, p.z);
+        boolean wasVisible = VisualBaseConfig.get().visible;
         Minecraft mc = Minecraft.getInstance();
         loading = true;
         CompletableFuture.supplyAsync(() -> {
@@ -405,7 +537,14 @@ public final class VisualBaseManager {
         }, IO).whenComplete((s, err) -> mc.execute(() -> {
             loading = false;
             if (err != null || mc.level != level) return;
-            place(s, file, at, rot);
+            place(s, file, at, rot, true);
+            if (!wasVisible) {
+                // remembered as hidden: keep it hidden
+                VisualBaseConfig.get().visible = false;
+                animDir = 0;
+                shownLayers = 0;
+                VisualBaseConfig.save();
+            }
         }));
     }
 
@@ -452,6 +591,15 @@ public final class VisualBaseManager {
         any = false;
     }
 
+    private static void clearPlacementData() {
+        BUCKETS.clear();
+        TARGETS.clear();
+        LAYERS.clear();
+        CHUNK_QUEUE.clear();
+        RETRY.clear();
+        BuildLinesRenderer.clearCache();
+    }
+
     // =================================================================== helpers
 
     private static String currentServerKey() {
@@ -465,6 +613,7 @@ public final class VisualBaseManager {
         return server + "|" + (dim == null ? "?" : dim.identifier().toString());
     }
 
+    /** Only used for errors (a finished base shows no message). */
     public static void say(String msg) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null) mc.player.sendOverlayMessage(Component.literal(msg));
