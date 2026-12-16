@@ -8,7 +8,8 @@
     "ItemInHandRendererMixin",
     "AvatarRendererMixin",
     "PlayerModelMixin",
-    "AvatarRendererHandMixin"
+    "AvatarRendererHandMixin",
+    "ItemModelResolverMixin"
   ],
   "injectors": {
     "defaultRequire": 1

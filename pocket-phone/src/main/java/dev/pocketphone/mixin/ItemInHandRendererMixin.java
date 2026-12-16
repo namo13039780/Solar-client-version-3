@@ -34,4 +34,12 @@ public abstract class ItemInHandRendererMixin {
         if (arm == HumanoidArm.LEFT && Phone.I.visible() && !PhoneRenderer.drawingOwnArm) ci.cancel();
     }
 
+
+    /** Any first-person left-hand item (also drawn by other mods such as Punchy) is skipped while the phone is out. */
+    @Inject(method = "renderItem", at = @At("HEAD"), cancellable = true, require = 0)
+    private void pocketphone$noLeftItem(net.minecraft.world.entity.LivingEntity mob, ItemStack stack, net.minecraft.world.item.ItemDisplayContext type,
+                                       PoseStack poseStack, SubmitNodeCollector collector, int light, CallbackInfo ci) {
+        if (type == net.minecraft.world.item.ItemDisplayContext.FIRST_PERSON_LEFT_HAND && Phone.I.visible()
+                && mob == net.minecraft.client.Minecraft.getInstance().player) ci.cancel();
+    }
 }
