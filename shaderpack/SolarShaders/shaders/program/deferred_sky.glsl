@@ -1,5 +1,6 @@
-// Runs after opaque geometry, before water/glass: paints the sky, sun and
-// clouds into every empty pixel so translucent blocks blend over a real sky.
+// Second deferred pass: paints the sky, sun, moon, aurora, clouds and rainbow into
+// every empty pixel so translucent blocks blend over a real sky. Box and volumetric
+// clouds come from the quarter-resolution cloud pass (colortex7) and are upscaled here.
 #include "/lib/settings.glsl"
 #include "/lib/uniforms.glsl"
 #include "/lib/common.glsl"
@@ -25,6 +26,7 @@ void main() {
 // ============================================================ FRAGMENT
 #ifdef FSH
 uniform sampler2D colortex0;
+uniform sampler2D colortex7;
 uniform sampler2D depthtex0;
 
 in vec2 texcoord;
@@ -34,6 +36,20 @@ flat in vec3 ambientCol;
 
 /* RENDERTARGETS: 0 */
 layout(location = 0) out vec4 outColor;
+
+// Bilinear upscale of the clouds rendered at one pixel per 2x2 block.
+vec4 upsampleClouds(ivec2 px) {
+    vec2 b = (vec2(px) - 0.5) * 0.5;
+    vec2 i0 = floor(b);
+    vec2 f = b - i0;
+    ivec2 base = ivec2(i0) * 2;
+    ivec2 maxP = (ivec2(int(viewWidth), int(viewHeight)) - 1) / 2 * 2;
+    vec4 c00 = texelFetch(colortex7, clamp(base, ivec2(0), maxP), 0);
+    vec4 c10 = texelFetch(colortex7, clamp(base + ivec2(2, 0), ivec2(0), maxP), 0);
+    vec4 c01 = texelFetch(colortex7, clamp(base + ivec2(0, 2), ivec2(0), maxP), 0);
+    vec4 c11 = texelFetch(colortex7, clamp(base + ivec2(2, 2), ivec2(0), maxP), 0);
+    return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
 
 void main() {
     vec4 col = texture(colortex0, texcoord);
@@ -66,10 +82,10 @@ void main() {
 
     float cloudAlpha = 0.0;
     #ifdef CLOUDS
-    #if CLOUD_STYLE == 1
-    vec4 cl = getCloudsVolumetric(dir, sunDirW, lightCol, ambientCol, dither);
-    #else
+    #if CLOUD_MODE == 1
     vec4 cl = getCloudsFlat(dir, sunDirW, lightCol, ambientCol);
+    #else
+    vec4 cl = upsampleClouds(ivec2(gl_FragCoord.xy));
     #endif
     sky = sky * (1.0 - cl.a) + cl.rgb;
     cloudAlpha = cl.a;

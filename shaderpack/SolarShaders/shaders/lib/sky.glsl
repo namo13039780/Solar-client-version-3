@@ -17,8 +17,8 @@ vec3 getSkyColor(vec3 dir, vec3 sunDir, bool withSun) {
     vec3 zenithDay   = vec3(0.17, 0.31, 0.66);
     vec3 horizonDay  = vec3(0.60, 0.70, 0.88);
     // Golden hour: lavender overhead, peach-gold towards the sun, pink away from it.
-    vec3 zenithSet   = vec3(0.30, 0.28, 0.50);
-    vec3 horizonSet  = mix(vec3(0.64, 0.50, 0.66), vec3(1.15, 0.70, 0.44), sunFacing * sunFacing);
+    vec3 zenithSet   = vec3(0.26, 0.24, 0.48);
+    vec3 horizonSet  = mix(vec3(0.58, 0.44, 0.62), vec3(1.05, 0.58, 0.32), sunFacing * sunFacing);
     vec3 zenithNight = vec3(0.0045, 0.0075, 0.020);
     vec3 horizonNight= vec3(0.012, 0.018, 0.038);
 
@@ -33,8 +33,8 @@ vec3 getSkyColor(vec3 dir, vec3 sunDir, bool withSun) {
     float cosS = dot(dir, sunDir);
     float cosSp = saturate(cosS);
     float sunVis = smoothstep(-0.12, 0.04, sunY);
-    vec3 glowCol = mix(vec3(1.0, 0.84, 0.66), vec3(1.0, 0.62, 0.34), sunset);
-    float glow = pow(cosSp, 5.0) * (0.10 + sunset * 0.42) + pow(cosSp, 48.0) * (0.55 + sunset * 0.6);
+    vec3 glowCol = mix(vec3(1.0, 0.84, 0.66), vec3(1.0, 0.52, 0.2), sunset);
+    float glow = pow(cosSp, 6.0) * (0.08 + sunset * 0.3) + pow(cosSp, 48.0) * (0.5 + sunset * 0.45);
     sky += glowCol * glow * sunVis * (1.0 - rainStrength * 0.8);
 
     // Moon glow
@@ -101,9 +101,19 @@ float cloudFbm(vec2 p, int octaves) {
 float cloudShape(vec2 worldXZ, int octaves) {
     float t = frameTimeCounter * CLOUD_SPEED;
     vec2 p = worldXZ * 0.0058 + vec2(t * 0.012, t * 0.005);
-    float n = cloudFbm(p, octaves);
     float cover = min(CLOUD_COVERAGE + rainStrength * 0.45, 0.95);
     float thr = 0.64 - cover * 0.34;
+    // first octave decides whether the rest can still reach the threshold (cheap empty sky)
+    float n = 0.5 * noise2D(p);
+    if (n + 0.5 < thr) return 0.0;
+    p = mat2(1.6, 1.2, -1.2, 1.6) * p + vec2(17.3, 9.1);
+    float a = 0.25;
+    for (int i = 1; i < 4; i++) {
+        if (i >= octaves) break;
+        n += a * noise2D(p);
+        p = mat2(1.6, 1.2, -1.2, 1.6) * p + vec2(17.3, 9.1);
+        a *= 0.5;
+    }
     return saturate((n - thr) / (1.0 - thr) * 2.8);
 }
 
@@ -152,7 +162,7 @@ vec4 getCloudsVolumetric(vec3 dir, vec3 sunDir, vec3 lightCol, vec3 ambientCol, 
     // more steps for long, grazing rays near the horizon; gentle jitter keeps the grain low
     int steps = int(float(CLOUD_STEPS) * (1.0 + (1.0 - saturate(abs(dir.y) * 3.0)) * 0.75));
     float stepLen = (t1 - t0) / float(steps);
-    float t = t0 + stepLen * (0.5 + (dither - 0.5) * 0.55);
+    float t = t0 + stepLen * (0.5 + (dither - 0.5) * 0.9);
     float cosS = dot(dir, sunDir);
     float phase = 0.7 + 1.5 * pow(saturate(cosS), 6.0) + 0.2 * pow(saturate(-cosS), 2.0);
     vec2 toSun = normalize(sunDir.xz + vec2(1e-5)) * 45.0 * (1.0 - abs(sunDir.y) * 0.7);
@@ -192,8 +202,91 @@ vec4 getCloudsVolumetric(vec3 dir, vec3 sunDir, vec3 lightCol, vec3 ambientCol, 
     return vec4(acc * fade, alpha);
 }
 
+// ---------------------------------------------------------------- box clouds
+// Soft blocky clouds: a grid of cells walked with a 2D DDA through a thin slab.
+const float BOX_CELL = 18.0;
+const float BOX_THICK = 9.0;
+
+// Separate little clusters of boxes, like the reference: noise decides the cluster,
+// a per-cell hash breaks its outline up.
+bool boxFilled(vec2 cell) {
+    float n = noise2D(cell * 0.31) * 0.66 + hash12(cell) * 0.34;
+    float cover = min(CLOUD_COVERAGE + rainStrength * 0.45, 0.95);
+    return n > 0.86 - cover * 0.46;
+}
+
+vec4 getCloudsBox(vec3 dir, vec3 sunDir, vec3 lightCol, vec3 ambientCol) {
+    float base = CLOUD_HEIGHT - cameraPosition.y;
+    float top = base + BOX_THICK;
+    if (abs(dir.y) < 0.0005) return vec4(0.0);
+    float tb = base / dir.y;
+    float tt = top / dir.y;
+    float t0 = max(min(tb, tt), 0.0);
+    float t1 = max(tb, tt);
+    if (t1 <= 0.0 || t0 > 3600.0) return vec4(0.0);
+
+    vec2 origin = cameraPosition.xz + vec2(frameTimeCounter * CLOUD_SPEED * 1.5, frameTimeCounter * CLOUD_SPEED * 0.3);
+    vec2 pxz = origin + dir.xz * t0;
+    vec2 cell = floor(pxz / BOX_CELL);
+    vec2 sgn = vec2(dir.x >= 0.0 ? 1.0 : -1.0, dir.z >= 0.0 ? 1.0 : -1.0);
+    vec2 invD = 1.0 / max(abs(dir.xz), vec2(1e-5));
+    vec2 nextB = (cell + max(sgn, vec2(0.0))) * BOX_CELL;
+    vec2 tMax = t0 + abs(nextB - pxz) * invD;
+    vec2 tDelta = BOX_CELL * invD;
+
+    float t = t0;
+    int axis = -1;
+    bool hit = false;
+    for (int i = 0; i < 40; i++) {
+        if (boxFilled(cell)) { hit = true; break; }
+        if (tMax.x < tMax.y) { t = tMax.x; tMax.x += tDelta.x; cell.x += sgn.x; axis = 0; }
+        else                 { t = tMax.y; tMax.y += tDelta.y; cell.y += sgn.y; axis = 1; }
+        if (t > t1) break;
+    }
+    if (!hit) return vec4(0.0);
+
+    vec3 n = axis == 0 ? vec3(-sgn.x, 0.0, 0.0) : axis == 1 ? vec3(0.0, 0.0, -sgn.y)
+           : vec3(0.0, dir.y > 0.0 ? -1.0 : 1.0, 0.0);
+    vec2 hitXZ = origin + dir.xz * t;
+    vec2 local = hitXZ / BOX_CELL - cell;
+    float hy = saturate((dir.y * t - base) / BOX_THICK);
+
+    // lighting: sun (or moon) direction
+    vec3 L = sunDir.y > -0.05 ? sunDir : -sunDir;
+    float NdotL = dot(n, L);
+    float cosS = saturate(dot(dir, sunDir));
+    float phase = 0.75 + pow(cosS, 5.0) * 1.2;
+    vec3 col;
+    if (n.y > 0.5)       col = ambientCol * 1.45 + lightCol * (0.5 + 0.5 * saturate(NdotL)) * phase;
+    else if (n.y < -0.5) col = ambientCol * 0.78 + lightCol * 0.1 * phase;
+    else                 col = ambientCol * (0.8 + 0.45 * hy) + lightCol * (0.12 + 0.7 * saturate(NdotL)) * phase * (0.6 + 0.4 * hy);
+
+    // soft rounded edges where a box meets open sky
+    float edge = 1.0;
+    if (abs(n.y) > 0.5) {
+        float ex = min(boxFilled(cell - vec2(1.0, 0.0)) ? 1.0 : local.x, boxFilled(cell + vec2(1.0, 0.0)) ? 1.0 : 1.0 - local.x);
+        float ez = min(boxFilled(cell - vec2(0.0, 1.0)) ? 1.0 : local.y, boxFilled(cell + vec2(0.0, 1.0)) ? 1.0 : 1.0 - local.y);
+        edge = min(ex, ez);
+    } else {
+        edge = min(hy, 1.0 - hy) * BOX_THICK / BOX_CELL;
+    }
+    float soft = smoothstep(0.0, 0.14, edge);
+    col *= mix(1.1, 1.0, soft);
+    col *= 1.0 - rainStrength * 0.55;
+    float alpha = mix(0.55, 0.94, soft);
+
+    float fade = 1.0 - smoothstep(1400.0, 3600.0, t);
+    alpha *= fade;
+    return vec4(col * alpha, alpha);
+}
+
+// Clouds for reflections and other cheap uses: box style mirrors as boxes, the rest as flat.
 vec4 getClouds(vec3 dir, vec3 sunDir, vec3 lightCol, vec3 ambientCol) {
+    #if CLOUD_MODE == 2
+    return getCloudsBox(dir, sunDir, lightCol, ambientCol);
+    #else
     return getCloudsFlat(dir, sunDir, lightCol, ambientCol);
+    #endif
 }
 
 // Northern lights: layered, slowly drifting curtains, green at the bottom fading to purple.

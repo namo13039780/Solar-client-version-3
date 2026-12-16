@@ -3,7 +3,17 @@
 ชุดเชดเดอร์ภาพสวยสไตล์ Complementary แต่ทำมาให้ **เบาสำหรับมือถือ** (ทดสอบให้เหมาะกับ Poco F6 Pro / Snapdragon 8 Gen 2)
 เล่นผ่าน **Zalith Launcher 2 + Fabric + Sodium + Iris**
 
-ไฟล์ที่ใช้ติดตั้ง: **`SolarShaders-v1.3.zip`** (อยู่ในโฟลเดอร์นี้)
+ไฟล์ที่ใช้ติดตั้ง: **`SolarShaders-v1.4.zip`** (อยู่ในโฟลเดอร์นี้)
+
+## มีอะไรใหม่ใน v1.4
+
+- **เพิ่มโหมดภาพ (หน้าแรกของเมนู Shader Settings)**
+  - **Reimagined (เบา)**: น้ำนิ่งเหมือนกระจก สะท้อนต้นไม้กับท้องฟ้าชัดๆ ไม่มีคลื่น เมฆเป็นก้อนสี่เหลี่ยม (Box) แบบนุ่มๆ ด้านบนโดนแดดสว่าง ด้านล่างเป็นเงา กินเครื่องน้อยกว่า
+  - **Unbound (เต็ม)**: น้ำเป็นคลื่นและเมฆก้อนฟู 3 มิติแบบเดิม
+- **เมฆลดแล็คได้เยอะ**: ตอนนี้คำนวณเมฆแค่ 1 ใน 4 ของพิกเซล แล้วขยายให้เนียน ทำให้ขอบเมฆไม่เป็นเม็ดๆ แล้วด้วย
+  ส่วนท้องฟ้าว่างๆ ที่ไม่มีเมฆจะข้ามการคำนวณไปเลย
+- เลือกรูปแบบเมฆเองได้ที่ `ท้องฟ้า → รูปแบบเมฆ`: อัตโนมัติ (ตามโหมดภาพ) / แบน / ก้อนสี่เหลี่ยม / ก้อนฟู 3 มิติ
+- พระอาทิตย์ตกไม่ขาวโพลนแล้ว ท้องฟ้าเป็นสีม่วงลาเวนเดอร์ ตรงใกล้ดวงอาทิตย์เป็นสีทอง
 
 ## มีอะไรใหม่ใน v1.3
 
@@ -59,11 +69,11 @@
 
 1. ต้องมี **Fabric + Sodium + Iris** สำหรับ 26.1 ติดตั้งอยู่แล้ว (ถ้าเล่นเชดเดอร์อื่นได้อยู่แล้วแปลว่าพร้อม)
 2. ตั้งค่า Renderer ของ Zalith เป็น **MobileGlues** (ตัวที่รองรับเชดเดอร์ Iris ได้ดีที่สุด)
-3. เอาไฟล์ `SolarShaders-v1.3.zip` ไปใส่ในโฟลเดอร์ **`shaderpacks`** ของเกม
+3. เอาไฟล์ `SolarShaders-v1.4.zip` ไปใส่ในโฟลเดอร์ **`shaderpacks`** ของเกม
    ใช้ตัวจัดการไฟล์หรือเมนูจัดการเชดเดอร์ใน Zalith Launcher 2
    ถ้าเปิดแยกโฟลเดอร์ตามเวอร์ชัน (version isolation) ให้ใส่ในโฟลเดอร์ `shaderpacks` ของเวอร์ชันนั้น
    **ไม่ต้องแตกไฟล์ zip**
-4. เข้าเกม → Options → Video Settings → **Shader Packs** → เลือก **SolarShaders-v1.3** → Apply
+4. เข้าเกม → Options → Video Settings → **Shader Packs** → เลือก **SolarShaders-v1.4** → Apply
    (ถ้ามีเวอร์ชันเก่าอยู่ ลบทิ้งได้เลย)
 
 ## ตั้งค่าแนะนำสำหรับ Poco F6 Pro
@@ -77,7 +87,7 @@
 | Max FPS | 60 |
 
 **ถ้ายังแล็ค** ให้ปรับตามลำดับนี้ (เรียงจากตัวที่ช่วยมากที่สุด):
-1. `ท้องฟ้า → รูปแบบเมฆ` เปลี่ยนเป็น "แบน" หรือลด `คุณภาพเมฆ` เป็น 4–6
+1. เปลี่ยน `โหมดภาพ` เป็น **Reimagined** หรือเปลี่ยน `ท้องฟ้า → รูปแบบเมฆ` เป็น "แบน"
 2. `เงา → ระยะเงา` ลดเป็น 64
 3. `การสะท้อน → คุณภาพการสะท้อน` ลดเป็น 8
 4. `เส้นขอบ → เส้นขอบบล็อก` ปิด
@@ -98,7 +108,7 @@
 ### English
 
 Solar Shaders is a phone-friendly Iris shader pack for Minecraft 26.1 (Zalith Launcher 2 + MobileGlues). Install it by
-putting `SolarShaders-v1.3.zip` into your `shaderpacks` folder (do not unzip it) and selecting it in
+putting `SolarShaders-v1.4.zip` into your `shaderpacks` folder (do not unzip it) and selecting it in
 Video Settings → Shader Packs.
 
 Features: RTX-style screen-space reflections on building floors, mirror-like polished and metal blocks, wavy reflective

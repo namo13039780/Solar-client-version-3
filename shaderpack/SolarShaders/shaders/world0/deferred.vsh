@@ -1,4 +1,4 @@
 #version 330 compatibility
 #define OVERWORLD
 #define VSH
-#include "/program/deferred.glsl"
+#include "/program/deferred_clouds.glsl"

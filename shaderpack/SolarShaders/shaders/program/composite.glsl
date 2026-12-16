@@ -127,7 +127,7 @@ vec3 reflectionFallback(vec3 dirW, float skyL, bool withClouds) {
     vec3 sky = getSkyColor(dirW, sunDirW, false);
     #if defined CLOUDS && defined REFLECT_CLOUDS
     if (withClouds) {
-        vec4 cl = getCloudsFlat(dirW, sunDirW, lightCol, ambientCol);
+        vec4 cl = getClouds(dirW, sunDirW, lightCol, ambientCol);
         sky = sky * (1.0 - cl.a) + cl.rgb;
     }
     #endif
@@ -285,7 +285,7 @@ void main() {
 
         // ------------------------------------------------ fog
         #if defined OVERWORLD
-        float density = 0.0008 * FOG_DENSITY * (1.0 + rainStrength * 4.0 + sunsetFactor(sunDirW.y) * 0.8);
+        float density = 0.0008 * FOG_DENSITY * (1.0 + rainStrength * 4.0 + sunsetFactor(sunDirW.y) * 0.4);
         float fogF = (1.0 - exp(-dist * density)) * (0.4 + 0.6 * eyeSky);
         #ifdef BORDER_FOG
         fogF = max(fogF, smoothstep(far * 0.62, far * 0.98, dist));
@@ -346,7 +346,7 @@ void main() {
             acc /= wsum;
             float sunset = sunsetFactor(sunDirW.y);
             float shape = pow(VdotL, 10.0) * 0.6 + pow(VdotL, 3.0) * 0.08;
-            float rayStrength = shape * (0.25 + sunset * 0.6) * GODRAYS_STRENGTH * (0.3 + 0.7 * eyeSky);
+            float rayStrength = shape * (0.25 + sunset * 0.4) * GODRAYS_STRENGTH * (0.3 + 0.7 * eyeSky);
             color += lightCol * acc * rayStrength;
         }
     }

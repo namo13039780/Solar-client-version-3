@@ -114,7 +114,7 @@ void main() {
 
     if (matId == 10) {
         // ------------------------------------------------ water
-        #ifdef WATER_WAVES
+        #if WAVY_WATER == 1
         if (abs(worldNormal.y) > 0.5) {
             vec3 wn = getWaterNormal(worldPos, viewDist);
             worldNormal = worldNormal.y > 0.0 ? wn : vec3(wn.x, -wn.y, wn.z);
@@ -128,6 +128,8 @@ void main() {
 
         #if WATER_STYLE == 2
         float alpha = 0.55;
+        #elif VISUAL_MODE == 0
+        float alpha = WATER_TEXTURE * 0.4;   // calm mirror water: hide the moving vanilla texture
         #else
         float alpha = WATER_TEXTURE;
         #endif

@@ -1,3 +1,7 @@
+option.VISUAL_MODE=Visual Mode
+option.VISUAL_MODE.comment=Reimagined: lighter, still mirror water, soft box clouds. Unbound: waving water, fluffy volumetric clouds.
+value.VISUAL_MODE.0=Reimagined (lighter)
+value.VISUAL_MODE.1=Unbound (full)
 profile.LOW=Low (weak phones)
 profile.MEDIUM=Medium (recommended for phones)
 profile.HIGH=High
@@ -51,8 +55,10 @@ option.WATER_TEXTURE=Water Texture Visibility
 
 option.CLOUDS=Clouds
 option.CLOUD_STYLE=Cloud Style
-value.CLOUD_STYLE.0=Flat (fastest)
-value.CLOUD_STYLE.1=Volumetric (fluffy)
+value.CLOUD_STYLE.0=Auto (by Visual Mode)
+value.CLOUD_STYLE.1=Flat (fastest)
+value.CLOUD_STYLE.2=Box
+value.CLOUD_STYLE.3=Volumetric (fluffy)
 option.CLOUD_STEPS=Cloud Quality
 option.CLOUD_STEPS.comment=Volumetric cloud samples. Lower = more FPS.
 option.CLOUD_HEIGHT=Cloud Height

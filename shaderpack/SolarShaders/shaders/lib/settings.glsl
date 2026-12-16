@@ -3,6 +3,11 @@
     Every option here shows up in the Iris shader settings screen.
 */
 
+// ---------------------------------------------------------------- Visual mode
+// 0 = Reimagined: lighter. Still mirror water, soft box clouds.
+// 1 = Unbound: full. Waving water, fluffy volumetric clouds.
+#define VISUAL_MODE 1 //[0 1]
+
 // ---------------------------------------------------------------- Shadows
 const int shadowMapResolution = 1536; //[1024 1536 2048 3072 4096]
 const float shadowDistance = 80.0; //[48.0 64.0 80.0 96.0 112.0 128.0 160.0 192.0]
@@ -43,8 +48,8 @@ const float drynessHalflife = 150.0;
 
 // ---------------------------------------------------------------- Sky
 #define CLOUDS
-#define CLOUD_STYLE 1 //[0 1]
-#define CLOUD_STEPS 8 //[4 6 8 10 12 16]
+#define CLOUD_STYLE 0 //[0 1 2 3]
+#define CLOUD_STEPS 10 //[6 8 10 12 16 20]
 #define CLOUD_HEIGHT 192.0 //[128.0 160.0 192.0 224.0 256.0 320.0]
 #define CLOUD_COVERAGE 0.5 //[0.2 0.3 0.4 0.5 0.6 0.7 0.8]
 #define CLOUD_SPEED 1.0 //[0.0 0.5 1.0 2.0 4.0]
@@ -92,6 +97,25 @@ const float drynessHalflife = 150.0;
 
 // ---------------------------------------------------------------- Internal
 #define SHADOW_DISTORT 0.85
+
+// Resolved from the visual mode (value macros, so Iris does not list them as options)
+#if CLOUD_STYLE == 1
+    #define CLOUD_MODE 1
+#elif CLOUD_STYLE == 2
+    #define CLOUD_MODE 2
+#elif CLOUD_STYLE == 3
+    #define CLOUD_MODE 3
+#elif VISUAL_MODE == 0
+    #define CLOUD_MODE 2
+#else
+    #define CLOUD_MODE 3
+#endif
+
+#if defined WATER_WAVES && VISUAL_MODE == 1
+    #define WAVY_WATER 1
+#else
+    #define WAVY_WATER 0
+#endif
 
 #define MAT_NONE 0
 #define MAT_WATER 1

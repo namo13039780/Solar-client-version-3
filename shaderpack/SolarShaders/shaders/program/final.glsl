@@ -18,7 +18,9 @@ void main() {
 #if defined OVERWORLD
     vec3 sunDirW = normalize(mat3(gbufferModelViewInverse) * sunPosition);
     float day = dayFactor(sunDirW.y);
-    float outdoor = mix(2.1, 0.9, day) * (1.0 + rainStrength * 0.25);
+    // keep daytime exposure through golden hour so sunsets stay rich instead of washed out
+    float dusk = smoothstep(-0.16, 0.04, sunDirW.y);
+    float outdoor = mix(2.1, 0.88, dusk) * (1.0 + rainStrength * 0.25);
     exposure = mix(2.4, outdoor, eyeSky);
     nightDesat = (1.0 - day) * eyeSky * 0.5;
 #elif defined NETHER

@@ -1,3 +1,7 @@
+option.VISUAL_MODE=โหมดภาพ
+option.VISUAL_MODE.comment=Reimagined: เบากว่า น้ำนิ่งเหมือนกระจก เมฆก้อนสี่เหลี่ยม | Unbound: น้ำเป็นคลื่น เมฆก้อนฟู 3 มิติ
+value.VISUAL_MODE.0=Reimagined (เบา)
+value.VISUAL_MODE.1=Unbound (เต็ม)
 profile.LOW=ต่ำ (มือถือสเปคไม่แรง)
 profile.MEDIUM=กลาง (แนะนำสำหรับมือถือ)
 profile.HIGH=สูง
@@ -51,8 +55,10 @@ option.WATER_TEXTURE=ความชัดของลายน้ำ
 
 option.CLOUDS=เมฆ
 option.CLOUD_STYLE=รูปแบบเมฆ
-value.CLOUD_STYLE.0=แบน (เร็วสุด)
-value.CLOUD_STYLE.1=ก้อนฟู 3 มิติ
+value.CLOUD_STYLE.0=อัตโนมัติ (ตามโหมดภาพ)
+value.CLOUD_STYLE.1=แบน (เร็วสุด)
+value.CLOUD_STYLE.2=ก้อนสี่เหลี่ยม (Box)
+value.CLOUD_STYLE.3=ก้อนฟู 3 มิติ
 option.CLOUD_STEPS=คุณภาพเมฆ
 option.CLOUD_STEPS.comment=ยิ่งต่ำ FPS ยิ่งสูง
 option.CLOUD_HEIGHT=ความสูงเมฆ
