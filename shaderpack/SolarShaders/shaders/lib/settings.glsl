@@ -9,7 +9,7 @@ const float shadowDistance = 80.0; //[48.0 64.0 80.0 96.0 112.0 128.0 160.0 192.
 const float shadowDistanceRenderMul = 1.0;
 const float sunPathRotation = -25.0; //[-45.0 -40.0 -35.0 -30.0 -25.0 -20.0 -15.0 -10.0 -5.0 0.0 5.0 10.0 15.0 20.0 25.0 30.0 35.0 40.0 45.0]
 const bool shadowHardwareFiltering = true;
-const float ambientOcclusionLevel = 0.75; //[0.0 0.25 0.5 0.75 1.0]
+const float ambientOcclusionLevel = 0.9; //[0.0 0.25 0.5 0.75 0.9 1.0]
 const float eyeBrightnessHalflife = 6.0;
 const float wetnessHalflife = 300.0;
 const float drynessHalflife = 150.0;
@@ -20,7 +20,7 @@ const float drynessHalflife = 150.0;
 
 // ---------------------------------------------------------------- Reflections
 #define REFLECTIONS
-#define FLOOR_REFLECTIONS 2 //[0 1 2]
+#define FLOOR_REFLECTIONS 3 //[0 1 2 3]
 #define REFLECTION_STRENGTH 1.0 //[0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0]
 #define SSR_STEPS 12 //[6 8 12 16 24 32]
 #define ROUGH_REFLECTIONS
@@ -54,6 +54,7 @@ const float drynessHalflife = 150.0;
 #define BORDER_FOG
 
 // ---------------------------------------------------------------- Lighting
+#define LIGHTING_STYLE 1 //[0 1]
 #define SUN_INTENSITY 1.0 //[0.5 0.75 1.0 1.25 1.5 2.0]
 #define MOON_INTENSITY 1.0 //[0.5 1.0 1.5 2.0 3.0]
 #define AMBIENT_INTENSITY 1.0 //[0.5 0.75 1.0 1.25 1.5 2.0]
@@ -72,6 +73,13 @@ const float drynessHalflife = 150.0;
 #define BLOOM_STRENGTH 1.0 //[0.25 0.5 0.75 1.0 1.5 2.0 3.0]
 #define VIGNETTE
 #define SHARPEN 0.35 //[0.0 0.15 0.25 0.35 0.5 0.75 1.0]
+
+// ---------------------------------------------------------------- Outlines
+#define WORLD_OUTLINE 1 //[0 1 2]
+#define WORLD_OUTLINE_THICKNESS 1.0 //[1.0 1.5 2.0 3.0]
+#define WORLD_OUTLINE_STRENGTH 1.0 //[0.5 0.75 1.0 1.5 2.0]
+#define SELECTION_OUTLINE 0 //[0 1 2]
+#define SELECTION_OUTLINE_WIDTH 2.5 //[1.5 2.0 2.5 3.0 4.0 5.0]
 
 // ---------------------------------------------------------------- Internal
 #define SHADOW_DISTORT 0.85

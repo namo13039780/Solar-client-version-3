@@ -29,7 +29,8 @@ option.FLOOR_REFLECTIONS=Floor Reflections
 option.FLOOR_REFLECTIONS.comment=RTX style mirror floors. Building blocks reflect the world around them.
 value.FLOOR_REFLECTIONS.0=Off
 value.FLOOR_REFLECTIONS.1=Polished & Metal Only
-value.FLOOR_REFLECTIONS.2=All Building Floors (RTX)
+value.FLOOR_REFLECTIONS.2=Building Floors (RTX)
+value.FLOOR_REFLECTIONS.3=All Blocks (RTX + grass/dirt/stone)
 option.REFLECTION_STRENGTH=Reflection Strength
 option.SSR_STEPS=Reflection Quality
 option.SSR_STEPS.comment=Ray steps per pixel. Lower = more FPS.
@@ -60,6 +61,10 @@ option.FOG_DENSITY=Fog Density
 option.BORDER_FOG=Border Fog
 option.BORDER_FOG.comment=Hides the edge of the render distance.
 
+option.LIGHTING_STYLE=Lighting Style
+option.LIGHTING_STYLE.comment=Contrast: strong sun, deep blue shadows. Soft: brighter, gentler shadows.
+value.LIGHTING_STYLE.0=Soft
+value.LIGHTING_STYLE.1=Contrast
 option.SUN_INTENSITY=Sunlight
 option.MOON_INTENSITY=Moonlight
 option.AMBIENT_INTENSITY=Sky Light
@@ -71,6 +76,20 @@ value.BLOCKLIGHT_COLOR.2=Cool White
 option.EMISSIVE_STRENGTH=Glowing Blocks
 option.MIN_LIGHT=Cave Minimum Light
 option.HANDHELD_LIGHT=Handheld Torch Light
+
+screen.OUTLINES=Outlines
+option.WORLD_OUTLINE=World Outline
+option.WORLD_OUTLINE.comment=Draws lines along the edges of blocks.
+value.WORLD_OUTLINE.0=Off
+value.WORLD_OUTLINE.1=Dark
+value.WORLD_OUTLINE.2=Light
+option.WORLD_OUTLINE_THICKNESS=World Outline Thickness
+option.WORLD_OUTLINE_STRENGTH=World Outline Strength
+option.SELECTION_OUTLINE=Block Selection Box Color
+value.SELECTION_OUTLINE.0=Black (vanilla)
+value.SELECTION_OUTLINE.1=White
+value.SELECTION_OUTLINE.2=Orange
+option.SELECTION_OUTLINE_WIDTH=Block Selection Box Width
 
 option.WAVING_PLANTS=Waving Grass & Flowers
 option.WAVING_LEAVES=Waving Leaves

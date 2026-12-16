@@ -12,7 +12,11 @@ float sunsetFactor(float sunY) {
 vec3 getLightColor(float sunY) {
 #if defined OVERWORLD
     float ss = sunsetFactor(sunY);
+    #if LIGHTING_STYLE == 1
+    vec3 sunC = mix(vec3(1.0, 0.87, 0.70), vec3(1.0, 0.44, 0.13), ss) * (3.0 * SUN_INTENSITY);
+    #else
     vec3 sunC = mix(vec3(1.0, 0.90, 0.78), vec3(1.0, 0.46, 0.16), ss) * (2.6 * SUN_INTENSITY);
+    #endif
     vec3 moonC = vec3(0.48, 0.64, 1.0) * (0.11 * MOON_INTENSITY);
     float sunVis = smoothstep(0.0, 0.12, sunY);
     float moonVis = smoothstep(0.0, 0.12, -sunY);
@@ -36,6 +40,23 @@ vec3 getAmbientColor(float sunY) {
     return (toLinear(fogColor) * 0.45 + vec3(0.075, 0.045, 0.035)) * AMBIENT_INTENSITY;
 #else
     return vec3(0.17, 0.14, 0.24) * AMBIENT_INTENSITY;
+#endif
+}
+
+// How much of the sky ambient reaches block faces, and vanilla-like face shading.
+// "Contrast" style keeps more of the light coming from the sun, so shadows get deeper.
+#if LIGHTING_STYLE == 1
+const float terrainAmbient = 0.6;
+#else
+const float terrainAmbient = 1.0;
+#endif
+
+float faceShading(vec3 worldNormal) {
+#if LIGHTING_STYLE == 1
+    // top 1.0, north/south 0.7, east/west 0.6, bottom 0.4 (like vanilla)
+    return 0.70 + 0.30 * worldNormal.y - 0.10 * abs(worldNormal.x);
+#else
+    return 0.62 + 0.38 * (worldNormal.y * 0.5 + 0.5);
 #endif
 }
 

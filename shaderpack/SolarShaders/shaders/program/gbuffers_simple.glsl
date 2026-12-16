@@ -17,7 +17,28 @@ void main() {
     texcoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
     lmcoord = saturate(((gl_TextureMatrix[1] * gl_MultiTexCoord1).xy - 0.03125) * 1.0666667);
     glcolor = gl_Color;
+    #ifdef GBUFFERS_LINE
+    // Minecraft draws lines as thin quads: two vertices per line end that the
+    // vertex shader has to push apart on screen (Iris leaves this to the pack).
+    const float shrink = 1.0 - 1.0 / 256.0;
+    vec4 viewStart = gl_ModelViewMatrix * gl_Vertex;
+    vec4 viewEnd = gl_ModelViewMatrix * vec4(gl_Vertex.xyz + gl_Normal, 1.0);
+    viewStart.xyz *= shrink;
+    viewEnd.xyz *= shrink;
+    vec4 clipStart = gl_ProjectionMatrix * viewStart;
+    vec4 clipEnd = gl_ProjectionMatrix * viewEnd;
+    vec2 screen = vec2(viewWidth, viewHeight);
+    vec3 ndcStart = clipStart.xyz / clipStart.w;
+    vec3 ndcEnd = clipEnd.xyz / clipEnd.w;
+    vec2 lineDir = normalize((ndcEnd.xy - ndcStart.xy) * screen);
+    float widthPx = SELECTION_OUTLINE_WIDTH * max(1.0, viewHeight / 1080.0);
+    vec2 offset = vec2(-lineDir.y, lineDir.x) * widthPx / screen;
+    if (offset.x < 0.0) offset = -offset;
+    float side = (gl_VertexID % 2 == 0) ? 1.0 : -1.0;
+    gl_Position = vec4((ndcStart + vec3(offset * side, 0.0)) * clipStart.w, clipStart.w);
+    #else
     gl_Position = gl_ProjectionMatrix * (gl_ModelViewMatrix * gl_Vertex);
+    #endif
 
     vec3 sunDirW = normalize(mat3(gbufferModelViewInverse) * sunPosition);
     lightCol = getLightColor(sunDirW.y);
@@ -51,14 +72,25 @@ vec3 simpleLight() {
     vec3 blockLight = blockLightColor * (pow(bl, 3.6) * 1.7 + bl * 0.05) * BLOCKLIGHT_INTENSITY;
     vec3 sun = lightCol * pow(skyL, 6.0) * 0.6;
     vec3 minLight = vec3(0.6, 0.7, 1.0) * (0.0125 * MIN_LIGHT) + vec3(nightVision * 0.35);
-    return ambientCol * skyAmbientFactor(skyL) + sun + blockLight + minLight;
+    return ambientCol * terrainAmbient * skyAmbientFactor(skyL) + sun + blockLight + minLight;
 }
 
 void main() {
 #if defined GBUFFERS_CLOUDS
     discard;
 #elif defined GBUFFERS_BASIC
-    outColor = vec4(toLinear(glcolor.rgb), glcolor.a);
+    vec4 lc = glcolor;
+    #if defined GBUFFERS_LINE && SELECTION_OUTLINE > 0
+    // only recolour the black block-selection box, keep coloured debug lines
+    if (maxOf(lc.rgb) < 0.05) {
+        #if SELECTION_OUTLINE == 1
+        lc = vec4(1.0, 1.0, 1.0, 0.65);
+        #else
+        lc = vec4(1.0, 0.62, 0.18, 0.8);
+        #endif
+    }
+    #endif
+    outColor = vec4(toLinear(lc.rgb) * 1.2, lc.a);
 #else
     vec4 c = texture(gtexture, texcoord) * glcolor;
 
@@ -78,6 +110,9 @@ void main() {
     #elif defined GBUFFERS_ARMOR_GLINT
         outColor = vec4(toLinear(c.rgb) * 0.9, c.a);
     #elif defined GBUFFERS_DAMAGEDBLOCK
+        // The crack texture is mostly near-transparent white; vanilla throws
+        // those pixels away. Keeping them doubled the block brightness.
+        if (c.a < 0.1) discard;
         outColor = c;
     #else
         outColor = vec4(toLinear(c.rgb), c.a);

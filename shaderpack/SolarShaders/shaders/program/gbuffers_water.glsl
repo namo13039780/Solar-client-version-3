@@ -145,7 +145,7 @@ void main() {
     float NdotL = max(dot(n, lightDirV), 0.0);
     vec3 direct = lightCol * NdotL * shadow * skyGate;
     vec3 minLight = vec3(0.6, 0.7, 1.0) * (0.0125 * MIN_LIGHT) + vec3(nightVision * 0.35);
-    vec3 lit = color * (direct + ambient * (0.62 + 0.38 * (worldNormal.y * 0.5 + 0.5)) + blockLight + minLight);
+    vec3 lit = color * (direct + ambient * terrainAmbient * faceShading(worldNormal) + blockLight + minLight);
 
     int mat = MAT_NONE;
     float smoothness = 0.0;

@@ -91,7 +91,9 @@ void main() {
         wsum += w;
     }
     bloom /= wsum;
-    color = mix(color, bloom, 0.075 * BLOOM_STRENGTH) + bloom * 0.02 * BLOOM_STRENGTH;
+    // only let bright light spill: keeps the image crisp instead of hazy
+    vec3 glow = max(bloom - vec3(0.6), vec3(0.0));
+    color = mix(color, bloom, 0.035 * BLOOM_STRENGTH) + glow * 0.12 * BLOOM_STRENGTH;
     #endif
 
     // moonlit scenes lose colour like real night vision

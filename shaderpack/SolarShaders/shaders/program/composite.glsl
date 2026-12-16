@@ -58,7 +58,7 @@ int readMaterial(vec2 uv) {
 }
 
 // Screen-space ray march. Returns (uv, 1) on hit, z = 0 on miss.
-vec3 traceReflection(vec3 viewPos, vec3 dir, float dither) {
+vec3 traceReflection(vec3 viewPos, vec3 dir, float dither, int steps) {
     float rayLen = 600.0;
     if (dir.z > 0.0) rayLen = min(rayLen, (-0.1 - viewPos.z) / dir.z);
     if (rayLen <= 0.0) return vec3(0.0);
@@ -75,10 +75,11 @@ vec3 traceReflection(vec3 viewPos, vec3 dir, float dither) {
     else if (delta.y < 0.0) t = min(t, -start.y / delta.y);
     delta *= t;
 
-    vec3 stepV = delta / float(SSR_STEPS);
+    vec3 stepV = delta / float(steps);
     vec3 p = start + stepV * (0.35 + dither * 0.65);
 
     for (int i = 0; i < SSR_STEPS; i++) {
+        if (i >= steps) break;
         float sceneDepth = textureLod(depthtex0, p.xy, 0.0).r;
         if (sceneDepth < p.z && sceneDepth > 0.56) {
             float rayLin = linearizeDepth(p.z);
@@ -183,16 +184,25 @@ void main() {
             else { f0 = 0.065; }
 
             float fresnel = f0 + (1.0 - f0) * pow(1.0 - NdotV, 5.0);
-            if (mat != MAT_WATER) fresnel *= mix(0.35, 1.0, smoothness * smoothness);
+            if (mat != MAT_WATER) {
+                fresnel *= mix(0.35, 1.0, smoothness * smoothness);
+                // rough ground gets a sheen, never a mirror (otherwise grass looks flooded)
+                fresnel = min(fresnel, 0.12 + 0.88 * smoothstep(0.4, 0.85, smoothness));
+            }
             if (isEyeInWater == 1 && mat == MAT_WATER) fresnel = 0.0;
             fresnel = saturate(fresnel * strength);
 
-            if (fresnel > 0.01) {
+            // rough surfaces only show a blurred sheen: skip tiny ones and trace them cheaper
+            bool roughSurface = mat != MAT_WATER && smoothness < 0.65;
+            if (fresnel > (roughSurface ? 0.02 : 0.01)) {
                 vec3 rV = reflect(viewDir, normalV);
                 vec3 rW = mat3(gbufferModelViewInverse) * rV;
                 vec3 refl = reflectionFallback(rW, skyL, mat == MAT_WATER || mat == MAT_GLASS);
 
-                vec3 hit = traceReflection(viewPos + normalV * (0.01 + dist * 0.002), rV, dither);
+                int steps = roughSurface ? max(SSR_STEPS / 2, 4) : SSR_STEPS;
+                // very rough ground (grass, dirt, sand) only reflects the blurred sky: no ray march
+                vec3 hit = smoothness < 0.5 ? vec3(0.0)
+                         : traceReflection(viewPos + normalV * (0.01 + dist * 0.002), rV, dither, steps);
                 if (hit.z > 0.5) {
                     float lod = 0.0;
                     #ifdef ROUGH_REFLECTIONS
@@ -226,9 +236,31 @@ void main() {
         }
         #endif
 
+        // ------------------------------------------------ world outline
+        #if WORLD_OUTLINE > 0
+        {
+            vec2 px = WORLD_OUTLINE_THICKNESS / vec2(viewWidth, viewHeight);
+            float c = 1.0 / linearizeDepth(depth0);
+            float l = 1.0 / linearizeDepth(max(texture(depthtex0, uv - vec2(px.x, 0.0)).r, 0.56));
+            float r = 1.0 / linearizeDepth(max(texture(depthtex0, uv + vec2(px.x, 0.0)).r, 0.56));
+            float d = 1.0 / linearizeDepth(max(texture(depthtex0, uv - vec2(0.0, px.y)).r, 0.56));
+            float u = 1.0 / linearizeDepth(max(texture(depthtex0, uv + vec2(0.0, px.y)).r, 0.56));
+            // second difference of 1/depth is zero on any flat face, so only real edges light up
+            float lap = (abs(l + r - 2.0 * c) + abs(u + d - 2.0 * c)) / c;
+            float edge = smoothstep(0.04, 0.12, lap) * (1.0 - smoothstep(far * 0.35, far * 0.75, dist));
+            float foliageMask = mat == MAT_NONE ? matData.b : 0.0;
+            edge *= 1.0 - foliageMask * 0.7;
+            #if WORLD_OUTLINE == 1
+            color *= 1.0 - edge * 0.72 * min(WORLD_OUTLINE_STRENGTH, 1.35);
+            #else
+            color += (color * 1.4 + vec3(0.025)) * edge * 0.55 * WORLD_OUTLINE_STRENGTH;
+            #endif
+        }
+        #endif
+
         // ------------------------------------------------ fog
         #if defined OVERWORLD
-        float density = 0.0011 * FOG_DENSITY * (1.0 + rainStrength * 4.0 + sunsetFactor(sunDirW.y) * 0.8);
+        float density = 0.0008 * FOG_DENSITY * (1.0 + rainStrength * 4.0 + sunsetFactor(sunDirW.y) * 0.8);
         float fogF = (1.0 - exp(-dist * density)) * (0.4 + 0.6 * eyeSky);
         #ifdef BORDER_FOG
         fogF = max(fogF, smoothstep(far * 0.62, far * 0.98, dist));

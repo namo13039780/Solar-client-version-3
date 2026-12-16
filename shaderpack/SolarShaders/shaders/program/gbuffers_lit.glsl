@@ -152,10 +152,18 @@ void main() {
         emissive = smoothstep(0.55, 0.85, maxOf(albedo.rgb));
     } else if (matId == 42) {
         emissive = 1.2;
-    } else if (matId == 50 || matId == 21 || matId == 24) {
-        // rough natural blocks
+    } else if (matId == 50 || matId == 51) {
+        // natural ground in "all blocks" mode:
+        // soil/grass/sand get a soft sky sheen, natural stone gets blurred reflections
+        #if FLOOR_REFLECTIONS == 3
+        if (worldNormal.y > 0.5) {
+            smoothness = matId == 51 ? 0.55 + 0.15 * lum : 0.38 + 0.08 * lum;
+            f0 = 0.04;
+            mat = MAT_FLOOR;
+        }
+        #endif
     } else if (worldNormal.y > 0.5) {
-        #if FLOOR_REFLECTIONS == 2
+        #if FLOOR_REFLECTIONS >= 2
         smoothness = 0.58 + 0.2 * lum;
         f0 = 0.05;
         mat = MAT_FLOOR;
@@ -166,9 +174,9 @@ void main() {
     if (wetness > 0.001 && !foliage && worldNormal.y > 0.9 && emissive < 0.5) {
         float wet = wetness * smoothstep(0.86, 0.97, skyL);
         float pn = noise2D(worldPos.xz * 0.11) * 0.65 + noise2D(worldPos.xz * 0.47) * 0.35;
-        bool natural = matId == 50;
+        bool natural = matId == 50 || matId == 51;
         // natural ground only gets scattered puddles, built floors get wet all over
-        float pool = natural ? smoothstep(0.56, 0.68, pn) : smoothstep(0.40, 0.60, pn);
+        float pool = natural ? smoothstep(0.58, 0.70, pn) : smoothstep(0.40, 0.60, pn);
         albedo.rgb *= 1.0 - wet * (0.28 - pool * 0.1);
         float wetSmooth = wet * (natural ? pool * 0.95 : mix(0.62, 0.97, pool));
         if (wetSmooth > smoothness) {
@@ -207,7 +215,8 @@ void main() {
         direct += lightCol * shadow * skyGate * pow(VdotL, 5.0) * 0.9;
     }
 
-    vec3 ambient = ambientCol * skyAmbientFactor(skyL) * (0.62 + 0.38 * (worldNormal.y * 0.5 + 0.5));
+    float shade = faceShading(worldNormal);
+    vec3 ambient = ambientCol * terrainAmbient * skyAmbientFactor(skyL) * shade;
 
     float bl = blockL;
     #ifdef HANDHELD_LIGHT
@@ -215,6 +224,7 @@ void main() {
     bl = max(bl, saturate((held - viewDist) / 15.0));
     #endif
     vec3 blockLight = blockLightColor * (pow(bl, 3.6) * 1.7 + bl * 0.05) * BLOCKLIGHT_INTENSITY;
+    blockLight *= 0.55 + 0.45 * shade;
 
     vec3 minLight = vec3(0.6, 0.7, 1.0) * (0.0125 * MIN_LIGHT) + vec3(nightVision * 0.35);
 
@@ -244,6 +254,6 @@ void main() {
 
     outColor = vec4(lit, albedo.a);
     outData = vec4(encodeNormal(worldNormal), smoothness, 1.0);
-    outMat = vec4(float(mat) / 255.0, skyL, 0.0, 1.0);
+    outMat = vec4(float(mat) / 255.0, skyL, foliage ? 1.0 : 0.0, 1.0);
 }
 #endif
