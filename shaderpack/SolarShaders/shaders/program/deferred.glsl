@@ -52,9 +52,36 @@ void main() {
     #ifdef ROUND_MOON
     sky += getMoon(dir, sunDirW);
     #endif
+    float dither = ign(gl_FragCoord.xy);
+    float night = 1.0 - dayFactor(sunDirW.y);
+
+    #if AURORA > 0
+    #if AURORA == 2
+    float auroraAmount = night;
+    #else
+    float auroraAmount = night * solarSnowBiome;
+    #endif
+    sky += getAurora(dir, auroraAmount * (1.0 - rainStrength) * AURORA_STRENGTH, dither);
+    #endif
+
+    float cloudAlpha = 0.0;
     #ifdef CLOUDS
-    vec4 cl = getClouds(dir, sunDirW, lightCol, ambientCol);
+    #if CLOUD_STYLE == 1
+    vec4 cl = getCloudsVolumetric(dir, sunDirW, lightCol, ambientCol, dither);
+    #else
+    vec4 cl = getCloudsFlat(dir, sunDirW, lightCol, ambientCol);
+    #endif
     sky = sky * (1.0 - cl.a) + cl.rgb;
+    cloudAlpha = cl.a;
+    #endif
+
+    #if RAINBOW > 0
+    #if RAINBOW == 2
+    float rainbowAmount = 1.0 - rainStrength;
+    #else
+    float rainbowAmount = saturate(solarRainMemory * 1.6) * (1.0 - rainStrength);
+    #endif
+    sky += getRainbow(dir, sunDirW, rainbowAmount * RAINBOW_STRENGTH) * (1.0 - cloudAlpha * 0.5);
     #endif
 #elif defined NETHER
     vec3 sky = toLinear(fogColor) * 0.55;

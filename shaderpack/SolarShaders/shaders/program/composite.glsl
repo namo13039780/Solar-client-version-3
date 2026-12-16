@@ -60,6 +60,23 @@ int readMaterial(vec2 uv) {
     return int(texture(colortex4, uv).r * 255.0 + 0.5);
 }
 
+// True when a pixel touches the first-person hand. Effects drawn around held items
+// (enchant outlines from mods, glints) have no depth of their own, so they sit on
+// top of the wall behind the hand and must not show up in reflections.
+bool nearHand(vec2 uv) {
+    vec2 r = max(4.0, 8.0 * viewHeight / 1080.0) / vec2(viewWidth, viewHeight);
+    if (texture(depthtex0, uv).r < 0.56) return true;
+    if (texture(depthtex0, uv + vec2(r.x, 0.0)).r < 0.56) return true;
+    if (texture(depthtex0, uv - vec2(r.x, 0.0)).r < 0.56) return true;
+    if (texture(depthtex0, uv + vec2(0.0, r.y)).r < 0.56) return true;
+    if (texture(depthtex0, uv - vec2(0.0, r.y)).r < 0.56) return true;
+    if (texture(depthtex0, uv + r * 0.7).r < 0.56) return true;
+    if (texture(depthtex0, uv - r * 0.7).r < 0.56) return true;
+    if (texture(depthtex0, uv + vec2(r.x, -r.y) * 0.7).r < 0.56) return true;
+    if (texture(depthtex0, uv + vec2(-r.x, r.y) * 0.7).r < 0.56) return true;
+    return false;
+}
+
 // Screen-space ray march. Returns (uv, 1) on hit, z = 0 on miss.
 vec3 traceReflection(vec3 viewPos, vec3 dir, float dither, int steps, int refineSteps) {
     float rayLen = 600.0;
@@ -96,6 +113,7 @@ vec3 traceReflection(vec3 viewPos, vec3 dir, float dither, int steps, int refine
                     vec3 m = (a + b) * 0.5;
                     if (textureLod(depthtex0, m.xy, 0.0).r < m.z) b = m; else a = m;
                 }
+                if (nearHand(b.xy)) return vec3(0.0);
                 return vec3(b.xy, 1.0);
             }
         }
@@ -109,7 +127,7 @@ vec3 reflectionFallback(vec3 dirW, float skyL, bool withClouds) {
     vec3 sky = getSkyColor(dirW, sunDirW, false);
     #if defined CLOUDS && defined REFLECT_CLOUDS
     if (withClouds) {
-        vec4 cl = getClouds(dirW, sunDirW, lightCol, ambientCol);
+        vec4 cl = getCloudsFlat(dirW, sunDirW, lightCol, ambientCol);
         sky = sky * (1.0 - cl.a) + cl.rgb;
     }
     #endif

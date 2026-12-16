@@ -43,10 +43,17 @@ const float drynessHalflife = 150.0;
 
 // ---------------------------------------------------------------- Sky
 #define CLOUDS
+#define CLOUD_STYLE 1 //[0 1]
+#define CLOUD_STEPS 8 //[4 6 8 10 12 16]
+#define CLOUD_HEIGHT 192.0 //[128.0 160.0 192.0 224.0 256.0 320.0]
 #define CLOUD_COVERAGE 0.5 //[0.2 0.3 0.4 0.5 0.6 0.7 0.8]
 #define CLOUD_SPEED 1.0 //[0.0 0.5 1.0 2.0 4.0]
 #define ROUND_SUN
 #define ROUND_MOON
+#define AURORA 1 //[0 1 2]
+#define AURORA_STRENGTH 1.0 //[0.5 0.75 1.0 1.5 2.0 3.0]
+#define RAINBOW 1 //[0 1 2]
+#define RAINBOW_STRENGTH 1.0 //[0.5 0.75 1.0 1.5 2.0]
 #define MOON_SIZE 1.0 //[0.6 0.8 1.0 1.25 1.5 2.0]
 #define STAR_BRIGHTNESS 1.0 //[0.0 0.5 1.0 2.0 3.0]
 #define GODRAYS

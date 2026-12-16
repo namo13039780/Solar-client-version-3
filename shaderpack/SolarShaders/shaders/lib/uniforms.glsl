@@ -22,6 +22,8 @@ uniform float viewHeight;
 uniform float nightVision;
 uniform float blindness;
 uniform float darknessFactor;
+uniform float solarSnowBiome;   // custom uniform: 1 in snowy / icy biomes (shaders.properties)
+uniform float solarRainMemory;  // custom uniform: rain that fades out slowly after it stops
 
 uniform int isEyeInWater;
 uniform int moonPhase;

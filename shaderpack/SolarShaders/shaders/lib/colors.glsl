@@ -13,9 +13,9 @@ vec3 getLightColor(float sunY) {
 #if defined OVERWORLD
     float ss = sunsetFactor(sunY);
     #if LIGHTING_STYLE == 1
-    vec3 sunC = mix(vec3(1.0, 0.87, 0.70), vec3(1.0, 0.44, 0.13), ss) * (3.0 * SUN_INTENSITY);
+    vec3 sunC = mix(vec3(1.0, 0.87, 0.70), vec3(1.0, 0.58, 0.30), ss) * (3.0 * SUN_INTENSITY);
     #else
-    vec3 sunC = mix(vec3(1.0, 0.90, 0.78), vec3(1.0, 0.46, 0.16), ss) * (2.6 * SUN_INTENSITY);
+    vec3 sunC = mix(vec3(1.0, 0.90, 0.78), vec3(1.0, 0.60, 0.32), ss) * (2.6 * SUN_INTENSITY);
     #endif
     vec3 moonC = vec3(0.40, 0.58, 1.0) * (0.13 * MOON_INTENSITY);
     float sunVis = smoothstep(0.0, 0.12, sunY);
@@ -31,10 +31,10 @@ vec3 getAmbientColor(float sunY) {
     float d = dayFactor(sunY);
     float ss = sunsetFactor(sunY);
     vec3 dayA = vec3(0.40, 0.56, 1.0) * 0.62;
-    vec3 setA = vec3(0.60, 0.46, 0.52) * 0.38;
+    vec3 setA = vec3(0.62, 0.48, 0.62) * 0.42;
     vec3 nightA = vec3(0.26, 0.38, 0.90) * 0.05;
     vec3 a = mix(nightA, mix(dayA, setA, ss), d);
-    a = mix(a, vec3(dot(a, vec3(0.333))) * 0.8, rainStrength * 0.65);
+    a = mix(a, vec3(dot(a, vec3(0.333))) * 0.65, rainStrength * 0.75);
     return a * AMBIENT_INTENSITY;
 #elif defined NETHER
     return (toLinear(fogColor) * 0.45 + vec3(0.075, 0.045, 0.035)) * AMBIENT_INTENSITY;

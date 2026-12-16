@@ -13,10 +13,12 @@ vec3 getSkyColor(vec3 dir, vec3 sunDir, bool withSun) {
     vec2 sxz = sunDir.xz + vec2(1e-5);
     float sunFacing = dot(normalize(dxz), normalize(sxz)) * 0.5 + 0.5;
 
-    vec3 zenithDay   = vec3(0.07, 0.20, 0.72);
-    vec3 horizonDay  = vec3(0.45, 0.64, 0.98);
-    vec3 zenithSet   = vec3(0.12, 0.16, 0.40);
-    vec3 horizonSet  = mix(vec3(0.50, 0.38, 0.52), vec3(1.15, 0.50, 0.17), sunFacing * sunFacing);
+    // Soft, slightly hazy daytime blue instead of a saturated one.
+    vec3 zenithDay   = vec3(0.17, 0.31, 0.66);
+    vec3 horizonDay  = vec3(0.60, 0.70, 0.88);
+    // Golden hour: lavender overhead, peach-gold towards the sun, pink away from it.
+    vec3 zenithSet   = vec3(0.30, 0.28, 0.50);
+    vec3 horizonSet  = mix(vec3(0.64, 0.50, 0.66), vec3(1.15, 0.70, 0.44), sunFacing * sunFacing);
     vec3 zenithNight = vec3(0.0045, 0.0075, 0.020);
     vec3 horizonNight= vec3(0.012, 0.018, 0.038);
 
@@ -27,13 +29,13 @@ vec3 getSkyColor(vec3 dir, vec3 sunDir, bool withSun) {
     // Below the horizon fade towards a darker "ground haze".
     sky = mix(sky, hor * 0.42, smoothstep(0.0, 0.35, -up));
 
-    // Sun glow
+    // Sun glow: wide warm haze at golden hour
     float cosS = dot(dir, sunDir);
     float cosSp = saturate(cosS);
     float sunVis = smoothstep(-0.12, 0.04, sunY);
-    vec3 glowCol = mix(vec3(1.0, 0.82, 0.62), vec3(1.0, 0.42, 0.12), sunset);
-    float glow = pow(cosSp, 6.0) * (0.22 + sunset * 0.75) + pow(cosSp, 64.0) * 0.9;
-    sky += glowCol * glow * sunVis;
+    vec3 glowCol = mix(vec3(1.0, 0.84, 0.66), vec3(1.0, 0.62, 0.34), sunset);
+    float glow = pow(cosSp, 5.0) * (0.10 + sunset * 0.42) + pow(cosSp, 48.0) * (0.55 + sunset * 0.6);
+    sky += glowCol * glow * sunVis * (1.0 - rainStrength * 0.8);
 
     // Moon glow
     float cosM = saturate(-cosS);
@@ -41,13 +43,14 @@ vec3 getSkyColor(vec3 dir, vec3 sunDir, bool withSun) {
 
     #ifdef ROUND_SUN
     if (withSun) {
-        float disc = smoothstep(0.99905, 0.99935, cosS);
+        float disc = smoothstep(0.99885, 0.9992, cosS);
         sky += glowCol * disc * 40.0 * smoothstep(-0.03, 0.02, sunY) * (1.0 - rainStrength);
     }
     #endif
 
+    // Rain: heavy grey overcast
     float l = luma(sky);
-    sky = mix(sky, vec3(l) * 0.72, rainStrength * 0.72);
+    sky = mix(sky, vec3(l) * vec3(0.60, 0.64, 0.70) * 0.6, rainStrength * 0.9);
     return sky;
 }
 
@@ -87,37 +90,151 @@ float cloudFbm(vec2 p, int octaves) {
     for (int i = 0; i < 4; i++) {
         if (i >= octaves) break;
         v += a * noise2D(p);
-        p = p * 2.07 + vec2(17.3, 9.1);
+        p = mat2(1.6, 1.2, -1.2, 1.6) * p + vec2(17.3, 9.1);
         a *= 0.5;
     }
     return v;
 }
 
-// Returns premultiplied cloud colour in rgb and coverage in a.
-vec4 getClouds(vec3 dir, vec3 sunDir, vec3 lightCol, vec3 ambientCol) {
-    if (dir.y < 0.02) return vec4(0.0);
-
-    vec2 plane = dir.xz / (dir.y + 0.12);
+// How much cloud there is above a world position (0..1). Shared by every cloud style
+// so reflections and the sky agree.
+float cloudShape(vec2 worldXZ, int octaves) {
     float t = frameTimeCounter * CLOUD_SPEED;
-    vec2 p = plane * 1.6 + cameraPosition.xz * 0.0015 + vec2(t * 0.006, t * 0.0024);
+    vec2 p = worldXZ * 0.0058 + vec2(t * 0.012, t * 0.005);
+    float n = cloudFbm(p, octaves);
+    float cover = min(CLOUD_COVERAGE + rainStrength * 0.45, 0.95);
+    float thr = 0.64 - cover * 0.34;
+    return saturate((n - thr) / (1.0 - thr) * 2.8);
+}
 
-    float n = cloudFbm(p, 4);
-    float cover = CLOUD_COVERAGE + rainStrength * 0.35;
-    float threshold = 0.64 - cover * 0.34;
-    float density = smoothstep(threshold, threshold + 0.20, n);
-    if (density <= 0.0) return vec4(0.0);
+vec3 cloudLighting(float lightT, float heightFrac, float phase, vec3 lightCol, vec3 ambientCol) {
+    vec3 col = ambientCol * (0.85 + 0.9 * heightFrac) + lightCol * lightT * phase * 0.85;
+    // a little darker at night so the sky (and aurora) stays the star
+    float nightDim = mix(0.7, 1.0, smoothstep(0.05, 0.4, dot(ambientCol, vec3(0.333))));
+    return col * (1.0 - rainStrength * 0.55) * nightDim;
+}
 
-    // Cheap self shadowing: sample towards the sun.
-    vec2 toSun = normalize(sunDir.xz + vec2(1e-5)) * 0.10;
-    float n2 = cloudFbm(p + toSun, 3);
-    float shade = exp(-max(n2 - threshold, 0.0) * 7.0);
+// Flat layer: cheap, used on weak phones and inside reflections.
+vec4 getCloudsFlat(vec3 dir, vec3 sunDir, vec3 lightCol, vec3 ambientCol) {
+    float base = CLOUD_HEIGHT + 40.0 - cameraPosition.y;
+    if (dir.y < 0.015 || base <= 0.0) return vec4(0.0);
+    float t = base / dir.y;
+    if (t > 6000.0) return vec4(0.0);
+    vec2 wxz = dir.xz * t + cameraPosition.xz;
+    float s = cloudShape(wxz, 3);
+    if (s <= 0.0) return vec4(0.0);
 
+    vec2 toSun = normalize(sunDir.xz + vec2(1e-5)) * 40.0;
+    float sL = cloudShape(wxz + toSun, 2);
+    float lightT = exp(-max(sL, s) * 2.2);
     float cosS = saturate(dot(dir, sunDir));
-    float phase = 0.7 + pow(cosS, 6.0) * 1.6;
-    vec3 col = ambientCol * 1.35 + lightCol * (0.18 + 0.55 * shade) * phase;
-    col = mix(col, vec3(luma(col)) * 0.7, rainStrength * 0.6);
+    float phase = 0.75 + pow(cosS, 6.0) * 1.5;
+    vec3 col = cloudLighting(lightT, 0.5, phase, lightCol, ambientCol);
 
-    float fade = smoothstep(0.02, 0.22, dir.y);
-    float alpha = density * fade * 0.92;
+    float alpha = smoothstep(0.0, 0.45, s) * 0.95 * (1.0 - smoothstep(3000.0, 6000.0, t));
     return vec4(col * alpha, alpha);
+}
+
+// Volumetric layer: a short ray march through a cloud slab with domed tops,
+// flat soft bottoms, self shadowing and a bright silver lining towards the sun.
+vec4 getCloudsVolumetric(vec3 dir, vec3 sunDir, vec3 lightCol, vec3 ambientCol, float dither) {
+    const float thick = 110.0;
+    float base = CLOUD_HEIGHT - cameraPosition.y;
+    float top = base + thick;
+    if (abs(dir.y) < 0.0005) return vec4(0.0);
+    float tb = base / dir.y;
+    float tt = top / dir.y;
+    float t0 = max(min(tb, tt), 0.0);
+    float t1 = max(tb, tt);
+    if (t1 <= 0.0 || t0 > 6000.0) return vec4(0.0);
+    t1 = min(t1, t0 + 600.0);
+
+    // more steps for long, grazing rays near the horizon; gentle jitter keeps the grain low
+    int steps = int(float(CLOUD_STEPS) * (1.0 + (1.0 - saturate(abs(dir.y) * 3.0)) * 0.75));
+    float stepLen = (t1 - t0) / float(steps);
+    float t = t0 + stepLen * (0.5 + (dither - 0.5) * 0.55);
+    float cosS = dot(dir, sunDir);
+    float phase = 0.7 + 1.5 * pow(saturate(cosS), 6.0) + 0.2 * pow(saturate(-cosS), 2.0);
+    vec2 toSun = normalize(sunDir.xz + vec2(1e-5)) * 45.0 * (1.0 - abs(sunDir.y) * 0.7);
+    float sunHigh = saturate(sunDir.y);
+
+    float T = 1.0;
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < 28; i++) {
+        if (i >= steps) break;
+        vec3 p = dir * t;
+        float hf = (p.y - base) / thick;
+        vec2 wxz = p.xz + cameraPosition.xz;
+        float s = cloudShape(wxz, 3);
+        float dens = 0.0;
+        float inside = s * 1.2 - hf;
+        if (inside > -0.1) {
+            float tt = frameTimeCounter * CLOUD_SPEED * 0.02;
+            float detail = noise2D(wxz * 0.032 + vec2(hf * 2.7 + tt, -hf * 1.9)) * 0.65
+                         + noise2D(wxz * 0.085 + vec2(-hf * 4.1, hf * 3.3)) * 0.35;
+            inside -= detail * (0.22 + 0.45 * hf);
+            dens = smoothstep(0.0, 0.3, inside) * smoothstep(0.0, 0.1, hf);
+        }
+        if (dens > 0.001) {
+            float sL = cloudShape(wxz + toSun, 2);
+            float occl = max(inside, 0.0) * sunHigh + max(sL * 1.15 - hf, 0.0) * (1.0 - sunHigh * 0.6);
+            float lightT = exp(-occl * 3.5) + (1.0 - dens) * pow(saturate(cosS), 4.0) * 0.6;
+            vec3 col = cloudLighting(lightT, saturate(hf), phase, lightCol, ambientCol);
+            float a = 1.0 - exp(-dens * stepLen * 0.05);
+            acc += T * a * col;
+            T *= 1.0 - a;
+            if (T < 0.03) break;
+        }
+        t += stepLen;
+    }
+    float fade = 1.0 - smoothstep(2500.0, 6000.0, t0);
+    float alpha = (1.0 - T) * fade;
+    return vec4(acc * fade, alpha);
+}
+
+vec4 getClouds(vec3 dir, vec3 sunDir, vec3 lightCol, vec3 ambientCol) {
+    return getCloudsFlat(dir, sunDir, lightCol, ambientCol);
+}
+
+// Northern lights: layered, slowly drifting curtains, green at the bottom fading to purple.
+vec3 getAurora(vec3 dir, float amount, float dither) {
+    if (amount < 0.005 || dir.y <= 0.0) return vec3(0.0);
+    float t = frameTimeCounter * 0.025;
+    vec3 acc = vec3(0.0);
+    const int layers = 10;
+    for (int i = 0; i < layers; i++) {
+        float fi = (float(i) + dither) / float(layers);
+        vec2 p = dir.xz / (dir.y + 0.12) * (1.0 + fi * 0.32) * 1.6 + cameraPosition.xz * 0.0004;
+        float warp = noise2D(p * 0.22 + vec2(t, -t * 0.6)) * 5.0 + noise2D(p * 0.7 - vec2(t * 1.6)) * 1.4;
+        float stripe = abs(sin(p.x * 1.5 + p.y * 0.55 + warp));
+        float ribbon = pow(1.0 - stripe, 9.0) * 1.6;
+        // vertical rays running along each curtain
+        float rays = noise2D(vec2(p.x * 3.5 - p.y * 1.4, t * 3.0)) ;
+        float flicker = 0.35 + 0.65 * rays * rays;
+        vec3 c = mix(vec3(0.12, 1.0, 0.48), vec3(0.62, 0.28, 1.0), fi * fi);
+        acc += c * ribbon * flicker * (1.0 - fi);
+    }
+    acc /= float(layers);
+    float fade = smoothstep(0.0, 0.18, dir.y);
+    return acc * fade * amount * 1.6;
+}
+
+// Primary rainbow (about 42 degrees around the point opposite the sun) and a faint secondary bow.
+vec3 rainbowSpectrum(float x) {
+    // x: 0 = violet (inner edge) .. 1 = red (outer edge)
+    vec3 c = vec3(
+        smoothstep(0.35, 0.8, x) + smoothstep(0.15, 0.0, x) * 0.35,
+        smoothstep(0.15, 0.45, x) * (1.0 - smoothstep(0.6, 0.95, x)),
+        1.0 - smoothstep(0.15, 0.5, x));
+    float envelope = smoothstep(-0.12, 0.08, x) * (1.0 - smoothstep(0.92, 1.12, x));
+    return c * envelope;
+}
+
+vec3 getRainbow(vec3 dir, vec3 sunDir, float amount) {
+    if (amount < 0.005 || dir.y <= 0.0) return vec3(0.0);
+    float ang = acos(clamp(dot(dir, -sunDir), -1.0, 1.0)) * (180.0 / PI);
+    vec3 bow = rainbowSpectrum((ang - 40.3) / 2.4);
+    bow += rainbowSpectrum((53.8 - ang) / 3.2) * 0.3;
+    float sunVis = smoothstep(-0.02, 0.08, sunDir.y);
+    return bow * amount * sunVis * smoothstep(0.0, 0.06, dir.y) * 0.32;
 }
