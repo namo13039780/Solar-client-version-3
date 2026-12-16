@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(ItemInHandRenderer.class)
+@Mixin(value = ItemInHandRenderer.class, priority = 500)
 public abstract class ItemInHandRendererMixin {
     /** While the phone is out, whatever is in the left hand is not drawn (it stays in your inventory). */
     @Inject(method = "renderArmWithItem", at = @At("HEAD"), cancellable = true)
@@ -34,10 +34,4 @@ public abstract class ItemInHandRendererMixin {
         if (arm == HumanoidArm.LEFT && Phone.I.visible() && !PhoneRenderer.drawingOwnArm) ci.cancel();
     }
 
-    /** Draws the phone in the left hand, together with the other hand items. */
-    @Inject(method = "renderHandsWithItems",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;getFeatureRenderDispatcher()Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;"))
-    private void pocketphone$drawPhone(float tickProgress, PoseStack matrices, SubmitNodeCollector queue, LocalPlayer player, int light, CallbackInfo ci) {
-        PhoneRenderer.render(matrices, queue, light, tickProgress, true);
-    }
 }

@@ -48,31 +48,8 @@ public final class PhoneAutoTest {
             case "solo" -> solo(mc, p);
             case "alice" -> alice(mc, p);
             case "bob" -> bob(mc, p);
-            case "arm" -> arm(mc, p);
             default -> { }
         }
-    }
-
-    private static final float[][] ARMS = {
-            {-0.12f, -0.30f, -0.04f, -55}, {-0.14f, -0.26f, 0.02f, -40}, {-0.10f, -0.34f, 0.04f, -30}, {-0.16f, -0.22f, -0.06f, -60},
-            {-0.08f, -0.28f, 0.06f, -20}, {-0.20f, -0.30f, 0.00f, -45}, {-0.12f, -0.38f, 0.08f, -50}, {-0.18f, -0.18f, -0.02f, -35}};
-
-    private static void arm(Minecraft mc, Phone p) {
-        if (t == 20) cmd(mc, "item replace entity @s weapon.offhand with minecraft:torch");
-        if (t == 40) {
-            p.takeOut();
-            p.unfocus();
-        }
-        int i = (t - 70) / 20;
-        if (t >= 70 && i < ARMS.length && (t - 70) % 20 == 0) {
-            float[] a = ARMS[i];
-            dev.pocketphone.render.PhoneRenderer.armX = a[0];
-            dev.pocketphone.render.PhoneRenderer.armY = a[1];
-            dev.pocketphone.render.PhoneRenderer.armZ = a[2];
-            dev.pocketphone.render.PhoneRenderer.armYaw = a[3];
-        }
-        if (t >= 70 && i < ARMS.length && (t - 70) % 20 == 15) shot(mc, "arm" + i);
-        if (t == 70 + ARMS.length * 20 + 10) mc.stop();
     }
 
     private static void cmd(Minecraft mc, String c) {

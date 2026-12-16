@@ -36,11 +36,11 @@ public abstract class GameRendererMixin {
                 ((GameRendererAccessor) self).pocketphone$fogRenderer().getBuffer(FogRenderer.FogMode.NONE));
     }
 
-    /** In third person there is no first-person hand, but the phone screen should still be usable. */
+    /** Draws the phone once per frame after the hands (works with mods that draw the hands again, e.g. Punchy). */
     @Inject(method = "renderItemInHand", at = @At("TAIL"), require = 0)
     private void pocketphone$otherViews(CameraRenderState cameraState, float partialTick, Matrix4fc modelView, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || cameraState.isPanoramicMode || mc.options.getCameraType().isFirstPerson() || !Phone.I.visible()) return;
+        if (mc.player == null || cameraState.isPanoramicMode || !Phone.I.visible()) return;
         if (cameraState.entityRenderState.isSleeping || mc.options.hideGui || mc.gameMode == null
                 || mc.gameMode.getPlayerMode() == GameType.SPECTATOR) return;
         GameRenderer self = (GameRenderer) (Object) this;
@@ -50,6 +50,13 @@ public abstract class GameRendererMixin {
         mv.pushMatrix().mul(modelView);
         try {
             if (mc.options.bobView().get()) ((GameRendererAccessor) self).pocketphone$bobView(cameraState, ps);
+            if (mc.options.getCameraType().isFirstPerson()) {
+                // the same gentle lag behind the camera that hand items have
+                float xBob = net.minecraft.util.Mth.lerp(partialTick, mc.player.xBobO, mc.player.xBob);
+                float yBob = net.minecraft.util.Mth.lerp(partialTick, mc.player.yBobO, mc.player.yBob);
+                ps.mulPose(com.mojang.math.Axis.XP.rotationDegrees((mc.player.getViewXRot(partialTick) - xBob) * 0.1F));
+                ps.mulPose(com.mojang.math.Axis.YP.rotationDegrees((mc.player.getViewYRot(partialTick) - yBob) * 0.1F));
+            }
             int light = mc.getEntityRenderDispatcher().getPackedLightCoords(mc.player, partialTick);
             PhoneRenderer.render(ps, self.getSubmitNodeStorage(), light, partialTick);
             self.getFeatureRenderDispatcher().renderAllFeatures();

@@ -16,6 +16,7 @@ import com.mojang.math.Axis;
 
 /** Third person (F5): a small phone in the player's left hand. */
 public class PhoneRenderLayer extends RenderLayer<AvatarRenderState, PlayerModel> {
+    public static final RenderStateDataKey<Boolean> HIDE_LEFT_ARM = RenderStateDataKey.create(() -> "pocketphone:hide_left_arm");
     public static final RenderStateDataKey<Boolean> HAS_PHONE = RenderStateDataKey.create(() -> "pocketphone:has_phone");
     private static final RenderType LAYER = RenderType.create("pocketphone_body",
             RenderSetup.builder(RenderPipelines.TEXT_BACKGROUND).useLightmap().createRenderSetup());

@@ -25,13 +25,8 @@ public final class PhoneRenderer {
     private static long lastFrameNanos;
 
     /** First-person: called while the hands are drawn (matrices already include bobbing / sway). */
-    /** True while we draw our own left arm, so the arm blockers let it through. */
+    /** Kept for the arm blockers (we no longer draw an arm ourselves). */
     public static boolean drawingOwnArm;
-    // where the left hand grips the phone, in the phone's frame (blocks, +z towards you)
-    public static float armX = Float.parseFloat(System.getProperty("pocketphone.armx", "-0.14"));
-    public static float armY = Float.parseFloat(System.getProperty("pocketphone.army", "-0.26"));
-    public static float armZ = Float.parseFloat(System.getProperty("pocketphone.armz", "0.02"));
-    public static float armYaw = Float.parseFloat(System.getProperty("pocketphone.armyaw", "-40"));
 
     public static void render(PoseStack ms, SubmitNodeCollector queue, int light, float tick) {
         render(ms, queue, light, tick, false);
@@ -64,7 +59,6 @@ public final class PhoneRenderer {
         ms.mulPose(Axis.YP.rotationDegrees(ry));
         ms.mulPose(Axis.XP.rotationDegrees(rx));
         ms.mulPose(Axis.ZP.rotationDegrees(rz));
-        if (withArm && !mc.player.isInvisible()) drawArm(ms, queue, light);
         // phone pixel space: origin = screen top-left, y down, z towards you
         ms.translate(-W / 2f * u, H / 2f * u, 0f);
         ms.scale(u, -u, u);
@@ -84,28 +78,6 @@ public final class PhoneRenderer {
         PhoneUi.draw(g, ph, tick);
         g.flush();
         ms.popPose();
-    }
-
-    /** The player's own left arm reaching up to hold the phone (vanilla first-person arm model). */
-    private static void drawArm(PoseStack ms, SubmitNodeCollector queue, int light) {
-        Minecraft mc = Minecraft.getInstance();
-        ms.pushPose();
-        drawingOwnArm = true;
-        try {
-            ms.translate(armX, armY, armZ);
-            ms.mulPose(Axis.YP.rotationDegrees(armYaw));
-            ms.translate(1.0F, 3.6F, 3.5F);
-            ms.mulPose(Axis.ZP.rotationDegrees(-120.0F));
-            ms.mulPose(Axis.XP.rotationDegrees(200.0F));
-            ms.mulPose(Axis.YP.rotationDegrees(135.0F));
-            ms.translate(-5.6F, 0.0F, 0.0F);
-            var renderer = mc.getEntityRenderDispatcher().getPlayerRenderer(mc.player);
-            renderer.renderLeftHand(ms, queue, light, mc.player.getSkin().body().texturePath(),
-                    mc.player.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.LEFT_SLEEVE));
-        } finally {
-            drawingOwnArm = false;
-            ms.popPose();
-        }
     }
 
     private static float handFov(float tick) {
