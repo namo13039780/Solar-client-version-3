@@ -27,10 +27,17 @@ public abstract class ItemInHandRendererMixin {
         if (arm == HumanoidArm.LEFT) ci.cancel();
     }
 
+    /** Other mods (e.g. Punchy) that draw a bare left arm: hidden while the phone is out (we draw our own). */
+    @Inject(method = "renderPlayerArm", at = @At("HEAD"), cancellable = true, require = 0)
+    private void pocketphone$hideOtherLeftArm(PoseStack poseStack, SubmitNodeCollector collector, int light, float inverseArmHeight,
+                                              float attackValue, HumanoidArm arm, CallbackInfo ci) {
+        if (arm == HumanoidArm.LEFT && Phone.I.visible() && !PhoneRenderer.drawingOwnArm) ci.cancel();
+    }
+
     /** Draws the phone in the left hand, together with the other hand items. */
     @Inject(method = "renderHandsWithItems",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;getFeatureRenderDispatcher()Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;"))
     private void pocketphone$drawPhone(float tickProgress, PoseStack matrices, SubmitNodeCollector queue, LocalPlayer player, int light, CallbackInfo ci) {
-        PhoneRenderer.render(matrices, queue, light, tickProgress);
+        PhoneRenderer.render(matrices, queue, light, tickProgress, true);
     }
 }

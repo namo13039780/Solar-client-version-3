@@ -2,11 +2,6 @@ package dev.pocketphone.media;
 
 import dev.pocketphone.PocketPhone;
 
-import javax.sound.sampled.AudioFormat;
-import javax.sound.sampled.AudioSystem;
-import javax.sound.sampled.DataLine;
-import javax.sound.sampled.SourceDataLine;
-import javax.sound.sampled.TargetDataLine;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.LinkedBlockingDeque;
 import java.util.concurrent.TimeUnit;
@@ -43,10 +38,10 @@ public final class Voice {
         IN.clear();
         micError = null;
         speakerError = null;
-        capThread = new Thread(Voice::captureLoop, "PocketPhone-Mic");
+        capThread = new Thread(Voice::captureEntry, "PocketPhone-Mic");
         capThread.setDaemon(true);
         capThread.start();
-        playThread = new Thread(Voice::playLoop, "PocketPhone-Speaker");
+        playThread = new Thread(Voice::playEntry, "PocketPhone-Speaker");
         playThread.setDaemon(true);
         playThread.start();
     }
@@ -82,19 +77,7 @@ public final class Voice {
 
     // ------------------------------------------------------------------ microphone
 
-    private static TargetDataLine openMic() {
-        for (int r : RATES) {
-            AudioFormat f = new AudioFormat(r, 16, 1, true, false);
-            try {
-                DataLine.Info info = new DataLine.Info(TargetDataLine.class, f);
-                if (!AudioSystem.isLineSupported(info)) continue;
-                TargetDataLine line = (TargetDataLine) AudioSystem.getLine(info);
-                line.open(f, r / 1000 * 2 * 200);
-                return line;
-            } catch (Throwable ignored) { }
-        }
-        return null;
-    }
+
 
     /** Developer test only (-Dpocketphone.fakemic): a 440 Hz tone instead of a real microphone. */
     private static void fakeMic() {
@@ -125,141 +108,311 @@ public final class Voice {
         }
     }
 
-    private static void captureLoop() {
+
+
+    // ------------------------------------------------------------------ speaker
+
+
+
+
+
+    /** Java Sound (PC). Kept in its own class so Android, where it may not exist, never loads it. */
+    static final class JS {
+        // fully qualified javax.sound names below on purpose
+    private static javax.sound.sampled.TargetDataLine openMic() {
+            for (int r : RATES) {
+                javax.sound.sampled.AudioFormat f = new javax.sound.sampled.AudioFormat(r, 16, 1, true, false);
+                try {
+                    javax.sound.sampled.DataLine.Info info = new javax.sound.sampled.DataLine.Info(javax.sound.sampled.TargetDataLine.class, f);
+                    if (!javax.sound.sampled.AudioSystem.isLineSupported(info)) continue;
+                    javax.sound.sampled.TargetDataLine line = (javax.sound.sampled.TargetDataLine) javax.sound.sampled.AudioSystem.getLine(info);
+                    line.open(f, r / 1000 * 2 * 200);
+                    return line;
+                } catch (Throwable ignored) { }
+            }
+            return null;
+        }
+
+    static void captureLoop() {
+            javax.sound.sampled.TargetDataLine line = null;
+            try {
+                line = openMic();
+                if (line == null) {
+                    if (!captureLoopAL()) micError = "No microphone found (allow mic permission for your launcher)";
+                    return;
+                }
+                line.start();
+                int rate = (int) line.getFormat().getSampleRate();
+                Resampler rs = new Resampler(rate, RATE);
+                byte[] raw = new byte[rate / 50 * 2];            // 20 ms
+                short[] in = new short[raw.length / 2];
+                short[] frame = new short[FRAME];
+                int fill = 0;
+                int hangover = 0;
+                while (running) {
+                    int n = line.read(raw, 0, raw.length);
+                    if (n <= 0) continue;
+                    int samples = n / 2;
+                    for (int i = 0; i < samples; i++) in[i] = (short) ((raw[i * 2] & 0xFF) | (raw[i * 2 + 1] << 8));
+                    short[] out = rs.process(in, samples);
+                    for (short s : out) {
+                        frame[fill++] = s;
+                        if (fill == FRAME) {
+                            fill = 0;
+                            double sum = 0;
+                            float g = micGain;
+                            for (int i = 0; i < FRAME; i++) {
+                                int v = Math.round(frame[i] * g);
+                                v = Math.max(-32768, Math.min(32767, v));
+                                frame[i] = (short) v;
+                                sum += (double) v * v;
+                            }
+                            double rms = Math.sqrt(sum / FRAME) / 32768.0;
+                            micLevel = (float) Math.min(1.0, rms * 6.0);
+                            // simple noise gate: don't send silence (saves bandwidth), keep 0.4 s after speech
+                            if (rms > 0.006) hangover = 10;
+                            if (micOn && hangover > 0) {
+                                hangover--;
+                                byte[] enc = Adpcm.encode(frame, FRAME);
+                                byte[] pkt = new byte[enc.length + 2];
+                                pkt[0] = (byte) seq;
+                                pkt[1] = (byte) (seq >> 8);
+                                seq++;
+                                System.arraycopy(enc, 0, pkt, 2, enc.length);
+                                OUT.add(pkt);
+                                framesSent++;
+                                while (OUT.size() > 12) OUT.poll();
+                            }
+                            if (!micOn) micLevel = 0;
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                micError = "Microphone error";
+                PocketPhone.LOGGER.warn("Phone microphone failed", t);
+            } finally {
+                if (line != null) {
+                    try {
+                        line.stop();
+                        line.close();
+                    } catch (Throwable ignored) { }
+                }
+            }
+        }
+
+    private static javax.sound.sampled.SourceDataLine openSpeaker() {
+            for (int r : RATES) {
+                javax.sound.sampled.AudioFormat f = new javax.sound.sampled.AudioFormat(r, 16, 1, true, false);
+                try {
+                    javax.sound.sampled.DataLine.Info info = new javax.sound.sampled.DataLine.Info(javax.sound.sampled.SourceDataLine.class, f);
+                    if (!javax.sound.sampled.AudioSystem.isLineSupported(info)) continue;
+                    javax.sound.sampled.SourceDataLine line = (javax.sound.sampled.SourceDataLine) javax.sound.sampled.AudioSystem.getLine(info);
+                    line.open(f, r / 1000 * 2 * 160);
+                    return line;
+                } catch (Throwable ignored) { }
+            }
+            return null;
+        }
+
+    static void playLoop() {
+            javax.sound.sampled.SourceDataLine line = null;
+            try {
+                line = openSpeaker();
+                if (line == null) {
+                    if (!playLoopAL()) speakerError = "No speaker found";
+                    return;
+                }
+                line.start();
+                int rate = (int) line.getFormat().getSampleRate();
+                Resampler rs = new Resampler(RATE, rate);
+                while (running) {
+                    short[] f = IN.pollFirst(60, TimeUnit.MILLISECONDS);
+                    if (f == null) {
+                        remoteLevel *= 0.6f;
+                        continue;
+                    }
+                    float vol = volume;
+                    double sum = 0;
+                    short[] scaled = new short[f.length];
+                    for (int i = 0; i < f.length; i++) {
+                        int v = Math.round(f[i] * vol);
+                        v = Math.max(-32768, Math.min(32767, v));
+                        scaled[i] = (short) v;
+                        sum += (double) f[i] * f[i];
+                    }
+                    remoteLevel = (float) Math.min(1.0, Math.sqrt(sum / Math.max(1, f.length)) / 32768.0 * 6.0);
+                    short[] out = rs.process(scaled, scaled.length);
+                    byte[] bytes = new byte[out.length * 2];
+                    for (int i = 0; i < out.length; i++) {
+                        bytes[i * 2] = (byte) out[i];
+                        bytes[i * 2 + 1] = (byte) (out[i] >> 8);
+                    }
+                    line.write(bytes, 0, bytes.length);
+                }
+            } catch (InterruptedException ignored) {
+            } catch (Throwable t) {
+                speakerError = "Speaker error";
+                PocketPhone.LOGGER.warn("Phone speaker failed", t);
+            } finally {
+                if (line != null) {
+                    try {
+                        line.stop();
+                        line.flush();
+                        line.close();
+                    } catch (Throwable ignored) { }
+                }
+            }
+        }
+    }
+
+    private static void captureEntry() {
         if (System.getProperty("pocketphone.fakemic") != null) {
             fakeMic();
             return;
         }
-        TargetDataLine line = null;
+        if (ANDROID && captureLoopAL()) return;
         try {
-            line = openMic();
-            if (line == null) {
-                micError = "No microphone found";
-                return;
-            }
-            line.start();
-            int rate = (int) line.getFormat().getSampleRate();
-            Resampler rs = new Resampler(rate, RATE);
-            byte[] raw = new byte[rate / 50 * 2];            // 20 ms
-            short[] in = new short[raw.length / 2];
-            short[] frame = new short[FRAME];
-            int fill = 0;
-            int hangover = 0;
+            JS.captureLoop();
+        } catch (Throwable t) {
+            if (!captureLoopAL()) micError = "No microphone (allow mic permission for your launcher)";
+        }
+    }
+
+    private static void playEntry() {
+        if (ANDROID && playLoopAL()) return;
+        try {
+            JS.playLoop();
+        } catch (Throwable t) {
+            if (!playLoopAL()) speakerError = "No speaker found";
+        }
+    }
+
+    // ------------------------------------------------------------------ OpenAL (Android launchers e.g. Zalith, and fallback)
+
+    /** Android Java (Zalith Launcher, Pojav...) has no Java Sound devices: use the game's OpenAL instead. */
+    static final boolean ANDROID = new java.io.File("/system/build.prop").exists() || System.getenv("ANDROID_ROOT") != null
+            || System.getenv("POJAV_NATIVEDIR") != null;
+
+    /** Microphone through OpenAL capture. Returns false if no capture device could be opened. */
+    private static boolean captureLoopAL() {
+        long dev;
+        try {
+            dev = org.lwjgl.openal.ALC11.alcCaptureOpenDevice((java.nio.ByteBuffer) null, RATE, org.lwjgl.openal.AL10.AL_FORMAT_MONO16, RATE);
+        } catch (Throwable t) {
+            PocketPhone.LOGGER.warn("OpenAL microphone unavailable", t);
+            return false;
+        }
+        if (dev == 0L) return false;
+        PocketPhone.LOGGER.info("Phone microphone: OpenAL capture");
+        micError = null;
+        java.nio.ShortBuffer buf = org.lwjgl.system.MemoryUtil.memAllocShort(FRAME);
+        short[] frame = new short[FRAME];
+        int hangover = 0;
+        try {
+            org.lwjgl.openal.ALC11.alcCaptureStart(dev);
             while (running) {
-                int n = line.read(raw, 0, raw.length);
-                if (n <= 0) continue;
-                int samples = n / 2;
-                for (int i = 0; i < samples; i++) in[i] = (short) ((raw[i * 2] & 0xFF) | (raw[i * 2 + 1] << 8));
-                short[] out = rs.process(in, samples);
-                for (short s : out) {
-                    frame[fill++] = s;
-                    if (fill == FRAME) {
-                        fill = 0;
-                        double sum = 0;
-                        float g = micGain;
-                        for (int i = 0; i < FRAME; i++) {
-                            int v = Math.round(frame[i] * g);
-                            v = Math.max(-32768, Math.min(32767, v));
-                            frame[i] = (short) v;
-                            sum += (double) v * v;
-                        }
-                        double rms = Math.sqrt(sum / FRAME) / 32768.0;
-                        micLevel = (float) Math.min(1.0, rms * 6.0);
-                        // simple noise gate: don't send silence (saves bandwidth), keep 0.4 s after speech
-                        if (rms > 0.006) hangover = 10;
-                        if (micOn && hangover > 0) {
-                            hangover--;
-                            byte[] enc = Adpcm.encode(frame, FRAME);
-                            byte[] pkt = new byte[enc.length + 2];
-                            pkt[0] = (byte) seq;
-                            pkt[1] = (byte) (seq >> 8);
-                            seq++;
-                            System.arraycopy(enc, 0, pkt, 2, enc.length);
-                            OUT.add(pkt);
-                            framesSent++;
-                            while (OUT.size() > 12) OUT.poll();
-                        }
-                        if (!micOn) micLevel = 0;
-                    }
+                int avail = org.lwjgl.openal.ALC10.alcGetInteger(dev, org.lwjgl.openal.ALC11.ALC_CAPTURE_SAMPLES);
+                if (avail < FRAME) {
+                    Thread.sleep(8);
+                    continue;
+                }
+                buf.clear();
+                org.lwjgl.openal.ALC11.alcCaptureSamples(dev, buf, FRAME);
+                double sum = 0;
+                float g = micGain;
+                for (int i = 0; i < FRAME; i++) {
+                    int v = Math.max(-32768, Math.min(32767, Math.round(buf.get(i) * g)));
+                    frame[i] = (short) v;
+                    sum += (double) v * v;
+                }
+                double rms = Math.sqrt(sum / FRAME) / 32768.0;
+                micLevel = micOn ? (float) Math.min(1.0, rms * 6.0) : 0;
+                if (rms > 0.006) hangover = 10;
+                if (micOn && hangover > 0) {
+                    hangover--;
+                    byte[] enc = Adpcm.encode(frame, FRAME);
+                    byte[] pkt = new byte[enc.length + 2];
+                    pkt[0] = (byte) seq;
+                    pkt[1] = (byte) (seq >> 8);
+                    seq++;
+                    System.arraycopy(enc, 0, pkt, 2, enc.length);
+                    OUT.add(pkt);
+                    framesSent++;
+                    while (OUT.size() > 12) OUT.poll();
                 }
             }
+        } catch (InterruptedException ignored) {
         } catch (Throwable t) {
             micError = "Microphone error";
-            PocketPhone.LOGGER.warn("Phone microphone failed", t);
+            PocketPhone.LOGGER.warn("OpenAL microphone failed", t);
         } finally {
-            if (line != null) {
-                try {
-                    line.stop();
-                    line.close();
-                } catch (Throwable ignored) { }
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------ speaker
-
-    private static SourceDataLine openSpeaker() {
-        for (int r : RATES) {
-            AudioFormat f = new AudioFormat(r, 16, 1, true, false);
             try {
-                DataLine.Info info = new DataLine.Info(SourceDataLine.class, f);
-                if (!AudioSystem.isLineSupported(info)) continue;
-                SourceDataLine line = (SourceDataLine) AudioSystem.getLine(info);
-                line.open(f, r / 1000 * 2 * 160);
-                return line;
+                org.lwjgl.openal.ALC11.alcCaptureStop(dev);
+                org.lwjgl.openal.ALC11.alcCaptureCloseDevice(dev);
             } catch (Throwable ignored) { }
+            org.lwjgl.system.MemoryUtil.memFree(buf);
         }
-        return null;
+        return true;
     }
 
-    private static void playLoop() {
-        SourceDataLine line = null;
+    /** Speaker through the game's own OpenAL device (a streaming sound source). */
+    private static boolean playLoopAL() {
+        int src;
+        int[] bufs = new int[6];
         try {
-            line = openSpeaker();
-            if (line == null) {
-                speakerError = "No speaker found";
-                return;
-            }
-            line.start();
-            int rate = (int) line.getFormat().getSampleRate();
-            Resampler rs = new Resampler(RATE, rate);
+            if (org.lwjgl.openal.ALC10.alcGetCurrentContext() == 0L) return false;
+            src = org.lwjgl.openal.AL10.alGenSources();
+            org.lwjgl.openal.AL10.alGenBuffers(bufs);
+            org.lwjgl.openal.AL10.alSourcei(src, org.lwjgl.openal.AL10.AL_SOURCE_RELATIVE, org.lwjgl.openal.AL10.AL_TRUE);
+            org.lwjgl.openal.AL10.alSource3f(src, org.lwjgl.openal.AL10.AL_POSITION, 0f, 0f, 0f);
+        } catch (Throwable t) {
+            PocketPhone.LOGGER.warn("OpenAL speaker unavailable", t);
+            return false;
+        }
+        PocketPhone.LOGGER.info("Phone speaker: OpenAL");
+        speakerError = null;
+        java.util.ArrayDeque<Integer> free = new java.util.ArrayDeque<>();
+        for (int b : bufs) free.add(b);
+        java.nio.ShortBuffer data = org.lwjgl.system.MemoryUtil.memAllocShort(FRAME * 2);
+        try {
             while (running) {
-                short[] f = IN.pollFirst(60, TimeUnit.MILLISECONDS);
+                int done = org.lwjgl.openal.AL10.alGetSourcei(src, org.lwjgl.openal.AL10.AL_BUFFERS_PROCESSED);
+                while (done-- > 0) free.add(org.lwjgl.openal.AL10.alSourceUnqueueBuffers(src));
+                short[] f = IN.pollFirst(30, TimeUnit.MILLISECONDS);
                 if (f == null) {
                     remoteLevel *= 0.6f;
                     continue;
                 }
-                float vol = volume;
+                if (free.isEmpty()) continue;   // too much queued: drop this frame to keep the delay short
                 double sum = 0;
-                short[] scaled = new short[f.length];
-                for (int i = 0; i < f.length; i++) {
-                    int v = Math.round(f[i] * vol);
-                    v = Math.max(-32768, Math.min(32767, v));
-                    scaled[i] = (short) v;
-                    sum += (double) f[i] * f[i];
-                }
+                for (short v : f) sum += (double) v * v;
                 remoteLevel = (float) Math.min(1.0, Math.sqrt(sum / Math.max(1, f.length)) / 32768.0 * 6.0);
-                short[] out = rs.process(scaled, scaled.length);
-                byte[] bytes = new byte[out.length * 2];
-                for (int i = 0; i < out.length; i++) {
-                    bytes[i * 2] = (byte) out[i];
-                    bytes[i * 2 + 1] = (byte) (out[i] >> 8);
+                data.clear();
+                data.put(f, 0, Math.min(f.length, data.capacity())).flip();
+                int b = free.poll();
+                org.lwjgl.openal.AL10.alBufferData(b, org.lwjgl.openal.AL10.AL_FORMAT_MONO16, data, RATE);
+                org.lwjgl.openal.AL10.alSourceQueueBuffers(src, b);
+                org.lwjgl.openal.AL10.alSourcef(src, org.lwjgl.openal.AL10.AL_GAIN, Math.max(0f, Math.min(4f, volume)));
+                if (org.lwjgl.openal.AL10.alGetSourcei(src, org.lwjgl.openal.AL10.AL_SOURCE_STATE) != org.lwjgl.openal.AL10.AL_PLAYING
+                        && org.lwjgl.openal.AL10.alGetSourcei(src, org.lwjgl.openal.AL10.AL_BUFFERS_QUEUED) >= 2) {
+                    org.lwjgl.openal.AL10.alSourcePlay(src);
                 }
-                line.write(bytes, 0, bytes.length);
             }
         } catch (InterruptedException ignored) {
         } catch (Throwable t) {
             speakerError = "Speaker error";
-            PocketPhone.LOGGER.warn("Phone speaker failed", t);
+            PocketPhone.LOGGER.warn("OpenAL speaker failed", t);
         } finally {
-            if (line != null) {
-                try {
-                    line.stop();
-                    line.flush();
-                    line.close();
-                } catch (Throwable ignored) { }
-            }
+            try {
+                org.lwjgl.openal.AL10.alSourceStop(src);
+                int q = org.lwjgl.openal.AL10.alGetSourcei(src, org.lwjgl.openal.AL10.AL_BUFFERS_QUEUED);
+                while (q-- > 0) org.lwjgl.openal.AL10.alSourceUnqueueBuffers(src);
+                org.lwjgl.openal.AL10.alDeleteSources(src);
+                org.lwjgl.openal.AL10.alDeleteBuffers(bufs);
+            } catch (Throwable ignored) { }
+            org.lwjgl.system.MemoryUtil.memFree(data);
         }
+        return true;
     }
 
     /** Linear-interpolation resampler that keeps its position between buffers. */
