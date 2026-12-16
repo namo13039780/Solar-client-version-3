@@ -1,0 +1,65 @@
+// Time-of-day light colours. sunY is the world-space height of the sun direction (-1..1).
+
+float dayFactor(float sunY) {
+    return smoothstep(-0.12, 0.22, sunY);
+}
+
+float sunsetFactor(float sunY) {
+    float x = saturate(1.0 - abs(sunY - 0.04) * 3.4);
+    return x * x * (3.0 - 2.0 * x);
+}
+
+vec3 getLightColor(float sunY) {
+#if defined OVERWORLD
+    float ss = sunsetFactor(sunY);
+    vec3 sunC = mix(vec3(1.0, 0.90, 0.78), vec3(1.0, 0.46, 0.16), ss) * (2.6 * SUN_INTENSITY);
+    vec3 moonC = vec3(0.48, 0.64, 1.0) * (0.11 * MOON_INTENSITY);
+    float sunVis = smoothstep(0.0, 0.12, sunY);
+    float moonVis = smoothstep(0.0, 0.12, -sunY);
+    return (sunC * sunVis + moonC * moonVis) * (1.0 - rainStrength * 0.78);
+#else
+    return vec3(0.0);
+#endif
+}
+
+vec3 getAmbientColor(float sunY) {
+#if defined OVERWORLD
+    float d = dayFactor(sunY);
+    float ss = sunsetFactor(sunY);
+    vec3 dayA = vec3(0.40, 0.56, 1.0) * 0.62;
+    vec3 setA = vec3(0.60, 0.46, 0.52) * 0.38;
+    vec3 nightA = vec3(0.30, 0.40, 0.80) * 0.045;
+    vec3 a = mix(nightA, mix(dayA, setA, ss), d);
+    a = mix(a, vec3(dot(a, vec3(0.333))) * 0.8, rainStrength * 0.65);
+    return a * AMBIENT_INTENSITY;
+#elif defined NETHER
+    return (toLinear(fogColor) * 0.45 + vec3(0.075, 0.045, 0.035)) * AMBIENT_INTENSITY;
+#else
+    return vec3(0.17, 0.14, 0.24) * AMBIENT_INTENSITY;
+#endif
+}
+
+#if BLOCKLIGHT_COLOR == 0
+const vec3 blockLightColor = vec3(1.0, 0.56, 0.26);
+#elif BLOCKLIGHT_COLOR == 1
+const vec3 blockLightColor = vec3(1.0, 0.76, 0.52);
+#else
+const vec3 blockLightColor = vec3(0.80, 0.86, 1.0);
+#endif
+
+#if WATER_STYLE == 1
+const vec3 waterDeepColor = vec3(0.02, 0.16, 0.17);
+const vec3 waterAbsorb = vec3(0.30, 0.055, 0.06);
+#else
+const vec3 waterDeepColor = vec3(0.012, 0.075, 0.13);
+const vec3 waterAbsorb = vec3(0.32, 0.085, 0.05);
+#endif
+
+// Brightness of the sky-light curve: no sky light in Nether/End.
+float skyAmbientFactor(float skyL) {
+#if defined OVERWORLD
+    return skyL * skyL;
+#else
+    return 1.0;
+#endif
+}

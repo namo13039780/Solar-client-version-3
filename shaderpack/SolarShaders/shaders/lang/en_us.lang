@@ -1,0 +1,86 @@
+profile.LOW=Low (weak phones)
+profile.MEDIUM=Medium (recommended for phones)
+profile.HIGH=High
+profile.ULTRA=Ultra
+
+screen.SHADOWS=Shadows
+screen.REFLECTIONS=Reflections (RTX floors)
+screen.WATER=Water
+screen.SKY=Sky, Clouds & Fog
+screen.LIGHTING=Lighting
+screen.PLANTS=Waving Plants
+screen.POST=Colors & Post Effects
+
+option.shadowMapResolution=Shadow Resolution
+option.shadowMapResolution.comment=Higher = sharper shadows, slower.
+option.shadowDistance=Shadow Distance
+option.shadowDistance.comment=How far shadows are drawn. Lower = more FPS.
+option.SHADOW_FILTER=Shadow Softness Filter
+value.SHADOW_FILTER.0=Hard (fastest)
+value.SHADOW_FILTER.1=Soft
+value.SHADOW_FILTER.2=Extra Soft
+option.SHADOW_SOFTNESS=Shadow Blur
+option.COLORED_SHADOWS=Colored Glass Shadows
+option.sunPathRotation=Sun Angle
+option.ambientOcclusionLevel=Corner Darkening (AO)
+
+option.REFLECTIONS=Reflections
+option.FLOOR_REFLECTIONS=Floor Reflections
+option.FLOOR_REFLECTIONS.comment=RTX style mirror floors. Building blocks reflect the world around them.
+value.FLOOR_REFLECTIONS.0=Off
+value.FLOOR_REFLECTIONS.1=Polished & Metal Only
+value.FLOOR_REFLECTIONS.2=All Building Floors (RTX)
+option.REFLECTION_STRENGTH=Reflection Strength
+option.SSR_STEPS=Reflection Quality
+option.SSR_STEPS.comment=Ray steps per pixel. Lower = more FPS.
+option.ROUGH_REFLECTIONS=Blurry Rough Reflections
+option.RAIN_PUDDLES=Rain Puddles
+option.REFLECT_CLOUDS=Clouds in Reflections
+
+option.WATER_STYLE=Water Style
+value.WATER_STYLE.0=Clear Blue
+value.WATER_STYLE.1=Tropical
+value.WATER_STYLE.2=Vanilla
+option.WATER_WAVES=Waves
+option.WAVE_STRENGTH=Wave Height
+option.WATER_SPEED=Wave Speed
+option.WATER_REFRACTION=Refraction
+option.WATER_CLARITY=Water Clarity
+option.WATER_TEXTURE=Water Texture Visibility
+
+option.CLOUDS=Clouds
+option.CLOUD_COVERAGE=Cloud Amount
+option.CLOUD_SPEED=Cloud Speed
+option.ROUND_SUN=Round Sun
+option.STAR_BRIGHTNESS=Star Brightness
+option.GODRAYS=God Rays
+option.GODRAYS_STRENGTH=God Ray Strength
+option.GODRAYS_SAMPLES=God Ray Quality
+option.FOG_DENSITY=Fog Density
+option.BORDER_FOG=Border Fog
+option.BORDER_FOG.comment=Hides the edge of the render distance.
+
+option.SUN_INTENSITY=Sunlight
+option.MOON_INTENSITY=Moonlight
+option.AMBIENT_INTENSITY=Sky Light
+option.BLOCKLIGHT_INTENSITY=Torch Light
+option.BLOCKLIGHT_COLOR=Torch Color
+value.BLOCKLIGHT_COLOR.0=Warm Orange
+value.BLOCKLIGHT_COLOR.1=Soft Yellow
+value.BLOCKLIGHT_COLOR.2=Cool White
+option.EMISSIVE_STRENGTH=Glowing Blocks
+option.MIN_LIGHT=Cave Minimum Light
+option.HANDHELD_LIGHT=Handheld Torch Light
+
+option.WAVING_PLANTS=Waving Grass & Flowers
+option.WAVING_LEAVES=Waving Leaves
+option.WAVING_SPEED=Wind Speed
+
+option.EXPOSURE=Brightness
+option.SATURATION=Saturation
+option.VIBRANCE=Vibrance
+option.CONTRAST=Contrast
+option.BLOOM=Bloom
+option.BLOOM_STRENGTH=Bloom Strength
+option.SHARPEN=Sharpen
+option.VIGNETTE=Vignette

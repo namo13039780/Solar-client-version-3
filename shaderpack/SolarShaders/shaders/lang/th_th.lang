@@ -1,0 +1,86 @@
+profile.LOW=ต่ำ (มือถือสเปคไม่แรง)
+profile.MEDIUM=กลาง (แนะนำสำหรับมือถือ)
+profile.HIGH=สูง
+profile.ULTRA=สูงสุด
+
+screen.SHADOWS=เงา
+screen.REFLECTIONS=การสะท้อน (พื้นแบบ RTX)
+screen.WATER=น้ำ
+screen.SKY=ท้องฟ้า เมฆ และหมอก
+screen.LIGHTING=แสง
+screen.PLANTS=ต้นไม้ไหวตามลม
+screen.POST=สีและเอฟเฟกต์ภาพ
+
+option.shadowMapResolution=ความละเอียดเงา
+option.shadowMapResolution.comment=ยิ่งสูงเงายิ่งคม แต่กินเครื่องขึ้น
+option.shadowDistance=ระยะเงา
+option.shadowDistance.comment=ระยะที่วาดเงา ยิ่งต่ำ FPS ยิ่งสูง
+option.SHADOW_FILTER=ความนุ่มของขอบเงา
+value.SHADOW_FILTER.0=คม (เร็วสุด)
+value.SHADOW_FILTER.1=นุ่ม
+value.SHADOW_FILTER.2=นุ่มมาก
+option.SHADOW_SOFTNESS=ความเบลอของเงา
+option.COLORED_SHADOWS=เงาสีจากกระจกสี
+option.sunPathRotation=มุมดวงอาทิตย์
+option.ambientOcclusionLevel=ความมืดตามมุมบล็อก (AO)
+
+option.REFLECTIONS=การสะท้อน
+option.FLOOR_REFLECTIONS=พื้นสะท้อนแสง
+option.FLOOR_REFLECTIONS.comment=พื้นเงาแบบ RTX เห็นภาพบล็อกสะท้อนบนพื้น
+value.FLOOR_REFLECTIONS.0=ปิด
+value.FLOOR_REFLECTIONS.1=เฉพาะบล็อกขัดเงาและโลหะ
+value.FLOOR_REFLECTIONS.2=พื้นบล็อกก่อสร้างทั้งหมด (RTX)
+option.REFLECTION_STRENGTH=ความแรงการสะท้อน
+option.SSR_STEPS=คุณภาพการสะท้อน
+option.SSR_STEPS.comment=ยิ่งต่ำ FPS ยิ่งสูง
+option.ROUGH_REFLECTIONS=สะท้อนแบบเบลอบนพื้นหยาบ
+option.RAIN_PUDDLES=แอ่งน้ำตอนฝนตก
+option.REFLECT_CLOUDS=เมฆสะท้อนในน้ำ
+
+option.WATER_STYLE=สไตล์น้ำ
+value.WATER_STYLE.0=ฟ้าใส
+value.WATER_STYLE.1=ทะเลเขตร้อน
+value.WATER_STYLE.2=แบบเกมดั้งเดิม
+option.WATER_WAVES=คลื่นน้ำ
+option.WAVE_STRENGTH=ความสูงคลื่น
+option.WATER_SPEED=ความเร็วคลื่น
+option.WATER_REFRACTION=การหักเหของแสงในน้ำ
+option.WATER_CLARITY=ความใสของน้ำ
+option.WATER_TEXTURE=ความชัดของลายน้ำ
+
+option.CLOUDS=เมฆ
+option.CLOUD_COVERAGE=ปริมาณเมฆ
+option.CLOUD_SPEED=ความเร็วเมฆ
+option.ROUND_SUN=ดวงอาทิตย์ทรงกลม
+option.STAR_BRIGHTNESS=ความสว่างของดาว
+option.GODRAYS=ลำแสงพระอาทิตย์ (God Rays)
+option.GODRAYS_STRENGTH=ความแรงลำแสง
+option.GODRAYS_SAMPLES=คุณภาพลำแสง
+option.FOG_DENSITY=ความหนาของหมอก
+option.BORDER_FOG=หมอกขอบระยะมองเห็น
+option.BORDER_FOG.comment=ซ่อนขอบโลกที่ยังโหลดไม่ถึง
+
+option.SUN_INTENSITY=แสงแดด
+option.MOON_INTENSITY=แสงจันทร์
+option.AMBIENT_INTENSITY=แสงท้องฟ้า
+option.BLOCKLIGHT_INTENSITY=แสงคบเพลิง
+option.BLOCKLIGHT_COLOR=สีแสงคบเพลิง
+value.BLOCKLIGHT_COLOR.0=ส้มอุ่น
+value.BLOCKLIGHT_COLOR.1=เหลืองนวล
+value.BLOCKLIGHT_COLOR.2=ขาวเย็น
+option.EMISSIVE_STRENGTH=บล็อกเรืองแสง
+option.MIN_LIGHT=แสงขั้นต่ำในถ้ำ
+option.HANDHELD_LIGHT=ถือคบเพลิงแล้วมีแสง
+
+option.WAVING_PLANTS=หญ้าและดอกไม้ไหว
+option.WAVING_LEAVES=ใบไม้ไหว
+option.WAVING_SPEED=ความแรงลม
+
+option.EXPOSURE=ความสว่าง
+option.SATURATION=ความสดของสี
+option.VIBRANCE=ความสดแบบนุ่ม (Vibrance)
+option.CONTRAST=คอนทราสต์
+option.BLOOM=แสงฟุ้ง (Bloom)
+option.BLOOM_STRENGTH=ความแรงแสงฟุ้ง
+option.SHARPEN=ความคมของภาพ
+option.VIGNETTE=ขอบจอมืด
