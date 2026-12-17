@@ -36,7 +36,9 @@ public final class SwapConfig {
     public boolean swapItems = true;
     public boolean swapArmor = true;
     public boolean swapNames = true;
-    public boolean swapPlaced = false;
+    public boolean swapPlaced = true;
+    /** Config format version (2 = placed blocks on by default). */
+    public int version;
     public boolean keepGlint = true;
     /** false = only my own held/worn items, true = everyone's. */
     public boolean everyone = false;
@@ -80,6 +82,7 @@ public final class SwapConfig {
     public static void load() {
         Path f = file();
         if (!Files.exists(f)) {
+            I.version = 2;
             save();
             return;
         }
@@ -90,6 +93,10 @@ public final class SwapConfig {
                 c.rules.removeIf(rule -> rule == null || rule.from == null || rule.to == null);
                 if (c.apiKey == null) c.apiKey = "";
                 if (c.seen == null) c.seen = new HashMap<>();
+                if (c.version < 2) { // older configs had placed blocks off by default
+                    c.swapPlaced = true;
+                    c.version = 2;
+                }
                 for (Rule rule : c.rules) if (rule.price == null) rule.price = "";
                 I = c;
             }

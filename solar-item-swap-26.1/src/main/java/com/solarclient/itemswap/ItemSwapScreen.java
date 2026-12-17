@@ -365,7 +365,7 @@ public class ItemSwapScreen extends Screen {
         // swap list
         List<SwapConfig.Rule> rules = SwapConfig.I.rules;
         g.text(font, "Swaps (" + rules.size() + ")", x1, y, TEXT, false);
-        String placed = SwapConfig.I.swapPlaced ? "Placed blocks: ON" : "Placed blocks: off (Settings)";
+        String placed = SwapConfig.I.swapPlaced ? "Placed blocks: ON (solid blocks)" : "Placed blocks: off (Settings)";
         g.text(font, placed, x2 - font.width(placed), y, SwapConfig.I.swapPlaced ? GREEN : DIM, false);
         listTop = y + 12;
         listBottom = height - 32;

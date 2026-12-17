@@ -98,9 +98,13 @@ public final class ItemSwap {
         return SwapConfig.I.enabled && !bypass;
     }
 
-    /** null holder = GUI / ground / item frame. */
+    /**
+     * "Only me" skips items held / worn by OTHER players and mobs. Everything else always swaps:
+     * GUI (null), dropped items and item frames (the game passes the item entity / frame as owner).
+     */
     public static boolean allowsHolder(Object holder) {
-        return holder == null || SwapConfig.I.everyone || holder == Minecraft.getInstance().player;
+        if (!(holder instanceof net.minecraft.world.entity.LivingEntity)) return true;
+        return SwapConfig.I.everyone || holder == Minecraft.getInstance().player;
     }
 
     private static ItemStack make(ItemStack s) {
