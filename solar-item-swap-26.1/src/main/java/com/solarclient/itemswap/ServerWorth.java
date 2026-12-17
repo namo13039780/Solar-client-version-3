@@ -65,7 +65,7 @@ public final class ServerWorth {
 
     /** Called for every real (not swapped) tooltip: remember the price per item. */
     public static void learn(ItemStack stack, List<Component> lines) {
-        if (!active() || stack.isEmpty()) return;
+        if (!active() || stack.isEmpty() || ItemSwap.buildingFake()) return;
         Found f = find(lines);
         if (f == null) return;
         SwapConfig c = SwapConfig.I;
@@ -153,8 +153,12 @@ public final class ServerWorth {
             text = DonutPrices.format(total);
             if (f.lowerSuffix) text = text.toLowerCase(Locale.ROOT);
         }
-        Component line = replaceRange(realLines.get(f.index), f.start, f.end, text);
-        out.add(Math.min(Math.max(1, f.index), out.size()), line);
+        Found here = find(out); // the lore (with the price line) is copied onto the swapped item
+        if (here != null) {
+            out.set(here.index, replaceRange(out.get(here.index), here.start, here.end, text));
+        } else {
+            out.add(Math.min(Math.max(1, f.index), out.size()), replaceRange(realLines.get(f.index), f.start, f.end, text));
+        }
         return out;
     }
 

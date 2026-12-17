@@ -27,7 +27,7 @@ public abstract class ItemStackMixin {
         ItemStack shown = ItemSwap.forName(self);
         if (shown != self) {
             List<Component> realLines = ItemSwap.nested(() -> self.getTooltipLines(context, player, tooltipFlag));
-            List<Component> shownLines = ItemSwap.nested(() -> shown.getTooltipLines(context, player, tooltipFlag));
+            List<Component> shownLines = ItemSwap.fake(() -> shown.getTooltipLines(context, player, tooltipFlag));
             cir.setReturnValue(ServerWorth.swapLines(self, realLines, shown, shownLines));
         }
     }

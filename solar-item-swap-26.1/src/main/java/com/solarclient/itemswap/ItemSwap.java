@@ -28,6 +28,8 @@ public final class ItemSwap {
     /** Set while our own editor draws its icons, so they show the real items. */
     public static boolean bypass;
     private static final ThreadLocal<Boolean> NESTED = ThreadLocal.withInitial(() -> false);
+    /** True while the tooltip of a swapped (fake) stack is being built - its copied price line must not be learned. */
+    private static final ThreadLocal<Boolean> FAKE = ThreadLocal.withInitial(() -> false);
 
     private static volatile Map<Item, Item> itemMap = Map.of();
     private static volatile Map<Block, Block> blockMap = Map.of();
@@ -106,7 +108,11 @@ public final class ItemSwap {
         Item to = itemMap.get(s.getItem());
         if (to == null) return s;
         ItemStack out = new ItemStack(to, s.getCount());
-        if (SwapConfig.I.keepGlint && s.hasFoil()) out.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+        // keep enchantments (their names show in the tooltip) and the server's lore lines (e.g. the ~$ price)
+        copy(s, out, DataComponents.ENCHANTMENTS);
+        copy(s, out, DataComponents.STORED_ENCHANTMENTS);
+        copy(s, out, DataComponents.LORE);
+        if (s.hasFoil()) out.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, SwapConfig.I.keepGlint);
         if (s.isDamageableItem() && out.isDamageableItem() && s.getMaxDamage() > 0) {
             int dmg = Math.round(s.getDamageValue() / (float) s.getMaxDamage() * out.getMaxDamage());
             out.setDamageValue(Math.min(out.getMaxDamage() - 1, Math.max(0, dmg)));
@@ -130,6 +136,26 @@ public final class ItemSwap {
     public static ItemStack forName(ItemStack s) {
         if (!on() || !SwapConfig.I.swapNames) return s;
         return make(s);
+    }
+
+    private static <T> void copy(ItemStack from, ItemStack to, net.minecraft.core.component.DataComponentType<T> type) {
+        T v = from.get(type);
+        if (v != null) to.set(type, v);
+    }
+
+    /** Builds the tooltip of a swapped (fake) stack. */
+    public static <T> T fake(Supplier<T> body) {
+        boolean prev = FAKE.get();
+        FAKE.set(true);
+        try {
+            return nested(body);
+        } finally {
+            FAKE.set(prev);
+        }
+    }
+
+    public static boolean buildingFake() {
+        return FAKE.get();
     }
 
     /** Runs a tooltip build for a swapped stack without swapping it a second time. */
