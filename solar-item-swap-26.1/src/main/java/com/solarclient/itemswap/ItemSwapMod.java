@@ -30,6 +30,7 @@ public class ItemSwapMod implements ClientModInitializer {
         toggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.solaritemswap.toggle", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, cat));
 
         ClientTickEvents.END_CLIENT_TICK.register(ItemSwapMod::tick);
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> SwapConfig.save());
         LOGGER.info("Solar Item Swap loaded ({} swaps)", SwapConfig.I.rules.size());
     }
 
@@ -46,5 +47,11 @@ public class ItemSwapMod implements ClientModInitializer {
             }
         }
         ItemSwap.tick(mc);
+        if (++saveTimer >= 100) { // learned prices: save every 5 s at most
+            saveTimer = 0;
+            SwapConfig.flushIfDirty();
+        }
     }
+
+    private static int saveTimer;
 }

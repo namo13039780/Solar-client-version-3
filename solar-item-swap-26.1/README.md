@@ -20,8 +20,11 @@ Put `solar-item-swap-1.0.0.jar` and Fabric API in `.minecraft/mods`. Needs Java 
 * **Settings** page: swap items (inventory/hand/ground), worn armor / elytra wings, name + tooltip,
   placed blocks (only to solid full blocks, so it can never work as x-ray), keep enchant glint,
   others' items too, and the price-tag options.
-* DonutSMP price: type `/api` on DonutSMP once - the key is saved automatically (or paste it in the editor).
-  Prices come from `api.donutsmp.net` (cheapest listing per item, cached 5 minutes).
+* DonutSMP price line (`~$ 79.8`): the mod learns the price of every real item you hover on DonutSMP.
+  A swapped item shows the same line with the price of the item it looks like (K / M / B, e.g. `~$ 1.2M`).
+  Not learned yet? Hover a real one once (e.g. in /ah or a shop) or type the price of ONE item in the
+  `$` box when you add the swap (e.g. `1.2M`). `$?` in the list = price unknown.
+* Optional: auction-house price tag from the DonutSMP API (needs an API key; off by default).
   Other tooltip price mods (DonutAuctions, Glaze ...) also see the swapped item.
 * Config: `.minecraft/config/solar-item-swap.json`
 

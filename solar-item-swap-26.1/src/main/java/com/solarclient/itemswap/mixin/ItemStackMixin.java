@@ -1,6 +1,7 @@
 package com.solarclient.itemswap.mixin;
 
 import com.solarclient.itemswap.ItemSwap;
+import com.solarclient.itemswap.ServerWorth;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -25,7 +26,9 @@ public abstract class ItemStackMixin {
         ItemStack self = (ItemStack) (Object) this;
         ItemStack shown = ItemSwap.forName(self);
         if (shown != self) {
-            cir.setReturnValue(ItemSwap.nested(() -> shown.getTooltipLines(context, player, tooltipFlag)));
+            List<Component> realLines = ItemSwap.nested(() -> self.getTooltipLines(context, player, tooltipFlag));
+            List<Component> shownLines = ItemSwap.nested(() -> shown.getTooltipLines(context, player, tooltipFlag));
+            cir.setReturnValue(ServerWorth.swapLines(self, realLines, shown, shownLines));
         }
     }
 }

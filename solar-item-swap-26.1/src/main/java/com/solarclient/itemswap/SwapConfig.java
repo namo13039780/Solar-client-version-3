@@ -9,6 +9,8 @@ import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 
 /** Everything the mod saves, in config/solar-item-swap.json. */
@@ -17,6 +19,8 @@ public final class SwapConfig {
         public String from;
         public String to;
         public boolean on = true;
+        /** Optional price of ONE "to" item, e.g. "1.2M". Empty = use the price learned from the server. */
+        public String price = "";
 
         public Rule() { }
 
@@ -38,8 +42,27 @@ public final class SwapConfig {
     public boolean everyone = false;
     public List<Rule> rules = new ArrayList<>(List.of(new Rule("minecraft:leather_chestplate", "minecraft:elytra", true)));
 
-    // ---- DonutSMP price tag
-    public boolean priceTag = true;
+    /** One sighting of a DonutSMP price line: stack size + price shown. */
+    public static final class Seen {
+        public int count;
+        public double value;
+
+        public Seen() { }
+
+        public Seen(int count, double value) {
+            this.count = count;
+            this.value = value;
+        }
+    }
+
+    // ---- DonutSMP server price line ("~$ 79.8") follows the swap
+    public boolean serverPrice = true;
+    /** item id -> last price line seen for it (learned while you play). */
+    public Map<String, Seen> seen = new HashMap<>();
+    public int stackVotes, itemVotes;
+
+    // ---- DonutSMP auction-house price tag (needs a /api key)
+    public boolean priceTag = false;
     public boolean priceAfterName = true;
     public boolean priceStackTotal = true;
     public boolean priceOnlyOnDonut = true;
@@ -66,10 +89,26 @@ public final class SwapConfig {
                 if (c.rules == null) c.rules = new ArrayList<>();
                 c.rules.removeIf(rule -> rule == null || rule.from == null || rule.to == null);
                 if (c.apiKey == null) c.apiKey = "";
+                if (c.seen == null) c.seen = new HashMap<>();
+                for (Rule rule : c.rules) if (rule.price == null) rule.price = "";
                 I = c;
             }
         } catch (Exception e) {
             ItemSwapMod.LOGGER.warn("Could not read {}", f, e);
+        }
+    }
+
+    private static volatile boolean dirty;
+
+    /** Save within a few seconds (used while learning prices, which can happen every frame). */
+    public static void saveSoon() {
+        dirty = true;
+    }
+
+    public static void flushIfDirty() {
+        if (dirty) {
+            dirty = false;
+            save();
         }
     }
 

@@ -34,7 +34,7 @@ public class ItemSwapScreen extends Screen {
     private final List<Button> swapWidgets = new ArrayList<>();
     private final List<Button> settingWidgets = new ArrayList<>();
 
-    private EditBox fromBox, toBox, keyBox;
+    private EditBox fromBox, toBox, priceBox, keyBox;
     private EditBox suggestFor;
     private List<Item> suggestions = new ArrayList<>();
     private boolean quiet;
@@ -68,8 +68,8 @@ public class ItemSwapScreen extends Screen {
         }).bounds(x2 - 50 - 4 - 84, 6, 84, 20).build());
 
         // swaps page: [from] -> [to] [Add] [Held]
-        int btnW = 40, y = 32;
-        int fieldW = Math.max(60, (x2 - x1 - 2 * 20 - 18 - 2 * (btnW + 4)) / 2);
+        int btnW = 40, priceW = 52, y = 32;
+        int fieldW = Math.max(60, (x2 - x1 - 2 * 20 - 18 - priceW - 4 - 2 * (btnW + 4)) / 2);
         fromBox = addRenderableWidget(new EditBox(font, x1 + 20, y, fieldW, 18, Component.literal("From")));
         fromBox.setMaxLength(80);
         fromBox.setHint(Component.literal("Item to change"));
@@ -79,7 +79,10 @@ public class ItemSwapScreen extends Screen {
         toBox.setMaxLength(80);
         toBox.setHint(Component.literal("Looks like"));
         toBox.setResponder(t -> updateSuggestions(toBox));
-        int bx = toX + fieldW + 4;
+        priceBox = addRenderableWidget(new EditBox(font, toX + fieldW + 4, y, priceW, 18, Component.literal("Price")));
+        priceBox.setMaxLength(12);
+        priceBox.setHint(Component.literal("$ auto"));
+        int bx = toX + fieldW + 4 + priceW + 4;
         swapWidgets.add(addRenderableWidget(Button.builder(Component.literal("Add"), b -> addRule()).bounds(bx, y - 1, btnW, 20).build()));
         swapWidgets.add(addRenderableWidget(Button.builder(Component.literal("Held"), b -> useHeld()).bounds(bx + btnW + 4, y - 1, btnW, 20).build()));
 
@@ -87,7 +90,7 @@ public class ItemSwapScreen extends Screen {
         int ky = height - 24;
         keyBox = addRenderableWidget(new EditBox(font, x1 + 70, ky, x2 - x1 - 70 - 54, 18, Component.literal("API key")));
         keyBox.setMaxLength(64);
-        keyBox.setHint(Component.literal("Paste DonutSMP API key, or type /api on DonutSMP"));
+        keyBox.setHint(Component.literal("Optional: DonutSMP AH API key (not needed for the ~$ price)"));
         swapWidgets.add(addRenderableWidget(Button.builder(Component.literal("Save"), b -> saveKey()).bounds(x2 - 50, ky - 1, 50, 20).build()));
 
         // settings page
@@ -99,14 +102,19 @@ public class ItemSwapScreen extends Screen {
         toggle(sx2, sy + 24, colW, "Swap placed blocks", () -> c.swapPlaced, v -> c.swapPlaced = v);
         toggle(sx1, sy + 48, colW, "Keep enchant glint", () -> c.keepGlint, v -> c.keepGlint = v);
         toggle(sx2, sy + 48, colW, "Others' items too", () -> c.everyone, v -> c.everyone = v);
-        toggle(sx1, sy + 92, colW, "DonutSMP price tag", () -> c.priceTag, v -> c.priceTag = v);
-        toggle(sx2, sy + 92, colW, "Price after the name", () -> c.priceAfterName, v -> c.priceAfterName = v);
-        toggle(sx1, sy + 116, colW, "Show stack total", () -> c.priceStackTotal, v -> c.priceStackTotal = v);
-        toggle(sx2, sy + 116, colW, "Price only on DonutSMP", () -> c.priceOnlyOnDonut, v -> c.priceOnlyOnDonut = v);
-        settingWidgets.add(addRenderableWidget(Button.builder(Component.literal("Refresh prices"), b -> {
+        toggle(sx1, sy + 92, colW, "Server price follows swap", () -> c.serverPrice, v -> c.serverPrice = v);
+        toggle(sx2, sy + 92, colW, "Only on DonutSMP", () -> c.priceOnlyOnDonut, v -> c.priceOnlyOnDonut = v);
+        toggle(sx1, sy + 116, colW, "AH price tag (/api key)", () -> c.priceTag, v -> c.priceTag = v);
+        toggle(sx2, sy + 116, colW, "AH tag after the name", () -> c.priceAfterName, v -> c.priceAfterName = v);
+        toggle(sx1, sy + 140, colW, "AH tag stack total", () -> c.priceStackTotal, v -> c.priceStackTotal = v);
+        settingWidgets.add(addRenderableWidget(Button.builder(Component.literal("Forget learned prices"), b -> {
+            c.seen.clear();
+            c.stackVotes = 0;
+            c.itemVotes = 0;
             DonutPrices.clear();
-            say("Prices will reload", DIM);
-        }).bounds(sx1, sy + 140, colW, 20).build()));
+            SwapConfig.save();
+            say("Learned prices cleared - hover items again", DIM);
+        }).bounds(sx2, sy + 140, colW, 20).build()));
 
         setInitialFocus(fromBox);
         applyPage();
@@ -134,7 +142,7 @@ public class ItemSwapScreen extends Screen {
         boolean swaps = !settingsPage;
         for (Button b : swapWidgets) b.visible = b.active = swaps;
         for (Button b : settingWidgets) b.visible = b.active = !swaps;
-        for (EditBox e : List.of(fromBox, toBox, keyBox)) {
+        for (EditBox e : List.of(fromBox, toBox, priceBox, keyBox)) {
             e.visible = swaps;
             e.active = swaps;
         }
@@ -206,6 +214,11 @@ public class ItemSwapScreen extends Screen {
         if (from == null) { say("Unknown \"From\" item - pick one from the list", RED); return; }
         if (to == null) { say("Unknown \"To\" item - pick one from the list", RED); return; }
         if (from == to) { say("From and To are the same item", RED); return; }
+        String price = priceBox.getValue().trim();
+        if (!price.isEmpty() && Double.isNaN(ServerWorth.parseAmount(price))) {
+            say("Price must look like 950, 1.2K, 3.5M or 1B (empty = auto)", RED);
+            return;
+        }
         String fromId = ItemSwap.idOf(from), toId = ItemSwap.idOf(to);
         boolean replaced = false;
         for (SwapConfig.Rule r : SwapConfig.I.rules) {
@@ -213,10 +226,15 @@ public class ItemSwapScreen extends Screen {
             if (rf == from) {
                 r.to = toId;
                 r.on = true;
+                r.price = price;
                 replaced = true;
             }
         }
-        if (!replaced) SwapConfig.I.rules.add(new SwapConfig.Rule(fromId, toId, true));
+        if (!replaced) {
+            SwapConfig.Rule rule = new SwapConfig.Rule(fromId, toId, true);
+            rule.price = price;
+            SwapConfig.I.rules.add(rule);
+        }
         SwapConfig.I.enabled = true;
         onOffButton.setMessage(onOffLabel());
         ItemSwap.rebuild();
@@ -225,6 +243,7 @@ public class ItemSwapScreen extends Screen {
         say((replaced ? "Updated: " : "Added: ") + nameOf(from) + " -> " + nameOf(to) + hint, GREEN);
         setQuiet(fromBox, "");
         setQuiet(toBox, "");
+        setQuiet(priceBox, "");
         suggestions = new ArrayList<>();
         suggestFor = null;
     }
@@ -295,10 +314,10 @@ public class ItemSwapScreen extends Screen {
     private void drawSettings(GuiGraphicsExtractor g, int x1) {
         int colW = Math.min(200, (width - 30) / 2), sx1 = width / 2 - colW - 5;
         g.text(font, "Look (only you see it - a fake elytra can't fly)", sx1, 30, DIM, false);
-        g.text(font, "DonutSMP auction price (follows the swapped look)", sx1, 122, DIM, false);
+        g.text(font, "DonutSMP price (~$ line) - learned from items you hover: " + SwapConfig.I.seen.size(), sx1, 122, DIM, false);
         boolean hasKey = DonutPrices.validKey(DonutPrices.key());
-        g.text(font, hasKey ? "API key: saved" : "API key: none - type /api on DonutSMP", sx1, 206, hasKey ? GREEN : GOLD, false);
-        if (!status.isEmpty()) g.text(font, status, sx1, 218, statusColor, false);
+        g.text(font, hasKey ? "AH API key: saved" : "AH API key: none (optional)", sx1, 186, hasKey ? GREEN : DIM, false);
+        if (!status.isEmpty()) g.text(font, status, sx1, 198, statusColor, false);
     }
 
     private void drawSwaps(GuiGraphicsExtractor g, int mx, int my, int x1, int x2) {
@@ -338,7 +357,7 @@ public class ItemSwapScreen extends Screen {
             y = cy + 24;
         } else {
             String line = !status.isEmpty() ? status
-                    : "Type a name, pick it, press Add. Held = item in your hand. J opens this screen.";
+                    : "Pick From + To, press Add. $ = price of one To item (empty = learned from the server).";
             g.text(font, font.plainSubstrByWidth(line, x2 - x1), x1, y + 2, status.isEmpty() ? DIM : statusColor, false);
             y += 16;
         }
@@ -356,7 +375,7 @@ public class ItemSwapScreen extends Screen {
             g.text(font, "No swaps yet. Example: leather chestplate -> elytra", x1, listTop + 6, DIM, false);
         } else if (listBottom > listTop) {
             g.enableScissor(x1, listTop, x2, listBottom);
-            int half = (x2 - x1 - 110) / 2;
+            int half = (x2 - x1 - 150) / 2;
             for (int i = 0; i < rules.size(); i++) {
                 int ry = listTop + i * ROW_H - (int) scroll;
                 if (ry + ROW_H < listTop || ry > listBottom) continue;
@@ -370,6 +389,12 @@ public class ItemSwapScreen extends Screen {
                 g.text(font, "->", x1 + half, ry + 7, ACCENT, false);
                 icon(g, to, x1 + half + 14, ry + 2);
                 g.text(font, font.plainSubstrByWidth(to == null ? r.to + " (unknown)" : nameOf(to), half - 26), x1 + half + 35, ry + 7, to == null ? RED : col, false);
+                if (to != null) {
+                    double unit = ServerWorth.unitPrice(to);
+                    boolean manual = ServerWorth.isManual(to);
+                    String p = Double.isNaN(unit) ? "$?" : "$" + DonutPrices.format(unit);
+                    g.text(font, p, x2 - 138, ry + 7, Double.isNaN(unit) ? GOLD : manual ? TEXT : GREEN, false);
+                }
                 if (from != null && to != null && ItemSwap.canSwapPlaced(from, to)) {
                     g.text(font, "block", x2 - 84, ry + 7, SwapConfig.I.swapPlaced ? GOLD : DIM, false);
                 }
@@ -405,7 +430,7 @@ public class ItemSwapScreen extends Screen {
 
         // API key row
         boolean hasKey = DonutPrices.validKey(DonutPrices.key());
-        g.text(font, hasKey ? "Key saved" : "DonutSMP", x1, height - 19, hasKey ? GREEN : GOLD, false);
+        g.text(font, hasKey ? "Key saved" : "AH key", x1, height - 19, hasKey ? GREEN : DIM, false);
     }
 
     private void icon(GuiGraphicsExtractor g, Item item, int x, int y) {

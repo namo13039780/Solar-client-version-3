@@ -110,7 +110,9 @@ public final class DonutPrices {
 
     private static void appendTag(ItemStack stack, List<Component> lines) {
         SwapConfig m = SwapConfig.I;
-        if (!m.priceTag || stack == null || stack.isEmpty() || lines.isEmpty()) return;
+        if (stack == null || stack.isEmpty() || lines.isEmpty()) return;
+        ServerWorth.learn(stack, lines);
+        if (!m.priceTag) return;
         if (m.priceOnlyOnDonut && !onDonutSmp()) return;
         try {
             Component tag = tag(stack, m);
@@ -126,7 +128,7 @@ public final class DonutPrices {
     }
 
     private static Component tag(ItemStack stack, SwapConfig m) {
-        if (!validKey(key())) return Component.literal("[$ type /api]").withStyle(ChatFormatting.DARK_GRAY);
+        if (!validKey(key())) return null; // no key: show nothing
         String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
         Entry e = lookup(id);
         if (e.state == null || (e.state == State.ERROR && Double.isNaN(e.price))) {
@@ -221,11 +223,13 @@ public final class DonutPrices {
     public static String format(double v) {
         String[] units = {"", "K", "M", "B", "T"};
         int u = 0;
-        while (Math.abs(v) >= 1000 && u < units.length - 1) {
+        double r = Math.round(v * 10) / 10.0;
+        while (Math.abs(r) >= 1000 && u < units.length - 1) {
             v /= 1000;
             u++;
+            r = Math.round(v * 10) / 10.0; // 999.96 -> 1000.0 -> next unit, so it prints 1K not 1000
         }
-        String s = u == 0 && v == Math.floor(v) ? String.valueOf((long) v) : String.format(Locale.ROOT, "%.1f", v);
+        String s = String.format(Locale.ROOT, "%.1f", r);
         if (s.endsWith(".0")) s = s.substring(0, s.length() - 2);
         return s + units[u];
     }
