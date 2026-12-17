@@ -302,7 +302,7 @@ public class ItemSwapScreen extends Screen {
         try {
             int x1 = 10, x2 = width - 10;
             g.fill(x1 - 4, 2, x2 + 4, height - 2, PANEL);
-            g.centeredText(font, "Item Swap", width / 2, 12, ACCENT);
+            g.centeredText(font, "Item Swap v" + ItemSwapMod.VERSION, width / 2, 12, ACCENT);
             if (settingsPage) drawSettings(g, x1);
             else drawSwaps(g, mx, my, x1, x2);
             super.extractRenderState(g, mx, my, a);

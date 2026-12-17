@@ -9,7 +9,7 @@ an elytra shows the **elytra** price.
 
 ## Install
 Minecraft **26.1** + Fabric Loader **0.19.5** (or newer) + Fabric API **0.145.1+26.1** (or newer for 26.1).
-Put `solar-item-swap-1.0.0.jar` and Fabric API in `.minecraft/mods`. Needs Java 25 (the 26.1 launcher ships it).
+Put `solar-item-swap-<version>.jar` (only ONE version in the mods folder - delete the old jar) and Fabric API in `.minecraft/mods`. Needs Java 25 (the 26.1 launcher ships it).
 
 ## Use
 * **J** opens the editor (change it in Options -> Controls -> Solar Item Swap). There is also an unbound
@@ -29,4 +29,4 @@ Put `solar-item-swap-1.0.0.jar` and Fabric API in `.minecraft/mods`. Needs Java 
 * Config: `.minecraft/config/solar-item-swap.json`
 
 ## Build
-JDK 25 + Gradle 9.8+: `gradle build` -> `build/libs/solar-item-swap-1.0.0.jar`.
+JDK 25 + Gradle 9.8+: `gradle build` -> `build/libs/solar-item-swap-<version>.jar`.

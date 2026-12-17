@@ -7,7 +7,8 @@
     "HumanoidMobRendererMixin",
     "ItemStackMixin",
     "GuiMixin",
-    "RenderSectionRegionMixin"
+    "RenderSectionRegionMixin",
+    "SodiumLevelSliceMixin"
   ],
   "injectors": { "defaultRequire": 1 },
   "overwrites": { "requireAnnotations": true }

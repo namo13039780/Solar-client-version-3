@@ -16,6 +16,8 @@ import org.slf4j.LoggerFactory;
 public class ItemSwapMod implements ClientModInitializer {
     public static final String MOD_ID = "solaritemswap";
     public static final Logger LOGGER = LoggerFactory.getLogger("SolarItemSwap");
+    public static final String VERSION = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer(MOD_ID)
+            .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("?");
 
     private static KeyMapping openKey, toggleKey;
 
@@ -31,7 +33,7 @@ public class ItemSwapMod implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(ItemSwapMod::tick);
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> SwapConfig.save());
-        LOGGER.info("Solar Item Swap loaded ({} swaps)", SwapConfig.I.rules.size());
+        LOGGER.info("Solar Item Swap {} loaded ({} swaps)", VERSION, SwapConfig.I.rules.size());
     }
 
     private static void tick(Minecraft mc) {
