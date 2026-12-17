@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "solaritemswap",
+  "version": "${version}",
+  "name": "Solar Item Swap",
+  "description": "Make any item or block look like another one (only you see it) + DonutSMP auction price tag that follows the look. Press J to edit.",
+  "authors": ["Solar Client"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.solarclient.itemswap.ItemSwapMod"]
+  },
+  "mixins": ["solaritemswap.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.18.4",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
