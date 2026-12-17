@@ -5,6 +5,7 @@
   "client": [
     "ItemModelResolverMixin",
     "HumanoidMobRendererMixin",
+    "LivingEntityRendererMixin",
     "ItemStackMixin",
     "GuiMixin",
     "RenderSectionRegionMixin",

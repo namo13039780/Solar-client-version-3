@@ -103,7 +103,7 @@ public final class ItemSwap {
      * GUI (null), dropped items and item frames (the game passes the item entity / frame as owner).
      */
     public static boolean allowsHolder(Object holder) {
-        if (!(holder instanceof net.minecraft.world.entity.LivingEntity)) return true;
+        if (!(holder instanceof net.minecraft.world.entity.player.Player)) return true; // GUI, ground, item frames, armor stands, mobs
         return SwapConfig.I.everyone || holder == Minecraft.getInstance().player;
     }
 

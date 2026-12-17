@@ -101,7 +101,7 @@ public class ItemSwapScreen extends Screen {
         toggle(sx1, sy + 24, colW, "Swap name + tooltip", () -> c.swapNames, v -> c.swapNames = v);
         toggle(sx2, sy + 24, colW, "Swap placed blocks", () -> c.swapPlaced, v -> c.swapPlaced = v);
         toggle(sx1, sy + 48, colW, "Keep enchant glint", () -> c.keepGlint, v -> c.keepGlint = v);
-        toggle(sx2, sy + 48, colW, "Others' items too", () -> c.everyone, v -> c.everyone = v);
+        toggle(sx2, sy + 48, colW, "Other players' items", () -> c.everyone, v -> c.everyone = v);
         toggle(sx1, sy + 92, colW, "Server price follows swap", () -> c.serverPrice, v -> c.serverPrice = v);
         toggle(sx2, sy + 92, colW, "Only on DonutSMP", () -> c.priceOnlyOnDonut, v -> c.priceOnlyOnDonut = v);
         toggle(sx1, sy + 116, colW, "AH price tag (/api key)", () -> c.priceTag, v -> c.priceTag = v);

@@ -5,6 +5,7 @@
   "client": [
     "ItemModelManagerMixin",
     "BipedEntityRendererMixin",
+    "LivingEntityRendererMixin",
     "ItemStackMixin",
     "InGameHudMixin",
     "ChunkRendererRegionMixin",

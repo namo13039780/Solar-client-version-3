@@ -19,7 +19,7 @@ Put `solar-item-swap-<version>.jar` (only ONE version in the mods folder - delet
   "Swap: ON/OFF" turns the whole mod on or off.
 * **Settings** page: swap items (inventory/hand/ground), worn armor / elytra wings, name + tooltip,
   placed blocks (only to solid full blocks, so it can never work as x-ray), keep enchant glint,
-  others' items too, and the price-tag options.
+  other players' items (armor stands and mobs always swap), and the price-tag options.
 * DonutSMP price line (`~$ 79.8`): the mod learns the price of every real item you hover on DonutSMP.
   A swapped item shows the same line with the price of the item it looks like (K / M / B, e.g. `~$ 1.2M`).
   Not learned yet? Hover a real one once (e.g. in /ah or a shop) or type the price of ONE item in the

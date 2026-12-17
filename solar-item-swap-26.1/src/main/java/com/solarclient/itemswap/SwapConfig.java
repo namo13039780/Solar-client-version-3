@@ -40,8 +40,8 @@ public final class SwapConfig {
     /** Config format version (2 = placed blocks on by default). */
     public int version;
     public boolean keepGlint = true;
-    /** false = only my own held/worn items, true = everyone's. */
-    public boolean everyone = false;
+    /** false = other PLAYERS keep their real items (armor stands, mobs, ground always swap), true = everyone. */
+    public boolean everyone = true;
     public List<Rule> rules = new ArrayList<>(List.of(new Rule("minecraft:leather_chestplate", "minecraft:elytra", true)));
 
     /** One sighting of a DonutSMP price line: stack size + price shown. */
@@ -82,7 +82,7 @@ public final class SwapConfig {
     public static void load() {
         Path f = file();
         if (!Files.exists(f)) {
-            I.version = 2;
+            I.version = 3;
             save();
             return;
         }
@@ -95,8 +95,11 @@ public final class SwapConfig {
                 if (c.seen == null) c.seen = new HashMap<>();
                 if (c.version < 2) { // older configs had placed blocks off by default
                     c.swapPlaced = true;
-                    c.version = 2;
                 }
+                if (c.version < 3) { // older configs only swapped my own held/worn items
+                    c.everyone = true;
+                }
+                c.version = 3;
                 for (Rule rule : c.rules) if (rule.price == null) rule.price = "";
                 I = c;
             }
