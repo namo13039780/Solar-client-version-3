@@ -31,6 +31,8 @@ public final class VisualBaseConfig {
     public int rotation = 0;
     public String lastFile = "";
     public Map<String, Placement> placements = new LinkedHashMap<>();
+    /** file -> the block of that schematic you chose to stand on (its own x, y, z) */
+    public Map<String, int[]> standPoints = new LinkedHashMap<>();
 
     private static VisualBaseConfig instance = new VisualBaseConfig();
 
@@ -49,6 +51,7 @@ public final class VisualBaseConfig {
             VisualBaseConfig c = GSON.fromJson(r, VisualBaseConfig.class);
             if (c != null) {
                 if (c.placements == null) c.placements = new LinkedHashMap<>();
+                if (c.standPoints == null) c.standPoints = new LinkedHashMap<>();
                 if (c.anchor == null) c.anchor = "center";
                 if (c.lastFile == null) c.lastFile = "";
                 instance = c;

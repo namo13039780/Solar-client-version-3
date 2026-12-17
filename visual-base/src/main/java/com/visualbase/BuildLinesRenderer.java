@@ -40,6 +40,32 @@ public final class BuildLinesRenderer {
     }
 
     public static void render(LevelRenderContext ctx) {
+        renderGhostOutline(ctx);
+        renderSweep(ctx);
+    }
+
+    /** Outline of the visual block your next block would go into (see {@link AimFilter}). */
+    private static void renderGhostOutline(LevelRenderContext ctx) {
+        BlockPos p = AimFilter.ghost();
+        if (p == null) return;
+        Vec3 cam = ctx.levelState().cameraRenderState.pos;
+        PoseStack.Pose pose = ctx.poseStack().last();
+        MultiBufferSource.BufferSource buffers = ctx.bufferSource();
+        RenderType type = RenderTypes.lines();
+        VertexConsumer vc = buffers.getBuffer(type);
+        float width = Math.max(2f, Minecraft.getInstance().getWindow().getWidth() / 1920f * 2.5f);
+        double e = 0.004;
+        double x0 = p.getX() - e, y0 = p.getY() - e, z0 = p.getZ() - e, x1 = p.getX() + 1 + e, y1 = p.getY() + 1 + e, z1 = p.getZ() + 1 + e;
+        int c = 0x99000000;
+        double[][] edges = {
+                {x0, y0, z0, x1, y0, z0}, {x0, y1, z0, x1, y1, z0}, {x0, y0, z1, x1, y0, z1}, {x0, y1, z1, x1, y1, z1},
+                {x0, y0, z0, x0, y1, z0}, {x1, y0, z0, x1, y1, z0}, {x0, y0, z1, x0, y1, z1}, {x1, y0, z1, x1, y1, z1},
+                {x0, y0, z0, x0, y0, z1}, {x1, y0, z0, x1, y0, z1}, {x0, y1, z0, x0, y1, z1}, {x1, y1, z0, x1, y1, z1}};
+        for (double[] l : edges) line(vc, pose, l[0], l[1], l[2], l[3], l[4], l[5], cam, c, c, width);
+        buffers.endBatch(type);
+    }
+
+    private static void renderSweep(LevelRenderContext ctx) {
         if (!VisualBaseManager.hasPlacement()) return;
         int h = VisualBaseManager.height();
         BlockPos o = VisualBaseManager.origin();

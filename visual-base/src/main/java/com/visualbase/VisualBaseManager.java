@@ -132,6 +132,12 @@ public final class VisualBaseManager {
         any = !ACTIVE.isEmpty();
     }
 
+    /** The client itself changed a block (e.g. the player placed one). Whatever it is now, it is real. */
+    public static void onClientSetBlock(BlockPos pos) {
+        if (schematic == null || writing || Thread.currentThread() != clientThread) return;
+        if (ACTIVE.remove(pos.asLong()) != null) any = !ACTIVE.isEmpty();
+    }
+
     // =================================================================== info for GUI / HUD / lines
 
     public static boolean hasPlacement() {
@@ -184,8 +190,21 @@ public final class VisualBaseManager {
 
     // =================================================================== actions
 
-    /** Loads a file in the background, then places it around the player. */
-    public static void loadAndPlaceHere(Path file, Rotation rot) {
+    /** How a placement shows up. */
+    public enum Show {
+        /** built up from the bottom with the white line */
+        BUILD,
+        /** appears at once (moving / rotating an existing base) */
+        INSTANT,
+        /** placed but switched OFF: the player turns it on with the switch (B) */
+        HIDDEN
+    }
+
+    /**
+     * Loads a file in the background, then anchors it to the player.
+     * @param stand block of the schematic (its own coordinates) the player should be standing on, or null
+     */
+    public static void loadAndPlaceHere(Path file, Rotation rot, int[] stand) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return;
         loading = true;
@@ -208,8 +227,27 @@ public final class VisualBaseManager {
                 return;
             }
             if (mc.player == null) return;
-            place(s, file, anchorFor(s, rot, mc.player.blockPosition()), rot, true);
+            BlockPos feet = mc.player.blockPosition();
+            BlockPos at = stand != null ? anchorForStand(s, rot, stand, feet) : anchorFor(s, rot, feet);
+            place(s, file, at, rot, Show.HIDDEN);
         }));
+    }
+
+    /** Rotates a schematic-local x/z the same way {@link #place} does. */
+    public static int[] rotateXZ(Schematic s, Rotation rot, int x, int z) {
+        return switch (rot) {
+            case CLOCKWISE_90 -> new int[]{s.sizeZ - 1 - z, x};
+            case CLOCKWISE_180 -> new int[]{s.sizeX - 1 - x, s.sizeZ - 1 - z};
+            case COUNTERCLOCKWISE_90 -> new int[]{z, s.sizeX - 1 - x};
+            default -> new int[]{x, z};
+        };
+    }
+
+    /** Origin so that the chosen schematic block ends up right under the player's feet. */
+    public static BlockPos anchorForStand(Schematic s, Rotation rot, int[] stand, BlockPos feet) {
+        int[] r = rotateXZ(s, rot, stand[0], stand[2]);
+        BlockPos under = feet.below();
+        return new BlockPos(under.getX() - r[0], under.getY() - stand[1], under.getZ() - r[1]);
     }
 
     /** Where the minimum corner goes when placing around the player. */
@@ -222,11 +260,7 @@ public final class VisualBaseManager {
         return new BlockPos(feet.getX() - sx / 2, y, feet.getZ() - sz / 2);
     }
 
-    /**
-     * @param animate true: the base is built up from the bottom with the white line;
-     *                false: it appears at once (used when moving / rotating an existing base)
-     */
-    public static void place(Schematic s, Path file, BlockPos at, Rotation rot, boolean animate) {
+    public static void place(Schematic s, Path file, BlockPos at, Rotation rot, Show show) {
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
         if (level == null) return;
@@ -245,15 +279,8 @@ public final class VisualBaseManager {
         int minY = level.getMinY(), maxY = level.getMaxY();
         for (int y = 0; y < s.sizeY; y++) LAYERS.add(new LongArrayList());
         for (int i = 0; i < s.states.length; i++) {
-            int x = s.xs[i], z = s.zs[i];
-            int rx, rz;
-            switch (rot) {
-                case CLOCKWISE_90 -> { rx = s.sizeZ - 1 - z; rz = x; }
-                case CLOCKWISE_180 -> { rx = s.sizeX - 1 - x; rz = s.sizeZ - 1 - z; }
-                case COUNTERCLOCKWISE_90 -> { rx = z; rz = s.sizeX - 1 - x; }
-                default -> { rx = x; rz = z; }
-            }
-            int wx = at.getX() + rx, wy = at.getY() + s.ys[i], wz = at.getZ() + rz;
+            int[] r = rotateXZ(s, rot, s.xs[i], s.zs[i]);
+            int wx = at.getX() + r[0], wy = at.getY() + s.ys[i], wz = at.getZ() + r[1];
             if (wy < minY || wy > maxY) continue;
             BlockState st = rot == Rotation.NONE ? s.states[i] : rotated.computeIfAbsent(s.states[i], o -> o.rotate(rot));
             long chunk = ChunkPos.pack(wx >> 4, wz >> 4);
@@ -273,15 +300,24 @@ public final class VisualBaseManager {
         }
 
         VisualBaseConfig cfg = VisualBaseConfig.get();
-        cfg.visible = true;
         removeAfterErase = false;
-        if (animate) {
-            shownLayers = 0;
-            startAnim(+1, 0);
-        } else {
-            shownLayers = LAYERS.size();
-            animDir = 0;
-            CHUNK_QUEUE.addAll(BUCKETS.keySet());
+        switch (show) {
+            case BUILD -> {
+                cfg.visible = true;
+                shownLayers = 0;
+                startAnim(+1, 0);
+            }
+            case INSTANT -> {
+                cfg.visible = true;
+                shownLayers = LAYERS.size();
+                animDir = 0;
+                CHUNK_QUEUE.addAll(BUCKETS.keySet());
+            }
+            case HIDDEN -> {
+                cfg.visible = false;
+                shownLayers = 0;
+                animDir = 0;
+            }
         }
 
         VisualBaseConfig.Placement p = new VisualBaseConfig.Placement();
@@ -299,7 +335,7 @@ public final class VisualBaseManager {
     /** Moves the current base by a few blocks. */
     public static void nudge(int dx, int dy, int dz) {
         if (schematic == null) return;
-        place(schematic, schematicFile, origin.offset(dx, dy, dz), rotation, false);
+        place(schematic, schematicFile, origin.offset(dx, dy, dz), rotation, keepShowing());
     }
 
     /** Rotates the current base 90 degrees around its centre. */
@@ -311,7 +347,11 @@ public final class VisualBaseManager {
         int cx = origin.getX() + oldX / 2, cz = origin.getZ() + oldZ / 2;
         // new footprint swaps X/Z; keep the same centre
         BlockPos at = new BlockPos(cx - oldZ / 2, origin.getY(), cz - oldX / 2);
-        place(schematic, schematicFile, at, next, false);
+        place(schematic, schematicFile, at, next, keepShowing());
+    }
+
+    private static Show keepShowing() {
+        return VisualBaseConfig.get().visible ? Show.INSTANT : Show.HIDDEN;
     }
 
     /** Removes the base (erased from the top with the white line, then forgotten for this server). */
@@ -537,14 +577,8 @@ public final class VisualBaseManager {
         }, IO).whenComplete((s, err) -> mc.execute(() -> {
             loading = false;
             if (err != null || mc.level != level) return;
-            place(s, file, at, rot, true);
-            if (!wasVisible) {
-                // remembered as hidden: keep it hidden
-                VisualBaseConfig.get().visible = false;
-                animDir = 0;
-                shownLayers = 0;
-                VisualBaseConfig.save();
-            }
+            // remembered as hidden: keep it hidden
+            place(s, file, at, rot, wasVisible ? Show.BUILD : Show.HIDDEN);
         }));
     }
 

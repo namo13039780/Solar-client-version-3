@@ -8,7 +8,7 @@
 
 ## ติดตั้ง
 1. ลง Fabric Loader 0.19.5 สำหรับ Minecraft 26.1
-2. ใส่ `visual-base-1.1.0.jar` และ **Fabric API** (เวอร์ชัน 26.1) ลงใน `.minecraft/mods`
+2. ใส่ `visual-base-1.2.0.jar` และ **Fabric API** (เวอร์ชัน 26.1) ลงใน `.minecraft/mods`
 
 ## วิธีใช้
 1. เอาไฟล์ `.litematic` (หรือ `.nbt` structure) ไปใส่ในโฟลเดอร์ใดก็ได้:
@@ -16,22 +16,29 @@
    - `.minecraft/schematics/` (โฟลเดอร์ของ Litematica — มีไฟล์อยู่แล้วก็ใช้ได้เลย)
    - มือถือ (Pojav / Zalith / FCL): `Download/visualbase/` หรือ `Documents/visualbase/` หรือวางไว้ใน `Download/` ตรงๆ ก็ได้
 2. เปิดเมนู: กด **V** หรือ กด ESC แล้วกดปุ่ม **Visual Base** มุมซ้ายบน หรือพิมพ์ `/vb`
-3. แตะเลือกไฟล์ → กด **Place here** ฐานจะค่อยๆ ขึ้นจากล่างทีละชั้น มีเส้นสีขาวไล่ตามบล็อกขึ้นไปจนเสร็จ (เสร็จแล้วไม่มีแจ้งเตือน)
-4. **ไปสร้างบนฟ้า** ยืนบนบล็อกเล็กๆ สักอัน แล้วค่อยกดวาง: ตรงไหนที่มีบล็อกจริงอยู่ บล็อกจริงจะชนะ ภาพฐานตรงนั้นจะไม่แสดง
-5. กด **B** เพื่อเปิด/ปิดฐาน: สวิตช์ liquid glass จะโผล่ตรงกลางบนจอ
-   - เปิด: สวิตช์เลื่อนจากแดงเป็นเขียว ฐานค่อยๆ ขึ้นจากล่างพร้อมเส้นสีขาว
-   - ปิด: สวิตช์เลื่อนจากเขียวเป็นแดง เส้นสีขาวไล่ลบฐานจากข้างบนลงมา
+3. แตะเลือกไฟล์ → แบบบ้านจะขึ้นเป็น **3D** ในเมนู
+   - ลูกกลิ้งเมาส์ขึ้น = ซูมเข้า, ลง = ซูมออก
+   - กดที่อากาศแล้วลาก = หมุนมุมมอง
+   - เลื่อนเมาส์ผ่านบล็อก = มีกรอบเรืองแสงสีขาววิ่งตามบล็อกแบบนุ่มๆ
+   - แตะบล็อก = เลือกเป็น **จุดยืน** (มีลำแสงบอกตำแหน่ง, จำไว้ให้ต่อไฟล์)
+4. ไปยืนบนบล็อกจริง (เช่นบนฟ้า) แล้วกด **Place here**: ฐานจะถูกวางให้บล็อกที่เลือกอยู่ใต้เท้าเราพอดี แต่ยัง **ปิดอยู่**
+5. กด **B** เพื่อเปิดเอง: สวิตช์ liquid glass โผล่ตรงกลางบนจอ (แดง→เขียว) ฐานค่อยๆ ขึ้นจากล่างพร้อมเส้นสีขาว
+   - กด **B** อีกครั้งเพื่อปิด: สวิตช์เขียว→แดง เส้นสีขาวไล่ลบจากข้างบนลงมา
    - สวิตช์อยู่ 4 วินาทีแล้วหายไป
+6. ตรงไหนที่มีบล็อกจริงอยู่ บล็อกจริงจะชนะ ภาพฐานตรงนั้นจะไม่แสดง (เลยควรสร้างบนฟ้า)
+
+### สร้างบล็อกจริงในฐาน
+- บล็อกที่เราวางเองเป็นบล็อกจริงทันที ต่อบล็อกจากมันได้เลย
+- เล็งทะลุผนังของฐานไม่ได้แล้ว (กันวางบล็อกไปโผล่ข้างหลังผนัง/บนอากาศ)
+- ถ้าเล็งบล็อกจริงที่อยู่ติดกับบล็อกของฐาน บล็อกของฐานตรงที่จะวางจะมี **กรอบ** ให้เห็นว่าบล็อกจะไปลงตรงไหน
 
 ### ปุ่มในเมนู
 | ปุ่ม | ทำอะไร |
 |---|---|
 | Show base (สวิตช์) | ซ่อน/แสดงฐาน — เหมือนกด **B** หรือ `/vb on` `/vb off` |
-| Place here | วางฐานรอบตัวเรา (ถ้ามีฐานอยู่แล้วจะแทนที่) |
+| Place here | วางฐานตามจุดยืนที่เลือก (ยังปิดอยู่ กด B เพื่อเปิด) |
 | Remove | ลบฐาน (เส้นสีขาวไล่ลบจากข้างบน) |
 | Rotate | หมุน 90° |
-| Center / Corner | ให้ฐานอยู่ตรงกลางตัวเรา หรือให้มุมฐานเริ่มที่เท้าเรา |
-| Height − / + | ความสูงของพื้นฐานเทียบกับเท้า (−1 = พื้นฐานอยู่ระดับบล็อกที่ยืน) |
 | X− X+ Y− Y+ Z− Z+ | ขยับฐานทีละ 1 บล็อก |
 | Refresh / Folder | สแกนไฟล์ใหม่ / เปิดโฟลเดอร์ |
 
@@ -57,6 +64,12 @@ visible only to you. Nothing is sent to the server.
 - **B** switches the base ON/OFF (or `/vb on|off|toggle`); a liquid-glass switch pops up at the top centre
   for 4 seconds (red to green / green to red). `/vb remove` removes the base.
 - Open the liquid-glass menu with **V**, the **Visual Base** button in the ESC menu, or `/vb`.
+- Selecting a file shows it in **3D** (real block models and textures): wheel up/down zooms, dragging rotates,
+  hovering glides a glowing box over the blocks, tapping a block makes it your **stand point**.
+  **Place here** anchors the base so that block is under your feet, switched OFF; press **B** to show it.
+- Building for real inside a base: blocks you place are solid at once (you can build on them straight away),
+  the crosshair can no longer reach through the base, and when your next block would fill a base block,
+  that spot gets an outline.
 - Building / switching on: the base rises layer by layer behind a white line that traces the blocks.
   Switching off / removing: the white line erases it from the top down. No message when it finishes.
 - Where a real block exists, the real block wins and that part of the base is not shown, so build in the sky.
@@ -80,4 +93,4 @@ Requires JDK 25.
 ```
 ./gradlew build
 ```
-The jar is in `build/libs/visual-base-1.1.0.jar`.
+The jar is in `build/libs/visual-base-1.2.0.jar`.

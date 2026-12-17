@@ -6,6 +6,7 @@ import com.visualbase.VisualBaseConfig;
 import com.visualbase.VisualBaseManager;
 import com.visualbase.schematic.Schematic;
 import com.visualbase.schematic.SchematicFolders;
+import com.visualbase.schematic.SchematicLoader;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
@@ -24,6 +25,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 /**
  * Liquid-glass menu: a frosted panel over the blurred world, a sidebar with the logo and the
@@ -67,6 +71,15 @@ public class VisualBaseScreen extends Screen {
 
     // layout (GUI units), computed each frame
     private float px, py, pw, ph, sideW, listX, listY, listW, listH;
+
+    // 3D preview of the selected file
+    private PreviewScene preview;
+    private String previewPath;
+    private String previewError;
+    private float viewX, viewY, viewW, viewH;
+    private boolean viewPressed, viewDragging;
+    private double viewPressX, viewPressY, viewLastX, viewLastY;
+    private int[] viewPressBlock;
 
     public VisualBaseScreen(Screen parent) {
         super(Component.literal("Visual Base"));
@@ -150,8 +163,8 @@ public class VisualBaseScreen extends Screen {
         float e = 1 - (float) Math.pow(1 - open, 3);
         float alpha = e;
 
-        pw = Math.min(width - 20, 470);
-        ph = Math.min(height - 16, 280);
+        pw = Math.min(width - 16, 580);
+        ph = Math.min(height - 12, 340);
         px = (width - pw) / 2f;
         py = (height - ph) / 2f;
         sideW = Math.max(130, Math.min(190, pw * 0.40f));
@@ -169,6 +182,7 @@ public class VisualBaseScreen extends Screen {
         Glass.ring(g, px + 6, py + 6, sideW - 12, ph - 12, 13, 0.6f, Glass.argb(0.40f * alpha, 255), Glass.argb(0.10f * alpha, 255));
         Glass.end(g);
 
+        ensurePreview();
         drawSidebar(g, mouseX, mouseY, alpha);
         drawContent(g, mouseX, mouseY, alpha);
 
@@ -255,58 +269,121 @@ public class VisualBaseScreen extends Screen {
         });
     }
 
+    private void ensurePreview() {
+        SchematicFolders.Entry sel = selectedEntry();
+        String want = sel != null ? sel.path().toString() : null;
+        if (Objects.equals(want, previewPath)) return;
+        previewPath = want;
+        preview = null;
+        previewError = null;
+        if (want == null) return;
+        java.nio.file.Path file = sel.path();
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                return SchematicLoader.load(file);
+            } catch (Exception e) {
+                throw new CompletionException(e);
+            }
+        }).whenComplete((s, err) -> minecraft.execute(() -> {
+            if (!want.equals(previewPath)) return;
+            if (err != null || s == null) {
+                previewError = "Could not read this file";
+                return;
+            }
+            try {
+                preview = PreviewScene.build(s);
+                preview.setStand(VisualBaseConfig.get().standPoints.get(want));
+            } catch (Exception e) {
+                VisualBaseClient.LOGGER.warn("Preview failed", e);
+                previewError = "Preview not available";
+            }
+        }));
+    }
+
     private void drawContent(GuiGraphicsExtractor g, int mx, int my, float alpha) {
         VisualBaseConfig cfg = VisualBaseConfig.get();
-        float x = px + sideW + 8, w = pw - sideW - 22, y = py + 16;
+        float x = px + sideW + 8, w = pw - sideW - 22, y = py + 14;
         boolean placed = VisualBaseManager.hasPlacement();
+        SchematicFolders.Entry sel = selectedEntry();
 
-        // title + info
-        String head = VisualBaseManager.isLoading() ? "Loading..." : placed ? VisualBaseManager.schematic().name : "No base placed";
+        // ---- title + info
+        String head;
+        if (sel != null) {
+            String n = sel.displayName();
+            head = n.substring(n.lastIndexOf('/') + 1).replaceAll("(?i)\\.(litematic|nbt)$", "");
+        } else {
+            head = placed ? VisualBaseManager.schematic().name : "Pick a file";
+        }
         text(g, title(fit(head, w - 10)), x + 2, y, Glass.withAlpha(0xFFFFFF, alpha));
         y += 15;
         String info;
-        if (placed) {
-            Schematic s = VisualBaseManager.schematic();
-            BlockPos o = VisualBaseManager.origin();
-            info = s.sizeText() + "   •   " + VisualBaseManager.shownBlocks() + " / " + s.blockCount() + " blocks   •   " + o.getX() + " " + o.getY() + " " + o.getZ();
+        if (preview != null) {
+            Schematic s = preview.schematic;
+            info = s.sizeText() + "   \u2022   " + s.blockCount() + " blocks";
         } else {
-            SchematicFolders.Entry sel = selectedEntry();
-            info = sel != null ? "Selected: " + sel.displayName() : "Pick a file on the left";
+            info = sel != null ? (previewError != null ? previewError : "Loading preview...") : "Choose a .litematic file on the left";
+        }
+        if (placed) {
+            info += cfg.visible ? "   \u2022   base ON" : "   \u2022   placed, press B to show";
         }
         text(g, ui(fit(info, w - 4)), x + 2, y, Glass.mulAlpha(DIM, alpha));
-        y += 16;
+        y += 15;
 
-        // ---- show / hide card with the liquid glass switch
-        float cardH = 34;
+        // ---- 3D view
+        float controlsH = 22 + 5 + 20;
+        viewX = x;
+        viewY = y;
+        viewW = w;
+        viewH = py + ph - 12 - controlsH - 7 - y;
         Glass.begin(g);
-        Glass.rect(g, x, y, w, cardH, 12, Glass.argb(0.13f * alpha, 255), Glass.argb(0.06f * alpha, 255));
-        Glass.ring(g, x, y, w, cardH, 12, 0.6f, Glass.argb(0.50f * alpha, 255), Glass.argb(0.12f * alpha, 255));
+        Glass.rect(g, viewX, viewY, viewW, viewH, 13, Glass.argb(0.38f * alpha, 0), Glass.argb(0.22f * alpha, 0));
+        Glass.ring(g, viewX, viewY, viewW, viewH, 13, 0.6f, Glass.argb(0.55f * alpha, 255), Glass.argb(0.12f * alpha, 255));
         Glass.end(g);
-        text(g, ui("Show base"), x + 12, y + 7, Glass.mulAlpha(WHITE, alpha));
-        text(g, ui("Press B to switch"), x + 12, y + 18, Glass.mulAlpha(DIM, alpha));
+        if (preview != null) {
+            boolean over = mx >= viewX && mx < viewX + viewW && my >= viewY && my < viewY + viewH;
+            preview.render(g, viewX + 1, viewY + 1, viewW - 2, viewH - 2, over ? mx : Float.NaN, over ? my : Float.NaN, dt, alpha, viewDragging);
+            int[] st = preview.stand();
+            String chip = st != null ? "Standing on  " + st[0] + ", " + st[1] + ", " + st[2] : "Tap a block to stand on it";
+            Component cc = ui(chip);
+            float cw = font.width(cc) + 16;
+            Glass.begin(g);
+            Glass.rect(g, viewX + 8, viewY + 8, cw, 16, 8, Glass.argb(0.30f * alpha, 255), Glass.argb(0.16f * alpha, 255));
+            Glass.ring(g, viewX + 8, viewY + 8, cw, 16, 8, 0.6f, Glass.argb(0.7f * alpha, 255), Glass.argb(0.2f * alpha, 255));
+            Glass.end(g);
+            text(g, cc, viewX + 16, viewY + 12, Glass.mulAlpha(WHITE, alpha));
+            if (preview.isLowDetail()) {
+                text(g, ui("Big base: simplified preview"), viewX + 12, viewY + 28, Glass.mulAlpha(FAINT, alpha));
+            }
+            g.pose().pushMatrix();
+            g.pose().translate(viewX + 10, viewY + viewH - 12);
+            g.pose().scale(0.8f, 0.8f);
+            text(g, ui("Drag = rotate   \u2022   Scroll = zoom   \u2022   Tap a block = stand here"), 0, 0, Glass.mulAlpha(DIM, alpha));
+            g.pose().popMatrix();
+        } else {
+            String m = sel == null ? "Select a file to see it in 3D" : previewError != null ? previewError : "Loading preview...";
+            textCentered(g, ui(m), viewX + viewW / 2f, viewY + viewH / 2f - 4, Glass.mulAlpha(DIM, alpha));
+        }
+        y = viewY + viewH + 7;
+
+        // ---- switch / place / rotate / remove
+        float swW = 42, swH = SwitchSprite.heightFor(swW);
         if (showSwitch.target() != cfg.visible) showSwitch.animateTo(cfg.visible, 0f);
-        float swW = 54;
-        showSwitch.draw(g, x + w - 8 - swW / 2f, y + cardH / 2f, swW, alpha);
-        nextHots.add(new Hot("switch", x + w - 12 - swW, y, swW + 12, cardH, () -> {
+        showSwitch.draw(g, x + swW / 2f, y + 11, swW, alpha);
+        nextHots.add(new Hot("switch", x, y + 11 - swH / 2f, swW, swH, () -> {
             VisualBaseManager.toggleVisible();
             showSwitch.animateTo(VisualBaseConfig.get().visible, 0f);
         }));
-        y += cardH + 7;
-
-        // ---- primary action
-        SchematicFolders.Entry sel = selectedEntry();
+        float bx = x + swW + 6, rest = w - swW - 6;
+        float placeW = rest * 0.44f, otherW = (rest - placeW - 10) / 2f;
         boolean canPlace = sel != null && !VisualBaseManager.isLoading();
-        button(g, mx, my, "place", x, y, w, 22, ui(placed ? "Place here (replace)" : "Place here"), canPlace ? WHITE : FAINT, alpha, canPlace ? () -> {
+        button(g, mx, my, "place", bx, y, placeW, 22, ui("Place here"), canPlace ? WHITE : FAINT, alpha, canPlace ? () -> {
             Rotation rot = Rotation.values()[Math.floorMod(cfg.rotation, 4)];
-            VisualBaseManager.loadAndPlaceHere(sel.path(), rot);
+            int[] stand = cfg.standPoints.get(sel.path().toString());
+            VisualBaseManager.loadAndPlaceHere(sel.path(), rot, stand);
             onClose();
         } : null, 0.32f);
-        y += 27;
-
-        // ---- rotate / anchor / remove
-        float bw = (w - 10) / 3f;
         int rotDeg = (placed ? VisualBaseManager.rotation().ordinal() : Math.floorMod(cfg.rotation, 4)) * 90;
-        button(g, mx, my, "rotate", x, y, bw, 22, ui("Rotate " + rotDeg + "°"), WHITE, alpha, () -> {
+        button(g, mx, my, "rotate", bx + placeW + 5, y, otherW, 22, ui("Rotate " + rotDeg + "\u00B0"), WHITE, alpha, () -> {
             if (VisualBaseManager.hasPlacement()) {
                 VisualBaseManager.rotateCurrent();
             } else {
@@ -314,43 +391,19 @@ public class VisualBaseScreen extends Screen {
                 VisualBaseConfig.save();
             }
         });
-        button(g, mx, my, "anchor", x + bw + 5, y, bw, 22, ui("corner".equals(cfg.anchor) ? "Corner" : "Center"), WHITE, alpha, () -> {
-            cfg.anchor = "corner".equals(cfg.anchor) ? "center" : "corner";
-            VisualBaseConfig.save();
-        });
-        button(g, mx, my, "remove", x + (bw + 5) * 2, y, bw, 22, ui("Remove"), placed ? RED : FAINT, alpha,
+        button(g, mx, my, "remove", bx + placeW + 10 + otherW, y, otherW, 22, ui("Remove"), placed ? RED : FAINT, alpha,
                 placed ? VisualBaseManager::remove : null);
         y += 27;
 
-        // ---- height under your feet
-        text(g, ui("Height"), x + 2, y + 6, Glass.mulAlpha(SOFT, alpha));
-        String hv = (cfg.yOffset >= 0 ? "+" : "") + cfg.yOffset;
-        float cbx = x + w - 22 * 2 - 40;
-        button(g, mx, my, "hminus", cbx, y, 22, 20, ui("−"), WHITE, alpha, () -> {
-            cfg.yOffset = Math.max(-64, cfg.yOffset - 1);
-            VisualBaseConfig.save();
-        });
-        textCentered(g, ui(hv), cbx + 22 + 20, y + 6, Glass.mulAlpha(WHITE, alpha));
-        button(g, mx, my, "hplus", cbx + 22 + 40, y, 22, 20, ui("+"), WHITE, alpha, () -> {
-            cfg.yOffset = Math.min(64, cfg.yOffset + 1);
-            VisualBaseConfig.save();
-        });
-        y += 25;
-
         // ---- move the placed base
         text(g, ui("Move"), x + 2, y + 6, Glass.mulAlpha(SOFT, alpha));
-        String[] labels = {"X−", "X+", "Y−", "Y+", "Z−", "Z+"};
+        String[] labels = {"X\u2212", "X+", "Y\u2212", "Y+", "Z\u2212", "Z+"};
         int[][] moves = {{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
         float mx0 = x + 36, mbw = (w - 36 - 5 * 3) / 6f;
         for (int i = 0; i < 6; i++) {
             int[] mv = moves[i];
             button(g, mx, my, "move" + i, mx0 + i * (mbw + 3), y, mbw, 20, ui(labels[i]), placed ? WHITE : FAINT, alpha,
                     placed ? () -> VisualBaseManager.nudge(mv[0], mv[1], mv[2]) : null);
-        }
-        y += 27;
-
-        if (y + 10 < py + ph - 8) {
-            text(g, ui(fit("Real blocks hide the base — build it in the sky.", w)), x + 2, y, Glass.mulAlpha(FAINT, alpha));
         }
     }
 
@@ -399,6 +452,10 @@ public class VisualBaseScreen extends Screen {
 
     // ------------------------------------------------------------------ input (mouse + touch)
 
+    private boolean inView(double x, double y) {
+        return x >= viewX && x < viewX + viewW && y >= viewY && y < viewY + viewH;
+    }
+
     private boolean inList(double x, double y) {
         return x >= listX && x < listX + listW && y >= listY && y < listY + listH;
     }
@@ -415,6 +472,14 @@ public class VisualBaseScreen extends Screen {
             pressed = h.id();
             return true;
         }
+        if (inView(event.x(), event.y()) && preview != null) {
+            viewPressed = true;
+            viewDragging = false;
+            viewPressX = viewLastX = event.x();
+            viewPressY = viewLastY = event.y();
+            viewPressBlock = preview.hovered();
+            return true;
+        }
         if (inList(event.x(), event.y())) {
             draggingList = true;
             dragDistance = 0;
@@ -425,6 +490,13 @@ public class VisualBaseScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (viewPressed && preview != null) {
+            if (Math.abs(event.x() - viewPressX) + Math.abs(event.y() - viewPressY) > 4) viewDragging = true;
+            if (viewDragging) preview.rotate((float) (event.x() - viewLastX), (float) (event.y() - viewLastY));
+            viewLastX = event.x();
+            viewLastY = event.y();
+            return true;
+        }
         if (draggingList) {
             scroll -= (float) dy;
             dragDistance += Math.abs(dy);
@@ -436,6 +508,17 @@ public class VisualBaseScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (viewPressed) {
+            viewPressed = false;
+            // a tap on a block (not a drag) = stand on that block
+            if (!viewDragging && preview != null && viewPressBlock != null && previewPath != null) {
+                preview.setStand(viewPressBlock);
+                VisualBaseConfig.get().standPoints.put(previewPath, viewPressBlock);
+                VisualBaseConfig.save();
+            }
+            viewDragging = false;
+            return true;
+        }
         if (pressed != null) {
             Hot h = hotAt(event.x(), event.y());
             String id = pressed;
@@ -460,6 +543,10 @@ public class VisualBaseScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
+        if (preview != null && inView(mouseX, mouseY)) {
+            preview.zoom(vertical); // wheel up = zoom in
+            return true;
+        }
         if (inList(mouseX, mouseY)) {
             scroll -= (float) vertical * ROW_H;
             clampScroll();
