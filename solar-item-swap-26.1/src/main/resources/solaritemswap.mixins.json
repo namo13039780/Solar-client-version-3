@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "com.solarclient.itemswap.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "ItemModelResolverMixin",
+    "HumanoidMobRendererMixin",
+    "ItemStackMixin",
+    "GuiMixin",
+    "RenderSectionRegionMixin"
+  ],
+  "injectors": { "defaultRequire": 1 },
+  "overwrites": { "requireAnnotations": true }
+}
