@@ -14,7 +14,8 @@ import net.minecraft.world.phys.Vec3;
  * real blocks hidden behind walls: blocks got placed "in the air" in places you could not see, and the
  * outline of what you were aiming at was hidden by the base. Now:
  * <ul>
- *   <li>the crosshair stops at the visual base (nothing behind it can be clicked), except</li>
+ *   <li>the crosshair stops at solid walls of the visual base (nothing behind them can be clicked;
+ *       see-through blocks like glass, leaves and plants let it pass), except</li>
  *   <li>when the visual block it passes through is exactly the spot your new block would go into
  *       (you are aiming at a real block right behind it). Then that spot gets an outline, so you see
  *       where the block will be placed, like building in a Litematica schematic.</li>
@@ -43,13 +44,16 @@ public final class AimFilter {
         boolean blocked = false;
         BlockPos passed = null;
         for (BlockPos cell : cellsBetween(eye, end, target)) {
-            if (!VisualBaseManager.isFakeAt(cell)) continue;
+            var fake = VisualBaseManager.fakeStateAt(cell);
+            if (fake == null) continue;
             if (cell.equals(placeCell)) {
                 passed = cell;
-            } else {
+            } else if (fake.isSolidRender()) {
+                // a solid wall of the base is in the way: you could not see what is behind it
                 blocked = true;
                 break;
             }
+            // see-through base blocks (glass, leaves, plants, fences...) do not stop the crosshair
         }
         if (blocked) {
             mc.hitResult = BlockHitResult.miss(end, hit.getDirection(), target);

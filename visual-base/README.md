@@ -8,7 +8,7 @@
 
 ## ติดตั้ง
 1. ลง Fabric Loader 0.19.5 สำหรับ Minecraft 26.1
-2. ใส่ `visual-base-1.2.0.jar` และ **Fabric API** (เวอร์ชัน 26.1) ลงใน `.minecraft/mods`
+2. ใส่ `visual-base-1.3.0.jar` และ **Fabric API** (เวอร์ชัน 26.1) ลงใน `.minecraft/mods`
 
 ## วิธีใช้
 1. เอาไฟล์ `.litematic` (หรือ `.nbt` structure) ไปใส่ในโฟลเดอร์ใดก็ได้:
@@ -16,7 +16,7 @@
    - `.minecraft/schematics/` (โฟลเดอร์ของ Litematica — มีไฟล์อยู่แล้วก็ใช้ได้เลย)
    - มือถือ (Pojav / Zalith / FCL): `Download/visualbase/` หรือ `Documents/visualbase/` หรือวางไว้ใน `Download/` ตรงๆ ก็ได้
 2. เปิดเมนู: กด **V** หรือ กด ESC แล้วกดปุ่ม **Visual Base** มุมซ้ายบน หรือพิมพ์ `/vb`
-3. แตะเลือกไฟล์ → แบบบ้านจะขึ้นเป็น **3D** ในเมนู
+3. แตะเลือกไฟล์ (พิมพ์ชื่อในช่อง **ค้นหา** เหนือรายชื่อไฟล์เพื่อหาแบบได้) → แบบบ้านจะขึ้นเป็น **3D** ในเมนู
    - ลูกกลิ้งเมาส์ขึ้น = ซูมเข้า, ลง = ซูมออก
    - กดที่อากาศแล้วลาก = หมุนมุมมอง
    - เลื่อนเมาส์ผ่านบล็อก = มีกรอบเรืองแสงสีขาววิ่งตามบล็อกแบบนุ่มๆ
@@ -29,7 +29,9 @@
 
 ### สร้างบล็อกจริงในฐาน
 - บล็อกที่เราวางเองเป็นบล็อกจริงทันที ต่อบล็อกจากมันได้เลย
-- เล็งทะลุผนังของฐานไม่ได้แล้ว (กันวางบล็อกไปโผล่ข้างหลังผนัง/บนอากาศ)
+- เล็งทะลุผนังทึบของฐานไม่ได้ (กันวางบล็อกไปโผล่ข้างหลังผนัง/บนอากาศ) แต่บล็อกโปร่ง เช่น กระจก ใบไม้ ดอกไม้ รั้ว เล็งทะลุได้
+- วางบล็อกที่เหมือนกับบล็อกของแบบบ้านตรงจุดนั้นได้ปกติ (มอดเอาบล็อกภาพออกก่อนวาง)
+- ถ้าบล็อกขึ้นแล้วหายทันทีแม้ปิดฐานแล้ว (`/vb off`) แปลว่าเซิร์ฟไม่ให้วางตรงนั้น (เช่น พื้นที่ spawn/claim ของคนอื่น) ไม่ใช่มอด
 - ถ้าเล็งบล็อกจริงที่อยู่ติดกับบล็อกของฐาน บล็อกของฐานตรงที่จะวางจะมี **กรอบ** ให้เห็นว่าบล็อกจะไปลงตรงไหน
 
 ### ปุ่มในเมนู
@@ -64,12 +66,15 @@ visible only to you. Nothing is sent to the server.
 - **B** switches the base ON/OFF (or `/vb on|off|toggle`); a liquid-glass switch pops up at the top centre
   for 4 seconds (red to green / green to red). `/vb remove` removes the base.
 - Open the liquid-glass menu with **V**, the **Visual Base** button in the ESC menu, or `/vb`.
+- A search box above the file list filters the files as you type.
 - Selecting a file shows it in **3D** (real block models and textures): wheel up/down zooms, dragging rotates,
   hovering glides a glowing box over the blocks, tapping a block makes it your **stand point**.
   **Place here** anchors the base so that block is under your feet, switched OFF; press **B** to show it.
 - Building for real inside a base: blocks you place are solid at once (you can build on them straight away),
-  the crosshair can no longer reach through the base, and when your next block would fill a base block,
-  that spot gets an outline.
+  the crosshair can no longer reach through solid walls of the base (see-through blocks like glass, leaves,
+  plants and fences let it pass), the base block in the spot you place into is taken out first (so placing
+  the same block as the design works normally), and when your next block would fill a base block, that spot
+  gets an outline.
 - Building / switching on: the base rises layer by layer behind a white line that traces the blocks.
   Switching off / removing: the white line erases it from the top down. No message when it finishes.
 - Where a real block exists, the real block wins and that part of the base is not shown, so build in the sky.
@@ -93,4 +98,4 @@ Requires JDK 25.
 ```
 ./gradlew build
 ```
-The jar is in `build/libs/visual-base-1.2.0.jar`.
+The jar is in `build/libs/visual-base-1.3.0.jar`.

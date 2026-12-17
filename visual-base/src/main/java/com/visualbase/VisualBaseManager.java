@@ -138,6 +138,40 @@ public final class VisualBaseManager {
         if (ACTIVE.remove(pos.asLong()) != null) any = !ACTIVE.isEmpty();
     }
 
+    /** The visual-base block currently shown at this spot, or null. */
+    public static BlockState fakeStateAt(BlockPos pos) {
+        if (!any || writing || Thread.currentThread() != clientThread) return null;
+        return ACTIVE.get(pos.asLong());
+    }
+
+    /** Called right before the player uses an item on a block (placing). See MultiPlayerGameModeMixin. */
+    public static void beforeUseOn(net.minecraft.world.phys.BlockHitResult hit) {
+        if (!any || schematic == null || hit == null || hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) return;
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == null) return;
+        clearFake(level, hit.getBlockPos());
+        clearFake(level, hit.getBlockPos().relative(hit.getDirection()));
+    }
+
+    /** Takes one visual block out of the world (it comes back if the spot stays empty). */
+    private static void clearFake(ClientLevel level, BlockPos pos) {
+        BlockState fake = ACTIVE.get(pos.asLong());
+        if (fake == null) return;
+        ACTIVE.remove(pos.asLong());
+        int cx = pos.getX() >> 4, cz = pos.getZ() >> 4;
+        if (level.hasChunk(cx, cz) && level.getChunk(cx, cz).getBlockState(pos) == fake) {
+            writing = true;
+            try {
+                level.setBlock(pos, Blocks.AIR.defaultBlockState(), FLAGS, 512);
+            } finally {
+                writing = false;
+            }
+        }
+        // if the server does not put a block here, the visual block is shown again
+        RETRY.add(pos.asLong());
+        any = !ACTIVE.isEmpty();
+    }
+
     // =================================================================== info for GUI / HUD / lines
 
     public static boolean hasPlacement() {

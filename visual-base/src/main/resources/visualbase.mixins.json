@@ -7,7 +7,8 @@
     "BlockStateBaseMixin",
     "ClientLevelMixin",
     "MinecraftMixin",
-    "GuiGraphicsExtractorAccessor"
+    "GuiGraphicsExtractorAccessor",
+    "MultiPlayerGameModeMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -8,6 +8,7 @@ import com.visualbase.schematic.Schematic;
 import com.visualbase.schematic.SchematicFolders;
 import com.visualbase.schematic.SchematicLoader;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -48,6 +49,12 @@ public class VisualBaseScreen extends Screen {
     private final long openedAt = System.nanoTime();
     private final SwitchSprite showSwitch = new SwitchSprite(VisualBaseConfig.get().visible);
     private List<SchematicFolders.Entry> files = new ArrayList<>();
+    /** files matching the search text (what the list shows) */
+    private List<SchematicFolders.Entry> shown = new ArrayList<>();
+    private static String query = "";
+    private EditBox search;
+    private float searchX, searchY, searchW;
+    private float lastDelta;
 
     // list scrolling / selection pill
     private float scroll;
@@ -88,22 +95,55 @@ public class VisualBaseScreen extends Screen {
 
     @Override
     protected void init() {
+        search = new EditBox(font, 0, 0, 100, 12, Component.literal("Search"));
+        search.setBordered(false);
+        search.setMaxLength(64);
+        search.setTextColor(0xFFFFFFFF);
+        search.setTextShadow(false);
+        search.setHint(ui("Search files").withColor(0xA0FFFFFF));
+        search.setValue(query);
+        search.setResponder(q -> {
+            query = q;
+            applyFilter();
+            scroll = 0;
+        });
+        addWidget(search);
         if (files.isEmpty()) refreshFiles();
+        else applyFilter();
     }
 
     private void refreshFiles() {
         files = SchematicFolders.scan();
-        selected = -1;
-        String want = selectedPath != null ? selectedPath : VisualBaseConfig.get().lastFile;
-        for (int i = 0; i < files.size(); i++) {
-            if (files.get(i).path().toString().equals(want)) selected = i;
+        if (selectedPath == null) {
+            String want = VisualBaseConfig.get().lastFile;
+            for (SchematicFolders.Entry e : files) if (e.path().toString().equals(want)) selectedPath = want;
+            if (selectedPath == null && files.size() == 1) selectedPath = files.get(0).path().toString();
         }
-        if (selected < 0 && files.size() == 1) selected = 0;
+        applyFilter();
+    }
+
+    /** Shows only the files whose name contains the search text (ignoring case, spaces and _ -). */
+    private void applyFilter() {
+        String q = norm(query);
+        shown = new ArrayList<>();
+        for (SchematicFolders.Entry e : files) {
+            if (q.isEmpty() || norm(e.displayName()).contains(q) || norm(e.folderLabel()).contains(q)) shown.add(e);
+        }
+        selected = -1;
+        for (int i = 0; i < shown.size(); i++) {
+            if (shown.get(i).path().toString().equals(selectedPath)) selected = i;
+        }
         pillY = Float.NaN;
     }
 
+    private static String norm(String s) {
+        return s.toLowerCase(Locale.ROOT).replaceAll("[\\s_\\-]+", "");
+    }
+
     private SchematicFolders.Entry selectedEntry() {
-        return selected >= 0 && selected < files.size() ? files.get(selected) : null;
+        if (selectedPath == null) return null;
+        for (SchematicFolders.Entry e : files) if (e.path().toString().equals(selectedPath)) return e;
+        return null;
     }
 
     @Override
@@ -153,6 +193,7 @@ public class VisualBaseScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         super.extractRenderState(g, mouseX, mouseY, delta);
+        lastDelta = delta;
         long now = System.nanoTime();
         dt = Math.min(0.05f, (now - lastFrame) / 1e9f);
         lastFrame = now;
@@ -206,22 +247,44 @@ public class VisualBaseScreen extends Screen {
         // section label
         y += markH + 12;
         text(g, ui("Files"), x, y, Glass.mulAlpha(DIM, alpha));
-        int count = files.size();
-        Component cnt = ui(String.valueOf(count));
+        int count = shown.size();
+        Component cnt = ui(query.isEmpty() ? String.valueOf(count) : count + " / " + files.size());
         text(g, cnt, px + sideW - 16 - font.width(cnt), y, Glass.mulAlpha(FAINT, alpha));
+
+        // search field (glass pill with a magnifier)
+        searchX = px + 10;
+        searchY = y + 11;
+        searchW = sideW - 20;
+        boolean focused = search != null && search.isFocused();
+        Glass.begin(g);
+        Glass.rect(g, searchX, searchY, searchW, 17, 8.5f, Glass.argb((focused ? 0.24f : 0.14f) * alpha, 255), Glass.argb((focused ? 0.16f : 0.07f) * alpha, 255));
+        Glass.ring(g, searchX, searchY, searchW, 17, 8.5f, 0.6f, Glass.argb((focused ? 0.85f : 0.5f) * alpha, 255), Glass.argb(0.14f * alpha, 255));
+        Glass.ring(g, searchX + 6, searchY + 4.5f, 6.5f, 6.5f, 3.25f, 1f, Glass.argb(0.85f * alpha, 255), Glass.argb(0.85f * alpha, 255));
+        Glass.end(g);
+        g.fill(Math.round(searchX + 11.5f), Math.round(searchY + 10.5f), Math.round(searchX + 13), Math.round(searchY + 12), Glass.withAlpha(0xFFFFFF, 0.85f * alpha));
+        if (search != null) {
+            search.setX(Math.round(searchX + 17));
+            search.setY(Math.round(searchY + 5));
+            search.setWidth(Math.round(searchW - 22));
+            search.extractRenderState(g, mx, my, lastDelta);
+        }
 
         // file list
         listX = px + 10;
-        listY = y + 12;
+        listY = searchY + 21;
         listW = sideW - 20;
         float bottomBar = py + ph - 34;
         listH = bottomBar - listY - 4;
         clampScroll();
 
         g.enableScissor(Math.round(listX), Math.round(listY), Math.round(listX + listW), Math.round(listY + listH));
-        if (files.isEmpty()) {
+        if (files.isEmpty() || shown.isEmpty()) {
             float ty = listY + 6;
-            for (String line : new String[]{"No .litematic files yet.", "Put them in:", "  .minecraft/visualbase", "  .minecraft/schematics", "  Download/visualbase", "then tap Refresh."}) {
+            if (!files.isEmpty()) {
+                text(g, ui("No file matches \"" + fit(query, listW - 70) + "\""), listX + 6, ty, Glass.mulAlpha(DIM, alpha));
+                ty = Float.MAX_VALUE;
+            }
+            for (String line : ty == Float.MAX_VALUE ? new String[0] : new String[]{"No .litematic files yet.", "Put them in:", "  .minecraft/visualbase", "  .minecraft/schematics", "  Download/visualbase", "then tap Refresh."}) {
                 text(g, ui(line), listX + 6, ty, Glass.mulAlpha(line.startsWith("  ") ? SOFT : DIM, alpha));
                 ty += 11;
             }
@@ -245,7 +308,7 @@ public class VisualBaseScreen extends Screen {
                 Glass.rect(g, listX, ry, listW, ROW_H - 2, 9, Glass.argb(0.08f * ha * alpha, 255), Glass.argb(0.05f * ha * alpha, 255));
                 Glass.end(g);
             }
-            SchematicFolders.Entry en = files.get(i);
+            SchematicFolders.Entry en = shown.get(i);
             String name = en.displayName();
             int slash = name.lastIndexOf('/');
             String shortName = slash >= 0 ? name.substring(slash + 1) : name;
@@ -446,7 +509,7 @@ public class VisualBaseScreen extends Screen {
     }
 
     private void clampScroll() {
-        float max = Math.max(0, files.size() * ROW_H - listH);
+        float max = Math.max(0, shown.size() * ROW_H - listH);
         scroll = Math.max(0, Math.min(max, scroll));
     }
 
@@ -467,6 +530,16 @@ public class VisualBaseScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        boolean onSearch = event.x() >= searchX && event.x() < searchX + searchW && event.y() >= searchY && event.y() < searchY + 17;
+        if (search != null) {
+            if (onSearch) {
+                setFocused(search);
+                search.setFocused(true);
+                return search.mouseClicked(event, doubleClick) || true;
+            }
+            search.setFocused(false);
+            if (getFocused() == search) setFocused(null);
+        }
         Hot h = hotAt(event.x(), event.y());
         if (h != null) {
             pressed = h.id();
@@ -531,9 +604,9 @@ public class VisualBaseScreen extends Screen {
             // a tap (not a scroll drag) selects the row
             if (dragDistance < 4 && inList(event.x(), event.y())) {
                 int idx = (int) ((event.y() - listY + scroll) / ROW_H);
-                if (idx >= 0 && idx < files.size()) {
+                if (idx >= 0 && idx < shown.size()) {
                     selected = idx;
-                    selectedPath = files.get(idx).path().toString();
+                    selectedPath = shown.get(idx).path().toString();
                 }
             }
             return true;
@@ -557,6 +630,8 @@ public class VisualBaseScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        // while typing a search, keys are text
+        if (search != null && search.isFocused()) return super.keyPressed(event);
         // the switch key works inside the menu too
         if (VisualBaseClient.toggleKeyMatches(event)) {
             VisualBaseManager.toggleVisible();
