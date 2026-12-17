@@ -3,21 +3,29 @@ on:
   push:
     paths:
       - 'visual-base/**'
+      - 'visual-base-1.21.11/**'
       - '.github/workflows/visual-base.yml'
   workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - dir: visual-base
+            java: 25
+          - dir: visual-base-1.21.11
+            java: 21
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 25
+          java-version: ${{ matrix.java }}
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew && ./gradlew build --no-daemon
-        working-directory: visual-base
+        working-directory: ${{ matrix.dir }}
       - uses: actions/upload-artifact@v4
         with:
-          name: visual-base-jar
-          path: visual-base/build/libs/*.jar
+          name: ${{ matrix.dir }}-jar
+          path: ${{ matrix.dir }}/build/libs/*.jar

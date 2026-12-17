@@ -1,5 +1,7 @@
 # Visual Base (Fabric 26.1)
 
+> เวอร์ชันสำหรับ Minecraft 1.21.11 อยู่ที่ [`../visual-base-1.21.11`](../visual-base-1.21.11/README.md) / A 1.21.11 build lives in `visual-base-1.21.11`.
+
 ![logo](src/main/resources/assets/visualbase/icon.png)
 
 มอดฝั่ง client สำหรับ **Minecraft 26.1 / Fabric Loader 0.19.5** (+ Fabric API)
