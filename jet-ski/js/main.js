@@ -134,6 +134,7 @@ async function boot() {
   }
   function setOverlay(id) {
     for (const o of ['title', 'pause', 'over']) $(o).classList.toggle('on', o === id);
+    hud.classList.toggle('on', !id && S.mode !== 'title');
   }
 
   // --- scoring ---

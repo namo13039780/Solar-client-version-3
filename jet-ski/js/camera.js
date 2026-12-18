@@ -24,9 +24,9 @@ export class ChaseCam {
     if (mode === 'title' || mode === 'crash') {
       // slow cinematic orbit
       this.orbit += dt * (mode === 'title' ? 0.12 : 0.25);
-      const r = mode === 'title' ? 9.5 : 11 + Math.min(this.orbit, 2) * 2;
+      const r = mode === 'title' ? 12 : 11 + Math.min(this.orbit, 2) * 2;
       const a = (mode === 'title' ? p.heading + 2.5 : this.yaw) + this.orbit;
-      const tgt = new THREE.Vector3(p.x - Math.sin(a) * r, p.y + (mode === 'title' ? 2.2 : 4), p.z + Math.cos(a) * r);
+      const tgt = new THREE.Vector3(p.x - Math.sin(a) * r, p.y + (mode === 'title' ? 3.2 : 4), p.z + Math.cos(a) * r);
       this.pos.lerp(tgt, 1 - Math.exp(-3 * dt));
       this.look.lerp(new THREE.Vector3(p.x, p.y + 1.1, p.z), 1 - Math.exp(-5 * dt));
       cam.position.copy(this.pos);
