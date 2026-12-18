@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingLeft="20dp"
+        android:paddingRight="20dp"
+        android:paddingTop="24dp"
+        android:paddingBottom="40dp">
+
+        <com.jarvis.assistant.HudView
+            android:id="@+id/hud"
+            android:layout_width="280dp"
+            android:layout_height="280dp"
+            android:layout_gravity="center_horizontal" />
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:letterSpacing="0.15"
+            android:textColor="@color/cyan"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/heard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:textColor="@color/text_dim"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/reply"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center"
+            android:textColor="@color/text"
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/toggle"
+            style="@style/HudButton"
+            android:layout_marginTop="18dp"
+            android:textSize="17sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/typed"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/hud_input"
+                android:hint="พิมพ์คำสั่งทดสอบ เช่น เข้ายูทูปค้นหา drdonut"
+                android:imeOptions="actionSend"
+                android:inputType="text"
+                android:textColor="@color/text"
+                android:textColorHint="@color/text_dim"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/send"
+                style="@style/HudButton"
+                android:layout_width="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_marginTop="0dp"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:text="ส่ง" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/talk"
+            style="@style/HudButton"
+            android:text="🎙  สั่งงานด้วยเสียงตอนนี้ (ไม่ต้องพูด Hey Jarvis)" />
+
+        <TextView style="@style/HudSection" android:text="// ตั้งค่าสิทธิ์" />
+        <TextView
+            style="@style/HudLabel"
+            android:text="กดเปิดให้ครบทุกข้อ ข้อที่เสร็จแล้วจะมีเครื่องหมาย ✓" />
+
+        <Button android:id="@+id/perm_runtime" style="@style/HudButton" />
+        <Button android:id="@+id/perm_overlay" style="@style/HudButton" />
+        <Button android:id="@+id/perm_notif" style="@style/HudButton" />
+        <Button android:id="@+id/perm_a11y" style="@style/HudButton" />
+        <Button android:id="@+id/perm_battery" style="@style/HudButton" />
+        <Button
+            android:id="@+id/perm_restricted"
+            style="@style/HudButton"
+            android:text="ถ้าเปิดข้อ 3-4 ไม่ได้ (ขึ้นว่า Restricted setting) แตะที่นี่" />
+
+        <TextView style="@style/HudSection" android:text="// สมองของ JARVIS (Claude)" />
+        <TextView
+            style="@style/HudLabel"
+            android:text="ใส่ API key จาก console.anthropic.com เพื่อให้ JARVIS คุยเล่นและเข้าใจคำสั่งยาก ๆ ได้ (คำสั่งพื้นฐานใช้ได้โดยไม่ต้องมี key)" />
+
+        <EditText
+            android:id="@+id/api_key"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/hud_input"
+            android:hint="sk-ant-..."
+            android:inputType="textPassword"
+            android:textColor="@color/text"
+            android:textColorHint="@color/text_dim"
+            android:textSize="14sp" />
+
+        <Button android:id="@+id/save_key" style="@style/HudButton" android:text="บันทึก API key" />
+
+        <TextView style="@style/HudSection" android:text="// เสียงของ JARVIS" />
+
+        <Button android:id="@+id/language" style="@style/HudButton" />
+        <Button android:id="@+id/voice_th" style="@style/HudButton" />
+        <Button android:id="@+id/voice_en" style="@style/HudButton" />
+
+        <TextView android:id="@+id/pitch_label" style="@style/HudLabel" />
+        <SeekBar android:id="@+id/pitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" />
+
+        <TextView android:id="@+id/rate_label" style="@style/HudLabel" />
+        <SeekBar android:id="@+id/rate" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" />
+
+        <Button android:id="@+id/test_voice" style="@style/HudButton" android:text="ทดสอบเสียง" />
+
+        <TextView android:id="@+id/sens_label" style="@style/HudLabel" />
+        <SeekBar android:id="@+id/sensitivity" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="8" />
+
+        <TextView style="@style/HudSection" android:text="// สายเรียกเข้า (LINE / Messenger / Discord / โทรศัพท์)" />
+
+        <Switch android:id="@+id/announce" style="@style/HudSwitch" android:text="บอกเมื่อมีสายเข้า แล้วถามว่าจะรับไหม" />
+        <Switch android:id="@+id/auto_answer" style="@style/HudSwitch" android:text="รับสายอัตโนมัติทุกสาย" />
+        <Switch android:id="@+id/follow_up" style="@style/HudSwitch" android:text="คุยต่อได้โดยไม่ต้องพูด Hey Jarvis ซ้ำ" />
+
+        <TextView
+            style="@style/HudLabel"
+            android:layout_marginTop="22dp"
+            android:text="ตัวอย่างคำสั่ง (พูด Hey Jarvis ก่อน รอ JARVIS ตอบ แล้วค่อยสั่ง):\n• เข้ายูทูปค้นหาคลิป drdonut ให้หน่อย\n• เปิดติ๊กต๊อกค้นหาแมวตลก\n• เปิดไลน์ / เปิดดิสคอร์ด\n• รับสาย / ไม่รับสาย\n• วางสาย / ออกจากคอล\n• วางสายในอีก 10 นาที / ยกเลิกการวางสาย\n• เปิดไฟฉาย / ปิดไฟฉาย / เพิ่มเสียง\n• ตอนนี้กี่โมง\n• หรือคุยเล่นอะไรก็ได้ (ต้องใส่ API key)" />
+    </LinearLayout>
+</ScrollView>

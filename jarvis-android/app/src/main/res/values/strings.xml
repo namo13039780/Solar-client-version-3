@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">JARVIS</string>
+    <string name="accessibility_description">ให้ JARVIS กดปุ่มและพิมพ์ค้นหาในแอปแทนท่านได้ (เช่น ค้นหาใน TikTok, กดรับสาย/วางสาย) JARVIS จะอ่านหน้าจอเฉพาะตอนที่ท่านสั่งเท่านั้น</string>
+</resources>

@@ -1,0 +1,373 @@
+package com.jarvis.assistant
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.util.Log
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * The always-on part of JARVIS. Runs as a foreground service so it keeps
+ * listening for "Hey Jarvis" while you use other apps or are on the home screen.
+ *
+ * Flow: wake word -> JARVIS answers ("ครับท่าน?") -> listens for the command ->
+ * runs it (or asks Claude) -> speaks the reply -> back to standby.
+ */
+class JarvisService : Service() {
+
+    companion object {
+        const val ACTION_STOP = "com.jarvis.assistant.STOP"
+        const val ACTION_WAKE = "com.jarvis.assistant.WAKE"
+        const val ACTION_TEXT = "com.jarvis.assistant.TEXT"
+        const val EXTRA_TEXT = "text"
+        private const val CHANNEL = "jarvis_standby"
+        private const val NOTIF_ID = 7
+        private const val TAG = "JarvisService"
+
+        @Volatile var instance: JarvisService? = null
+            private set
+
+        fun start(context: Context, action: String? = null, text: String? = null) {
+            val i = Intent(context, JarvisService::class.java).setAction(action)
+            if (text != null) i.putExtra(EXTRA_TEXT, text)
+            context.startForegroundService(i)
+        }
+
+        fun stop(context: Context) {
+            context.startService(Intent(context, JarvisService::class.java).setAction(ACTION_STOP))
+        }
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+    private lateinit var prefs: Prefs
+    private lateinit var voice: JarvisVoice
+    private lateinit var listener: CommandListener
+    private lateinit var brain: JarvisBrain
+    private lateinit var actions: AppActions
+    private lateinit var calls: CallController
+    private lateinit var overlay: OverlayHud
+    private var detector: WakeWordDetector? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var busy = false
+    /** Actions to run once JARVIS has finished speaking (e.g. answering a call). */
+    private val afterSpeech = mutableListOf<() -> Unit>()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = Prefs(this)
+        if (!goForeground()) { stopSelf(); return }
+        instance = this
+        voice = JarvisVoice(this, prefs)
+        listener = CommandListener(this)
+        brain = JarvisBrain(prefs)
+        actions = AppActions(this)
+        calls = CallController(this)
+        overlay = OverlayHud(this)
+        try {
+            detector = WakeWordDetector(this, { prefs.wakeThreshold }) { _ -> main.post { onWake() } }.also { it.start() }
+        } catch (e: Exception) {
+            Log.e(TAG, "wake word engine failed", e)
+        }
+        CallNotificationListener.onRinging = { info -> main.post { onIncomingCall(info) } }
+        wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jarvis:standby").apply { setReferenceCounted(false); acquire() }
+        JarvisBus.state(JarvisState.STANDBY)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (instance == null) return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> { prefs.enabled = false; stopSelf() }
+            ACTION_WAKE -> main.post { onWake() }
+            ACTION_TEXT -> intent.getStringExtra(EXTRA_TEXT)?.let { t -> main.post { onTypedCommand(t) } }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        if (instance === this) {
+            instance = null
+            CallNotificationListener.onRinging = null
+            calls.cancelScheduled()
+            listener.cancel()
+            overlay.hide()
+            voice.shutdown()
+            detector?.stop()
+            worker.shutdownNow()
+            wakeLock?.let { if (it.isHeld) it.release() }
+        }
+        JarvisBus.state(JarvisState.OFF)
+        super.onDestroy()
+    }
+
+    // ---------------------------------------------------------------- notification
+
+    private fun goForeground(): Boolean {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "JARVIS standby", NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, 1, Intent(this, JarvisService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
+        val wake = PendingIntent.getService(this, 2, Intent(this, JarvisService::class.java).setAction(ACTION_WAKE), PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_jarvis)
+            .setContentTitle("J.A.R.V.I.S. พร้อมรับคำสั่ง")
+            .setContentText("พูดว่า “Hey Jarvis” ได้ทุกเมื่อ")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "สั่งงาน", wake).build())
+            .addAction(Notification.Action.Builder(null, "ปิด JARVIS", stop).build())
+            .build()
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(NOTIF_ID, n)
+            }
+            true
+        } catch (e: Exception) {
+            // Android 14+ only allows microphone services started from the open app.
+            Log.e(TAG, "cannot start in foreground", e)
+            false
+        }
+    }
+
+    // ---------------------------------------------------------------- conversation
+
+    private fun th(thai: String, english: String) = if (prefs.isThai) thai else english
+    private val langTag get() = if (prefs.isThai) "th-TH" else "en-US"
+
+    private fun begin(): Boolean {
+        if (busy) return false
+        busy = true
+        detector?.pause()
+        overlay.show()
+        return true
+    }
+
+    private fun onWake() {
+        if (!begin()) return
+        JarvisBus.state(JarvisState.ACKNOWLEDGING)
+        val ack = if (prefs.isThai) listOf("ครับท่าน?", "ว่าไงครับท่าน", "ผมฟังอยู่ครับ", "ครับ มีอะไรให้รับใช้ครับ")
+        else listOf("Yes, sir?", "At your service, sir.", "I'm listening, sir.", "Sir?")
+        voice.speak(ack.random()) { listen() }
+    }
+
+    private fun onTypedCommand(text: String) {
+        if (!begin()) return
+        JarvisBus.heard(text)
+        handle(text)
+    }
+
+    private fun listen(followUp: Boolean = false) {
+        JarvisBus.state(JarvisState.LISTENING)
+        if (!listener.available) {
+            respond(th("เครื่องนี้ยังไม่มีระบบแปลงเสียงเป็นข้อความครับ กรุณาติดตั้งแอป Google", "Speech recognition isn't available on this phone, sir."))
+            return
+        }
+        listener.listen(langTag, onPartial = { JarvisBus.heard(it) }) { text ->
+            if (text == null) {
+                if (followUp) finish() else respond(th("ขออภัยครับ ผมไม่ได้ยิน", "Sorry sir, I didn't catch that."))
+            } else {
+                JarvisBus.heard(text)
+                handle(text)
+            }
+        }
+    }
+
+    private fun respond(text: String, followUp: Boolean = false) {
+        JarvisBus.state(JarvisState.SPEAKING)
+        JarvisBus.reply(text)
+        voice.speak(text) {
+            val todo = afterSpeech.toList(); afterSpeech.clear()
+            todo.forEach { runCatching(it) }
+            if (followUp) listen(followUp = true) else finish()
+        }
+    }
+
+    private fun finish() {
+        listener.cancel()
+        overlay.hide()
+        busy = false
+        JarvisBus.state(JarvisState.STANDBY)
+        detector?.resume()
+    }
+
+    private fun handle(text: String) {
+        when (val cmd = CommandRouter.parse(text)) {
+            is Command.Chat -> {
+                if (!brain.configured) {
+                    respond(th("ถ้าอยากคุยเล่นกับผม ใส่ Claude API key ในแอปก่อนนะครับท่าน", "To chat with me, please add a Claude API key in the app, sir."))
+                    return
+                }
+                JarvisBus.state(JarvisState.THINKING)
+                worker.execute {
+                    val reply = brain.ask(cmd.text) { call -> runOnMain { runTool(call) } }
+                    main.post { respond(reply, followUp = prefs.followUp) }
+                }
+            }
+            Command.Cancel -> respond(th("ครับท่าน", "Very well, sir."))
+            else -> respond(execute(cmd))
+        }
+    }
+
+    private fun <T> runOnMain(block: () -> T): T {
+        if (Looper.myLooper() == Looper.getMainLooper()) return block()
+        var result: Result<T>? = null
+        val latch = CountDownLatch(1)
+        main.post { result = runCatching(block); latch.countDown() }
+        latch.await(10, TimeUnit.SECONDS)
+        return result?.getOrThrow() ?: throw IllegalStateException("timeout")
+    }
+
+    /** Runs a command on the phone and returns what JARVIS says about it. */
+    private fun execute(cmd: Command): String = when (cmd) {
+        Command.AnswerCall -> {
+            if (CallNotificationListener.ringingCall() == null && !calls.hasAnyCall()) th("ตอนนี้ไม่มีสายเรียกเข้าครับท่าน", "There's no incoming call, sir.")
+            else { afterSpeech.add { calls.answer() }; th("รับสายครับ", "Answering, sir.") }
+        }
+        Command.DeclineCall -> when (calls.decline()) {
+            CallController.Result.OK -> th("ปฏิเสธสายแล้วครับ", "Call declined, sir.")
+            CallController.Result.NO_CALL -> th("ตอนนี้ไม่มีสายเรียกเข้าครับ", "There's no incoming call, sir.")
+            CallController.Result.FAILED -> th("ผมกดปฏิเสธสายไม่ได้ครับ ลองเปิดสิทธิ์การช่วยเหลือพิเศษให้ผมนะครับ", "I couldn't decline it, sir.")
+        }
+        is Command.EndCall -> if (cmd.delaySeconds > 0) {
+            calls.scheduleHangUp(cmd.delaySeconds) { r ->
+                if (r == CallController.Result.OK) Log.i(TAG, "scheduled hang-up done")
+            }
+            th("รับทราบครับ ผมจะวางสายให้ในอีก ${durationTh(cmd.delaySeconds)}", "Understood. I'll end the call in ${durationEn(cmd.delaySeconds)}, sir.")
+        } else when (calls.hangUp()) {
+            CallController.Result.OK -> th("วางสายแล้วครับท่าน", "Call ended, sir.")
+            CallController.Result.NO_CALL -> th("ตอนนี้ไม่มีสายที่คุยอยู่ครับ", "You're not on a call, sir.")
+            CallController.Result.FAILED -> th("ผมวางสายไม่ได้ครับ ลองเปิดสิทธิ์การช่วยเหลือพิเศษให้ผมนะครับ", "I couldn't end the call, sir.")
+        }
+        Command.CancelScheduledEnd -> if (calls.cancelScheduled()) th("ยกเลิกการวางสายอัตโนมัติแล้วครับ", "Scheduled hang-up cancelled, sir.")
+        else th("ไม่มีการตั้งเวลาวางสายไว้ครับ", "There was nothing scheduled, sir.")
+        is Command.Search -> if (actions.search(cmd.app, cmd.query)) th("กำลังค้นหา ${cmd.query} ใน ${cmd.app.label} ครับ", "Searching ${cmd.app.label} for ${cmd.query}, sir.")
+        else th("ไม่พบแอป ${cmd.app.label} ในเครื่องครับ", "${cmd.app.label} isn't installed, sir.")
+        is Command.OpenKnownApp -> actions.open(cmd.app)?.let { th("เปิด $it ให้แล้วครับ", "Opening $it, sir.") }
+            ?: th("ไม่พบแอป ${cmd.app.label} ในเครื่องครับ", "${cmd.app.label} isn't installed, sir.")
+        is Command.OpenAppByName -> actions.openByName(cmd.name)?.let { th("เปิด $it ให้แล้วครับ", "Opening $it, sir.") }
+            ?: th("ผมหาแอป ${cmd.name} ในเครื่องไม่เจอครับ", "I can't find an app called ${cmd.name}, sir.")
+        is Command.WebSearch -> if (actions.webSearch(cmd.query)) th("กำลังค้นหา ${cmd.query} ครับ", "Searching for ${cmd.query}, sir.")
+        else th("เปิดการค้นหาไม่ได้ครับ", "I couldn't open a search, sir.")
+        is Command.Flashlight -> if (actions.flashlight(cmd.on)) th(if (cmd.on) "เปิดไฟฉายแล้วครับ" else "ปิดไฟฉายแล้วครับ", if (cmd.on) "Flashlight on, sir." else "Flashlight off, sir.")
+        else th("เครื่องนี้ไม่มีไฟฉายครับ", "This phone has no flashlight, sir.")
+        is Command.Volume -> { actions.volume(cmd.up); th(if (cmd.up) "เพิ่มเสียงแล้วครับ" else "ลดเสียงแล้วครับ", if (cmd.up) "Volume up, sir." else "Volume down, sir.") }
+        Command.TellTime -> {
+            val c = Calendar.getInstance()
+            th("ตอนนี้เวลา ${c.get(Calendar.HOUR_OF_DAY)} นาฬิกา ${c.get(Calendar.MINUTE)} นาทีครับ",
+                "It's ${SimpleDateFormat("h:mm a", Locale.UK).format(c.time)}, sir.")
+        }
+        Command.TellDate -> th("วันนี้${SimpleDateFormat("EEEEที่ d MMMM yyyy", Locale("th", "TH")).format(Date())}ครับ",
+            "Today is ${SimpleDateFormat("EEEE d MMMM yyyy", Locale.UK).format(Date())}, sir.")
+        Command.Cancel -> th("ครับท่าน", "Very well, sir.")
+        is Command.Chat -> ""
+    }
+
+    private fun durationTh(s: Int) = when {
+        s % 3600 == 0 -> "${s / 3600} ชั่วโมงครับ"
+        s % 60 == 0 -> "${s / 60} นาทีครับ"
+        else -> "$s วินาทีครับ"
+    }
+
+    private fun durationEn(s: Int) = when {
+        s % 3600 == 0 -> "${s / 3600} hour" + if (s / 3600 > 1) "s" else ""
+        s % 60 == 0 -> "${s / 60} minute" + if (s / 60 > 1) "s" else ""
+        else -> "$s seconds"
+    }
+
+    /** Runs a tool Claude asked for. Main thread. */
+    private fun runTool(call: JarvisBrain.ToolCall): String {
+        val i = call.input
+        return when (call.name) {
+            "open_app" -> {
+                val name = i["app_name"]?.toString().orEmpty()
+                actions.openByName(name)?.let { "opened $it" } ?: "app '$name' not found on this phone"
+            }
+            "search_in_app" -> {
+                val app = when (i["app"]?.toString()) {
+                    "youtube" -> KnownApp.YOUTUBE; "tiktok" -> KnownApp.TIKTOK; "spotify" -> KnownApp.SPOTIFY
+                    "maps" -> KnownApp.MAPS; "shopee" -> KnownApp.SHOPEE; "facebook" -> KnownApp.FACEBOOK
+                    "instagram" -> KnownApp.INSTAGRAM; else -> KnownApp.GOOGLE
+                }
+                val q = i["query"]?.toString().orEmpty()
+                if (actions.search(app, q)) "searching ${app.label} for '$q'" else "${app.label} is not installed"
+            }
+            "call_control" -> when (i["action"]?.toString()) {
+                "answer" -> if (CallNotificationListener.ringingCall() != null || calls.hasAnyCall()) {
+                    afterSpeech.add { calls.answer() }; "the call will be answered after you finish speaking"
+                } else "no incoming call"
+                "decline" -> calls.decline().name.lowercase()
+                "cancel_scheduled_hang_up" -> if (calls.cancelScheduled()) "cancelled" else "nothing was scheduled"
+                else -> {
+                    val delay = (i["delay_seconds"] as? Number)?.toInt() ?: 0
+                    if (delay > 0) { calls.scheduleHangUp(delay) {}; "will hang up in $delay seconds" }
+                    else calls.hangUp().name.lowercase()
+                }
+            }
+            "device_control" -> when (i["action"]?.toString()) {
+                "flashlight_on" -> if (actions.flashlight(true)) "flashlight on" else "no flashlight"
+                "flashlight_off" -> if (actions.flashlight(false)) "flashlight off" else "no flashlight"
+                "volume_up" -> { actions.volume(true); "volume raised" }
+                else -> { actions.volume(false); "volume lowered" }
+            }
+            else -> "unknown tool"
+        }
+    }
+
+    // ---------------------------------------------------------------- calls
+
+    private fun onIncomingCall(info: CallInfo) {
+        if (prefs.autoAnswer) {
+            main.postDelayed({ calls.answer() }, 1500)
+            return
+        }
+        if (!prefs.announceCalls || !begin()) return
+        JarvisBus.state(JarvisState.SPEAKING)
+        val msg = th("ท่านครับ มีสายเรียกเข้าจาก ${info.caller} ทาง ${info.appName} ครับ จะรับสายไหมครับ",
+            "Sir, ${info.caller} is calling on ${info.appName}. Shall I answer?")
+        JarvisBus.reply(msg)
+        voice.speak(msg) { listenForCallDecision() }
+    }
+
+    private fun listenForCallDecision() {
+        JarvisBus.state(JarvisState.LISTENING)
+        listener.listen(langTag, onPartial = { JarvisBus.heard(it) }) { text ->
+            if (text == null) { finish(); return@listen }
+            JarvisBus.heard(text)
+            val t = text.lowercase()
+            val cmd = CommandRouter.parse(text)
+            val no = cmd is Command.DeclineCall || cmd is Command.EndCall ||
+                listOf("ไม่", "no", "don't", "ไม่ต้อง", "ไม่รับ").any { t.startsWith(it) || t.contains("ไม่รับ") }
+            val yes = !no && (cmd is Command.AnswerCall ||
+                listOf("รับ", "ใช่", "เอา", "โอเค", "ok", "yes", "sure", "ได้", "answer").any { t.contains(it) })
+            when {
+                yes -> { calls.answer(); finish() }
+                no -> {
+                    calls.decline()
+                    respond(th("ปฏิเสธสายให้แล้วครับ", "Declined, sir."))
+                }
+                else -> handle(text)
+            }
+        }
+    }
+}
