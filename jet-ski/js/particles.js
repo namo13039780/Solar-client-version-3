@@ -17,6 +17,7 @@ export class Particles {
     this.a0 = new Float32Array(MAX);
     this.type = new Uint8Array(MAX);
     this.drag = new Float32Array(MAX);
+    this.seed = new Float32Array(MAX);
     const g = new THREE.BufferGeometry();
     this.posAttr = new THREE.BufferAttribute(new Float32Array(MAX * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.datAttr = new THREE.BufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage);
@@ -49,10 +50,19 @@ export class Particles {
           vec2 c = gl_PointCoord - 0.5;
           float r = length(c) * 2.0;
           if (r > 1.0) discard;
-          float t = vD.z;
+          float t = floor(vD.z);
+          float seed = fract(vD.z) + 0.1;
           vec4 o;
-          if (t < 0.5) {        // droplet cluster
-            float a = smoothstep(1.0, 0.2, r) * vD.y;
+          if (t < 0.5) {        // a cluster of small droplets, not a soft ball
+            float a = 0.0;
+            for (int k = 0; k < 7; k++) {
+              float fk = float(k);
+              vec2 off = vec2(fract(sin(seed * 91.3 + fk * 17.1) * 4375.5), fract(sin(seed * 47.7 + fk * 31.7) * 2342.1)) - 0.5;
+              float rr = 0.07 + 0.08 * fract(seed * 13.1 + fk * 0.37);
+              a += smoothstep(rr, rr * 0.25, length(c - off * 0.7));
+            }
+            a = min(a, 1.0) * 0.9 + smoothstep(1.0, 0.0, r) * 0.12;
+            a *= vD.y;
             vec3 col = vec3(0.86, 0.92, 0.95) * vLit;
             o = vec4(col * a, a);
           } else if (t < 1.5) { // mist
@@ -83,6 +93,7 @@ export class Particles {
     const i = this.n++;
     this.p[i * 3] = x; this.p[i * 3 + 1] = y; this.p[i * 3 + 2] = z;
     this.v[i * 3] = vx; this.v[i * 3 + 1] = vy; this.v[i * 3 + 2] = vz;
+    this.seed[i] = Math.random();
     this.life[i] = 0; this.max[i] = life; this.s0[i] = size; this.s1[i] = size * grow; this.a0[i] = alpha; this.type[i] = type; this.drag[i] = drag;
   }
 
@@ -105,13 +116,13 @@ export class Particles {
       if (w !== i) {
         P[w * 3] = P[i * 3]; P[w * 3 + 1] = P[i * 3 + 1]; P[w * 3 + 2] = P[i * 3 + 2];
         Vv[w * 3] = Vv[i * 3]; Vv[w * 3 + 1] = Vv[i * 3 + 1]; Vv[w * 3 + 2] = Vv[i * 3 + 2];
-        this.life[w] = this.life[i]; this.max[w] = this.max[i]; this.s0[w] = this.s0[i]; this.s1[w] = this.s1[i]; this.a0[w] = this.a0[i]; this.type[w] = ty; this.drag[w] = this.drag[i];
+        this.life[w] = this.life[i]; this.max[w] = this.max[i]; this.s0[w] = this.s0[i]; this.s1[w] = this.s1[i]; this.a0[w] = this.a0[i]; this.type[w] = ty; this.drag[w] = this.drag[i]; this.seed[w] = this.seed[i];
       }
       out[w * 3] = P[w * 3]; out[w * 3 + 1] = P[w * 3 + 1]; out[w * 3 + 2] = P[w * 3 + 2];
       const fadeIn = Math.min(1, t * 8);
       D[w * 4] = this.s0[w] + (this.s1[w] - this.s0[w]) * t;
       D[w * 4 + 1] = this.a0[w] * (1 - t) * (1 - t * 0.3) * fadeIn;
-      D[w * 4 + 2] = ty;
+      D[w * 4 + 2] = ty + this.seed[w] * 0.89;
       D[w * 4 + 3] = t;
       w++;
     }

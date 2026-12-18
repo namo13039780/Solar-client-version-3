@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { rng, clamp, lerp, smooth, damp, wrapAngle, waveHeight } from './util.js';
 import { MAT, blob, makeSpeedboat, makeFishingBoat, makeYacht, makeJetSki, Rider, SKI, makeBuoy, makeRock, makeDebris, makePylon, makeToken, makeBoostRing } from './models.js';
 
-const R = rng(4242);
+const R = rng((Math.random() * 1e9) | 0);
 
 // --- 2D geometry -------------------------------------------------------------
 function segPointDist(ax, az, bx, bz, px, pz) {
@@ -63,6 +63,7 @@ export class Hazards {
   constructor(scene, world, wakes) {
     this.scene = scene; this.world = world; this.wakes = wakes;
     this.group = new THREE.Group(); scene.add(this.group);
+    this.pickGroup = new THREE.Group(); scene.add(this.pickGroup);
     this.boats = []; this.statics = []; this.pickups = []; this.gates = [];
     this.onEvent = () => {};
     this.templates = { speed: [], fishing: [], yacht: [] };
@@ -108,8 +109,8 @@ export class Hazards {
   reset(px, pz) {
     for (const b of this.boats) this.removeBoat(b, true);
     for (const s of this.statics) this.group.remove(s.mesh);
-    for (const p of this.pickups) this.group.remove(p.mesh);
-    for (const g of this.gates) { this.group.remove(g.a, g.b, g.strip); }
+    for (const p of this.pickups) this.pickGroup.remove(p.mesh);
+    for (const g of this.gates) { this.group.remove(g.a, g.b); this.pickGroup.remove(g.strip); }
     this.boats = []; this.statics = []; this.pickups = []; this.gates = [];
     this.cursor = -pz + 70;          // distance up to which statics are laid
     this.route = [];                 // racing line control points {d, x}
@@ -204,7 +205,12 @@ export class Hazards {
       mesh = makeRock(R() * 1e6 | 0, size); shape = { type: 'circle', x, z, r: size * 1.05 }; h = size * 0.6; bob = 0; collar = size;
     } else if (kind === 'debris') {
       const type = R.pick(['log', 'log', 'pallet', 'barrel', 'crate']);
-      mesh = makeDebris(type, R() * 1e6 | 0);
+      this.debrisTpl = this.debrisTpl || {};
+      const list = this.debrisTpl[type] = this.debrisTpl[type] || [];
+      if (list.length < 3) { const t = makeDebris(type, list.length * 31 + 7); t.traverse((o) => { if (o.isMesh) o.castShadow = true; }); list.push(t); }
+      const tpl = R.pick(list);
+      mesh = tpl.clone();
+      mesh.userData = tpl.userData;
       const ud = mesh.userData;
       const ang = R() * Math.PI;
       mesh.rotation.y = -ang;
@@ -232,7 +238,7 @@ export class Hazards {
     return this.addStatic(kind, x, z, opts);
   }
 
-  layStatics(playerD, diff) {
+  layStatics(playerD, diff, playerX = 0) {
     const target = playerD + 430;
     this.extendRoute(target + 300, diff);
     while (this.cursor < target) {
@@ -250,7 +256,9 @@ export class Hazards {
         const rx = this.routeX(d);
         let x;
         // a share of hazards crowd the racing line, the rest scatter
-        if (pattern === 'squeeze' || R() < 0.35) x = rx + R.sign() * R.range(3.5, 7.5) - (pattern === 'squeeze' && R() < 0.3 ? 0 : 0);
+        const roll = R();
+        if (pattern === 'squeeze' || roll < 0.35) x = rx + R.sign() * R.range(3.5, 7.5);
+        else if (roll < 0.35 + 0.15 + 0.1 * diff) x = playerX + R.range(-2.5, 2.5); // punish holding a straight line
         else x = lerp(lim.l + 6, lim.r - 6, R());
         const kind = pattern === 'buoys' ? 'buoy' : pattern === 'debris' ? (R() < 0.8 ? 'debris' : 'buoy') : pattern === 'rocks' ? (R() < 0.75 ? 'rock' : 'debris') : R.pick(['buoy', 'debris', 'rock', 'debris', 'buoy']);
         this.placeHazard(kind, x, z, { size: kind === 'rock' ? R.range(1.2, 2.2 + diff) : undefined });
@@ -283,7 +291,7 @@ export class Hazards {
   addPickup(kind, x, z) {
     const mesh = this.tpl[kind].clone();
     mesh.position.set(x, 1, z);
-    this.group.add(mesh);
+    this.pickGroup.add(mesh);
     const dir = this.routeDir(-z);
     if (kind === 'boost') mesh.rotation.y = -dir;
     this.pickups.push({ kind, mesh, x, z, taken: false, t: R() * 6, dir });
@@ -306,7 +314,7 @@ export class Hazards {
     const strip = new THREE.Mesh(this.stripGeo, this.stripMat());
     strip.position.set(cx, 0.2, z); strip.rotation.y = -ang; strip.scale.set(w - 1.2, 1, 1);
     strip.renderOrder = 3;
-    this.group.add(strip);
+    this.pickGroup.add(strip);
     this.gates.push({ a: pa.mesh, b: pb.mesh, pa, pb, strip, ax, az, bx, bz, cx, cz: z, w, state: 'open', fade: 1 });
   }
 
@@ -328,7 +336,7 @@ export class Hazards {
       const tA = R.range(6, 10.5) * lerp(1.1, 0.85, diff);
       const zI = player.z - vp * tA;
       const lim = this.world.limits(zI);
-      const aim = R() < 0.5 + 0.2 * diff;
+      const aim = R() < 0.35 + 0.4 * Math.min(diff, 1);
       const xI = aim ? clamp(player.x + R.range(-10, 10), lim.l + 8, lim.r - 8) : lerp(lim.l + 10, lim.r - 10, R());
       const dx = Math.sin(heading), dz = -Math.cos(heading);
       let sx = xI - dx * speed * tA, sz = zI - dz * speed * tA;
@@ -474,11 +482,11 @@ export class Hazards {
   update(dt, t, player, diff) {
     this.time = t;
     const pd = -player.z;
-    this.layStatics(pd, diff);
+    this.layStatics(pd, diff, player.x);
     if (this.prefill) this.prefillTraffic(player);
     // traffic
     this.spawnTimer -= dt;
-    const want = Math.round(lerp(6, 14, Math.min(diff, 1)) + Math.max(0, diff - 1) * 8);
+    const want = Math.round(lerp(5, 14, Math.min(diff, 1)) + Math.max(0, diff - 1) * 8);
     if (this.spawnTimer <= 0) {
       this.spawnTimer = R.range(0.3, 0.8);
       const ahead = this.boats.filter((b) => b.z < player.z + 20 && b.z > player.z - 330).length;
@@ -511,7 +519,7 @@ export class Hazards {
     // pickups
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const p = this.pickups[i];
-      if (p.z > player.z + 30) { this.group.remove(p.mesh); this.pickups.splice(i, 1); continue; }
+      if (p.z > player.z + 30) { this.pickGroup.remove(p.mesh); this.pickups.splice(i, 1); continue; }
       p.t += dt;
       const h = waveHeight(p.x, p.z, t);
       if (p.kind === 'token') {
@@ -522,11 +530,14 @@ export class Hazards {
         p.mesh.rotation.z = p.t * 0.6;
       }
       if (p.taken) {
-        p.fade = (p.fade ?? 1) - dt * 4;
-        p.mesh.scale.setScalar(Math.max(0.01, 1 + (1 - p.fade) * 0.8));
-        p.mesh.position.y += (1 - p.fade) * 2;
-        if (p.fade <= 0) { this.group.remove(p.mesh); this.pickups.splice(i, 1); }
+        // shrink and zip upward so it never fills the camera
+        p.fade = (p.fade ?? 1) - dt * 5;
+        const k = Math.max(0.01, p.fade);
+        p.mesh.scale.setScalar((p.kind === 'token' ? 1.3 : 1) * k * k);
+        p.mesh.position.y += (1 - p.fade) * 3;
+        if (p.fade <= 0) { this.pickGroup.remove(p.mesh); this.pickups.splice(i, 1); }
       }
+      p.mesh.visible = p.z > player.z - 300;
     }
     // gates
     for (let i = this.gates.length - 1; i >= 0; i--) {
@@ -537,7 +548,7 @@ export class Hazards {
         g.fade -= dt * 0.8;
         g.strip.material.uniforms.uOn.value = Math.max(0, g.fade);
       }
-      if (g.cz > player.z + 60) { this.group.remove(g.strip); this.gates.splice(i, 1); }
+      if (g.cz > player.z + 60) { this.pickGroup.remove(g.strip); this.gates.splice(i, 1); }
     }
   }
 

@@ -60,10 +60,10 @@ export function waterNormalTexture(size = 256) {
 // Tileable foam: Worley cells give bubbly lace, fbm breaks it up.
 export function foamTexture(size = 256) {
   const r = rng(21);
-  const cells = 10;
+  const cells = 14;
   const pts = [];
   for (let j = 0; j < cells; j++) for (let i = 0; i < cells; i++) pts.push([(i + r()) / cells, (j + r()) / cells]);
-  const cells2 = 23;
+  const cells2 = 31;
   const pts2 = [];
   for (let j = 0; j < cells2; j++) for (let i = 0; i < cells2; i++) pts2.push([(i + r()) / cells2, (j + r()) / cells2]);
   const worley = (u, v, P, n) => {
@@ -84,10 +84,11 @@ export function foamTexture(size = 256) {
     const u = x / size, v = y / size;
     const [a1, a2] = worley(u, v, pts, cells);
     const [b1, b2] = worley(u, v, pts2, cells2);
-    const lace = clamp(1 - (a2 - a1) * 2.2, 0, 1);
-    const bub = clamp(1 - (b2 - b1) * 2.6, 0, 1);
+    const lace = Math.pow(clamp(1 - (a2 - a1) * 3.2, 0, 1), 1.5);
+    const bub = clamp(1 - (b2 - b1) * 3.0, 0, 1);
     const blob = clamp(1 - a1 * 0.9, 0, 1);
-    let f = lace * 0.55 + bub * 0.35 + blob * 0.3;
+    const speck = Math.pow(clamp(1 - b1 * 1.6, 0, 1), 3);
+    let f = lace * 0.5 + bub * 0.3 + blob * 0.25 + speck * 0.25;
     f = clamp(f, 0, 1);
     const i = (y * size + x) * 4;
     data[i] = f * 255; data[i + 1] = bub * 255; data[i + 2] = lace * 255; data[i + 3] = 255;

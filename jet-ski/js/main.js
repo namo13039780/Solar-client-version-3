@@ -227,14 +227,33 @@ async function boot() {
   };
   addEventListener('keydown', down);
   addEventListener('keyup', (e) => { K[e.key.toLowerCase()] = false; if (e.key === 'Shift') K.shift = false; });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'play') { S.mode = 'pause'; setOverlay('pause'); sound.suspend(true); } });
   addEventListener('blur', () => { for (const k in K) K[k] = false; if (S.mode === 'play') { S.mode = 'pause'; setOverlay('pause'); sound.suspend(true); } });
   $('go').addEventListener('click', () => startRun());
   $('again').addEventListener('click', () => startRun());
   $('resume').addEventListener('click', () => { S.mode = 'play'; setOverlay(null); sound.suspend(false); });
-  const input = () => ({
-    steer: ((K.d || K.arrowright) ? 1 : 0) - ((K.a || K.arrowleft) ? 1 : 0),
-    up: !!(K.w || K.arrowup), down: !!(K.s || K.arrowdown), boost: !!K.shift,
-  });
+  // touch: hold left / right of centre to steer (throttle is automatic), two fingers boost
+  const touch = { on: false, steer: 0, n: 0 };
+  const cv = renderer.domElement;
+  const tUpdate = (e) => {
+    touch.n = e.touches ? e.touches.length : 1;
+    const x = (e.touches ? e.touches[0].clientX : e.clientX) / innerWidth;
+    touch.steer = clamp((x - 0.5) / 0.28, -1, 1);
+  };
+  cv.addEventListener('touchstart', (e) => { touch.on = true; tUpdate(e); sound.init(); if (S.mode === 'title' || S.mode === 'crash') startRun(); e.preventDefault(); }, { passive: false });
+  cv.addEventListener('touchmove', (e) => { tUpdate(e); e.preventDefault(); }, { passive: false });
+  cv.addEventListener('touchend', (e) => { if (!e.touches.length) { touch.steer = 0; touch.n = 0; } else tUpdate(e); });
+  const input = () => {
+    const kb = ((K.d || K.arrowright) ? 1 : 0) - ((K.a || K.arrowleft) ? 1 : 0);
+    return {
+      steer: kb || (touch.on ? touch.steer * (touch.n ? 1 : 0) : 0),
+      up: !!(K.w || K.arrowup) || (touch.on && touch.n > 0), down: !!(K.s || K.arrowdown), boost: !!K.shift || touch.n > 1,
+    };
+  };
+  // keep the best score across page reloads in this viewer
+  const hot = window.claude?.hot;
+  hot?.snapshot?.(() => ({ best: S.best }));
+  hot?.ready?.((d) => { if (d?.best > S.best) { S.best = d.best; $('tbest').textContent = `Best score ${S.best.toLocaleString()}`; } });
 
   // --- resize & quality ---
   function resize() {
@@ -276,7 +295,7 @@ async function boot() {
   // --- frame loop ---
   let lastT = performance.now();
   const listener = { x: 0, z: 0, vx: 0, vz: 0, rx: 1, rz: 0 };
-  const hideForRefl = [particles.points];
+  const hideForRefl = [particles.points, hazards.pickGroup];
   let originZ = 0;
   S.run = newRun();
   setOverlay('title');
@@ -362,6 +381,7 @@ async function boot() {
     Object.assign(listener, { x: camera.position.x, z: camera.position.z, vx: Math.sin(player.course) * player.speed, vz: -Math.cos(player.course) * player.speed, rx: r.x, rz: r.z });
     sound.update({ rpm: player.rpm, throttle: player.throttle, speed: player.speed, air: player.air, carve: player.carve, boost: player.boosting, active: !player.crashed && S.mode !== 'title' }, hazards.boats, listener);
     if (draw) {
+      particles.setViewport(innerHeight * renderer.getPixelRatio(), camera.fov);
       if (water.uniforms.uReflOn.value > 0) water.renderReflection(scene, camera, hideForRefl);
       renderer.render(scene, camera);
     }

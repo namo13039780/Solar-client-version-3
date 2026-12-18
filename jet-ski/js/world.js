@@ -63,8 +63,10 @@ class Builder {
     g.morphAttributes = {};
     e.geos.push(g);
   }
-  build(parent) {
+  build(parent) { for (const _ of this.buildSteps(parent)); }
+  *buildSteps(parent) {
     for (const e of this.groups.values()) {
+      yield;
       if (!e.geos.length) continue;
       const g = mergeGeometries(e.geos, false);
       e.geos.forEach((x) => x.dispose());
@@ -267,10 +269,20 @@ export class World {
     this.ensureBridges(d + AHEAD + 1500);
     const c0 = Math.floor((d - BEHIND) / CHUNK), c1 = Math.floor((d + AHEAD) / CHUNK);
     for (const [k, ch] of this.chunks) if (k < c0 || k > c1) { this.disposeChunk(ch); this.chunks.delete(k); }
-    // build nearest missing chunk first, at most one per frame (two if close)
-    let built = 0;
-    for (let c = c0; c <= c1 && built < 1; c++) {
-      if (!this.chunks.has(c)) { this.chunks.set(c, this.buildChunk(c)); built++; if (c - Math.floor(d / CHUNK) < 3) built--; }
+    // stream the nearest missing chunk in small time slices so frames never hitch
+    const t0 = performance.now();
+    let guard = 0;
+    while (performance.now() - t0 < 3 && guard++ < 200) {
+      if (!this.job) {
+        let next = null;
+        for (let c = c0; c <= c1; c++) if (!this.chunks.has(c)) { next = c; break; }
+        if (next === null) break;
+        // a chunk we are about to reach is built at once
+        if ((next + 1) * CHUNK < d + 260) { this.chunks.set(next, this.buildChunk(next)); continue; }
+        this.job = { c: next, gen: this.chunkSteps(next) };
+      }
+      const r = this.job.gen.next();
+      if (r.done) { this.chunks.set(this.job.c, r.value); this.job = null; }
     }
     this.backdrop.position.set(0, 0, pz);
     // hide small props when far away
@@ -284,6 +296,7 @@ export class World {
   }
   buildAll(pz) {
     const d = -pz;
+    if (this.job) { const r = this.job; this.job = null; let x = r.gen.next(); while (!x.done) x = r.gen.next(); this.chunks.set(r.c, x.value); }
     const c0 = Math.floor((d - BEHIND) / CHUNK), c1 = Math.floor((d + AHEAD) / CHUNK);
     for (let c = c0; c <= c1; c++) if (!this.chunks.has(c)) this.chunks.set(c, this.buildChunk(c));
   }
@@ -383,23 +396,31 @@ export class World {
 
   // --- chunk construction ---------------------------------------------------
   buildChunk(c) {
+    const g = this.chunkSteps(c);
+    let r = g.next();
+    while (!r.done) r = g.next();
+    return r.value;
+  }
+  *chunkSteps(c) {
     const group = new THREE.Group();
     const detail = new THREE.Group();
     group.add(detail);
     const B = new Builder(), Bd = new Builder();
     const ch = { group, detail, obstacles: [], collars: [] };
     const d0 = c * CHUNK, d1 = d0 + CHUNK;
-    for (const side of ['L', 'R']) this.buildGround(side, d0, d1, B);
+    for (const side of ['L', 'R']) { this.buildGround(side, d0, d1, B); yield; }
     for (const side of ['L', 'R']) {
       // props for every zone overlapping this chunk
       for (const z of this.zones[side]) {
         if (z.d1 < d0 || z.d0 > d1) continue;
         const a = Math.max(d0, z.d0), b = Math.min(d1, z.d1);
-        this.buildZone(side, z, a, b, c, B, Bd, ch);
+        yield* this.buildZone(side, z, a, b, c, B, Bd, ch);
+        yield;
       }
     }
-    for (const br of this.bridges) if (br.d >= d0 && br.d < d1 && this.bridgeOk(br)) this.buildBridge(br, B, ch, group);
-    B.build(group); Bd.build(detail);
+    for (const br of this.bridges) if (br.d >= d0 && br.d < d1 && this.bridgeOk(br)) { this.buildBridge(br, B, ch, group); yield; }
+    yield* B.buildSteps(group);
+    yield* Bd.buildSteps(detail);
     this.root.add(group);
     return ch;
   }
@@ -480,7 +501,7 @@ export class World {
     }
   }
 
-  buildZone(side, zone, a, b, c, B, Bd, ch) {
+  *buildZone(side, zone, a, b, c, B, Bd, ch) {
     const r = rng(zone.seed + c * 7919 + (side === 'L' ? 0 : 31337));
     const S = side === 'L' ? -1 : 1;
     const X = (dist, d) => this.sideX(side, dist, -d);
@@ -543,6 +564,7 @@ export class World {
           }
           d += w + r.range(6, 16);
         }
+        yield;
       }
     }
 
@@ -597,8 +619,7 @@ export class World {
         // a boat in the slip
         if (r.chance(0.8)) {
           const kind = r() < 0.55 ? 'sail' : r() < 0.6 ? 'yacht' : 'speed';
-          const bs = r() * 1e6 | 0;
-          const boat = kind === 'sail' ? makeSailboat(bs) : kind === 'yacht' ? makeYacht(bs) : makeSpeedboat(bs);
+          const boat = mooredTemplate(kind, r);
           const s = kind === 'yacht' ? 0.55 : 1;
           boat.scale.setScalar(s);
           const L = boat.userData.L * s;
@@ -607,6 +628,7 @@ export class World {
           boat.position.set(bx, -boat.userData.draft * s, -(d + 5.5));
           addObject(B, boat);
           ch.obstacles.push({ type: 'box', x: bx, z: -(d + 5.5), hw: L / 2, hl: boat.userData.B * s / 2, ang: 0, h: 2, kind: 'moored' });
+          yield;
         }
       }
       // marina buildings behind
@@ -698,18 +720,29 @@ export class World {
     if (type === 'open') {
       // distant islands and anchored yachts out at sea
       if (r.chance(0.7)) {
-        const g = new THREE.IcosahedronGeometry(1, 3);
+        const g = new THREE.IcosahedronGeometry(1, 5);
         const p = g.attributes.position;
-        for (let i = 0; i < p.count; i++) { const s = 1 + noise2(p.getX(i) * 2 + c, p.getZ(i) * 2) * 0.3; p.setXYZ(i, p.getX(i) * s, Math.max(p.getY(i), -0.1) * s, p.getZ(i) * s); }
+        for (let i = 0; i < p.count; i++) {
+          const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+          const n = noise2(x * 2 + c, z * 2) * 0.3 + noise2(x * 6 - c, z * 6 + y * 3) * 0.12 + noise2(x * 15, z * 15 + c) * 0.04;
+          const s = 1 + n;
+          p.setXYZ(i, x * s, Math.max(y, -0.1) * s * (1 + n * 0.8), z * s);
+        }
         g.computeVertexNormals();
-        colorize(g, (x, y) => (y < 0.12 ? c3(0.45, 0.4, 0.33) : c3(0.25, 0.32, 0.18)));
+        const nrm = g.attributes.normal;
+        const col = new Float32Array(p.count * 3);
+        for (let i = 0; i < p.count; i++) {
+          const y = p.getY(i), steep = 1 - nrm.getY(i), v = noise2(p.getX(i) * 9, p.getZ(i) * 9) * 0.5 + 0.5;
+          let cc = y < 0.06 ? [0.62, 0.55, 0.42] : steep > 0.45 ? [0.42 + v * 0.1, 0.38 + v * 0.08, 0.33] : [0.27 + v * 0.12, 0.33 + v * 0.06, 0.18];
+          col[i * 3] = cc[0]; col[i * 3 + 1] = cc[1]; col[i * 3 + 2] = cc[2];
+        }
+        g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
         const sx = r.range(120, 260);
         B.add(g, WM.ground, TRS(S * r.range(500, 1400), -3, -lerp(a, b, r()), r() * 6, sx, r.range(30, 70), sx * r.range(0.5, 1.2)));
       }
       for (let i = 0; i < 3; i++) {
         if (!r.chance(0.6)) continue;
-        const bs = r() * 1e6 | 0;
-        const boat = r.chance(0.5) ? makeYacht(bs) : makeSailboat(bs);
+        const boat = mooredTemplate(r.chance(0.5) ? 'yacht' : 'sail', r);
         boat.position.set(S * r.range(200, 900), -boat.userData.draft, -lerp(a, b, r()));
         boat.rotation.y = r() * 6.28;
         addObject(B, boat);
@@ -827,6 +860,19 @@ export class World {
     }
     return g;
   }
+}
+
+// A few cached boat models per kind, reused (and re-posed) for moored boats.
+const mooredCache = { sail: [], yacht: [], speed: [] };
+function mooredTemplate(kind, r) {
+  const list = mooredCache[kind];
+  if (list.length < 4) {
+    const seed = list.length * 977 + kind.length * 13;
+    list.push(kind === 'sail' ? makeSailboat(seed) : kind === 'yacht' ? makeYacht(seed) : makeSpeedboat(seed));
+  }
+  const t = list[Math.floor(r() * list.length)];
+  t.position.set(0, 0, 0); t.rotation.set(0, 0, 0); t.scale.setScalar(1);
+  return t;
 }
 
 // Bake a model's meshes into the chunk's merged geometry.

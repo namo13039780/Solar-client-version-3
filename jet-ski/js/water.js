@@ -188,8 +188,8 @@ void main(){
   col += uSunCol * spec * F * 6.0 * shadow * (1.0 - wk.r * 0.8);
 
   // --- foam
-  vec2 fuv = pr / 4.0 + vec2(uTime * 0.01, 0.0);
-  float ft = texture2D(uFoam, fuv).r * 0.6 + texture2D(uFoam, pr / 1.6 - vec2(0.0, uTime * 0.02)).g * 0.45;
+  vec2 fuv = pr / 8.0 + vec2(uTime * 0.01, 0.0);
+  float ft = texture2D(uFoam, fuv).r * 0.6 + texture2D(uFoam, pr / 2.0 - vec2(0.0, uTime * 0.02)).g * 0.45;
   float crestFoam = smoothstep(0.32, 0.62, vCrest) * (0.4 + uSea);
   float amt = clamp(wk.r + crestFoam + shoreFoam * 0.6 + nearWall * 0.15, 0.0, 1.6);
   float foam = smoothstep(1.0 - amt * 0.8, 1.35 - amt * 0.8, ft) * smoothstep(0.02, 0.25, amt);

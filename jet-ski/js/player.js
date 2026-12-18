@@ -130,9 +130,9 @@ export class Player {
         const slope = Math.atan2(hb - hs, 2.5);
         const pitchErr = Math.abs(this.pitch - slope - 0.02);
         const rollErr = Math.abs(this.roll);
-        const smooth = pitchErr < 0.22 && rollErr < 0.32 && Math.abs(this.heading - this.course) < 0.5;
+        const smooth = pitchErr < 0.27 && rollErr < 0.34 && Math.abs(this.heading - this.course) < 0.5;
         if (!smooth) this.speed *= 0.86; else this.speed *= 0.98;
-        this.events.push({ type: 'land', airTime: this.airTime, peak: this.airPeak, impact, smooth });
+        this.events.push({ type: 'land', airTime: this.airTime, peak: this.airPeak, impact, smooth, pitchErr, rollErr, yawErr: Math.abs(this.heading - this.course) });
         this.crouch = clamp(impact / 9, 0.3, 1);
         this.splash(clamp(impact / 8, 0.4, 1.6));
       }
@@ -145,7 +145,7 @@ export class Player {
     const slopeP = Math.atan2(hb - hs, 2.5), slopeR = Math.atan2(hl - hr, 1.2);
     const accelPitch = (input.up || this.boosting) && !this.air ? 0.05 + (this.boosting ? 0.03 : 0) : input.down ? -0.04 : 0.02;
     let tp;
-    if (this.air) tp = Math.atan2(this.vy, Math.max(this.speed, 5)) * 0.7 + (input.down ? 0.28 : input.up ? -0.25 : 0);
+    if (this.air) tp = Math.atan2(this.vy, Math.max(this.speed, 5)) * 0.5 + (input.down ? 0.26 : input.up ? -0.1 : 0);
     else tp = slopeP + accelPitch + sf * 0.02;
     this.pitch = damp(this.pitch, tp, this.air ? 2.6 : 9, dt);
     const leanT = this.air ? this.steer * 0.25 : clamp(this.yawRate * this.speed * 0.02, -0.62, 0.62) - slopeR * 0.5;
@@ -172,7 +172,7 @@ export class Player {
       const sp = (Math.random() - 0.5) * 1.6;
       P.emit(nx + (Math.random() - 0.5) * 0.25, this.y + 0.1, nz,
         -fx * back + rx * sp + fx * this.speed * 0.7, up, -fz * back + rz * sp + fz * this.speed * 0.7,
-        0.08 + Math.random() * 0.1, 0.5 + Math.random() * 0.4, 0, 2.2, 0.38, 0.5);
+        0.22 + Math.random() * 0.2, 0.5 + Math.random() * 0.4, 0, 2.0, 0.55, 0.5);
     }
     if (Math.random() < (4 + this.speed * 0.25) * dt) P.emit(nx, this.y + 0.5, nz, -fx * 2 + fx * this.speed * 0.6, 1.8, -fz * 2 + fz * this.speed * 0.6, 1.0, 1.4, 1, 2.2, 0.28, 0.9);
     // carving sheet off the outside of the turn
