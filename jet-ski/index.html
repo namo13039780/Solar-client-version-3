@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wake Runner</title>
+<meta name="claude:search" content="Wake Runner is an endless 3D jet ski racing game through a busy coastal waterway at golden hour. Weave at high speed past speedboats, fishing boats, yachts, rival jet skis, buoys, rocks, docks and bridge piers, jump boat wakes, clear buoy gates and chain near misses into combos. Third-person chase camera, realistic water with reflections, foam and spray, keyboard controls and a saved best score. An arcade endless runner in the style of a coastal open-world racer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f4f6f8;--mute:#c9d3da;--sea:#0b2a36;--accent:#ff6a1f;--cyan:#38e1ff;--gold:#ffc548}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0a1a22;color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow:hidden}
+canvas{display:block;position:fixed;inset:0;width:100%;height:100%}
+.hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 1px 12px rgba(0,20,30,.55),0 1px 2px rgba(0,0,0,.6);opacity:0;transition:opacity .4s}
+.hud.on{opacity:1}
+.num{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+#tl{position:absolute;top:max(18px,env(safe-area-inset-top));left:22px}
+#score{font-size:clamp(34px,5vw,52px)}
+#combo{display:flex;align-items:center;gap:10px;margin-top:6px;height:30px;opacity:0;transition:opacity .25s}
+#combo.on{opacity:1}
+#mult{font-family:"Barlow Condensed";font-weight:700;font-size:26px;background:var(--accent);color:#fff;border-radius:6px;padding:0 9px;text-shadow:none;transition:transform .15s}
+#mult.pop{transform:scale(1.25)}
+#cbar{width:120px;height:5px;background:rgba(255,255,255,.25);border-radius:3px;overflow:hidden}
+#cbar i{display:block;height:100%;width:100%;background:#fff;transform-origin:left}
+#chain{font-size:15px;color:var(--mute)}
+#tr{position:absolute;top:max(18px,env(safe-area-inset-top));right:22px;text-align:right}
+#dist{font-size:clamp(28px,4vw,40px)}
+#best{font-size:15px;color:var(--mute);margin-top:4px}
+#streak{font-size:15px;color:#9ff0b8;margin-top:2px;min-height:22px}
+#bc{position:absolute;bottom:max(22px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);text-align:center;width:min(340px,70vw)}
+#speed{font-size:clamp(44px,6vw,64px)}
+#speed small{font-size:.4em;font-weight:600;color:var(--mute);margin-left:4px}
+#boostWrap{position:relative;height:9px;border-radius:5px;background:rgba(255,255,255,.18);overflow:hidden;margin-top:8px}
+#boost{position:absolute;inset:0;background:linear-gradient(90deg,#1fb8e8,var(--cyan));transform-origin:left;transform:scaleX(.3)}
+#boostWrap.full{box-shadow:0 0 14px var(--cyan)}
+#boostLbl{font-size:14px;color:var(--mute);margin-top:5px}
+#pops{position:absolute;top:24%;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px}
+.pop{font-family:"Barlow Condensed";font-weight:700;font-size:clamp(22px,3vw,30px);white-space:nowrap;animation:pop 1.5s ease-out forwards}
+.pop b{color:var(--gold);margin-left:8px}
+.pop.big{font-size:clamp(28px,4vw,40px);font-style:italic}
+.pop.bad{color:#ffb0a0}
+@keyframes pop{0%{opacity:0;transform:translateY(12px) scale(.9)}12%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0;transform:translateY(-26px)}}
+#hint{position:absolute;bottom:max(18px,env(safe-area-inset-bottom));left:22px;font-size:14px;color:var(--mute)}
+.ov{position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 60%,rgba(4,20,28,.25),rgba(4,16,24,.72));opacity:0;pointer-events:none;transition:opacity .35s}
+.ov.on{opacity:1;pointer-events:auto}
+.card{text-align:center;max-width:560px}
+h1{font-family:"Barlow Condensed";font-weight:700;font-style:italic;font-size:clamp(52px,10vw,104px);line-height:.95;margin:0;letter-spacing:-.01em}
+h1 span{color:var(--accent)}
+h2{font-family:"Barlow Condensed";font-weight:700;font-size:clamp(40px,7vw,64px);line-height:1;margin:0}
+.sub{font-size:18px;color:var(--mute);margin:10px 0 22px}
+.keys{display:grid;grid-template-columns:auto auto;gap:6px 18px;justify-content:center;text-align:left;font-size:15px;color:var(--mute);margin:0 auto 24px}
+.keys b{color:var(--ink);font-weight:600}
+kbd{font:600 13px Barlow,sans-serif;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);border-bottom-width:2px;border-radius:5px;padding:1px 7px;color:#fff}
+button{font:600 20px "Barlow Condensed",sans-serif;min-height:48px;padding:8px 30px;border-radius:10px;border:0;background:var(--accent);color:#fff;cursor:pointer;box-shadow:0 6px 24px rgba(255,106,31,.35)}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 10px;margin:22px auto;max-width:460px}
+.stats div{background:rgba(255,255,255,.08);border-radius:10px;padding:10px 6px}
+.stats .num{font-size:28px}
+.stats small{display:block;font-size:13px;color:var(--mute);margin-top:4px}
+#newbest{color:var(--gold);font-family:"Barlow Condensed";font-weight:700;font-size:24px;min-height:30px}
+#why{color:#ffc2b4;font-size:17px;margin-top:6px}
+#load{position:fixed;inset:0;display:grid;place-items:center;background:#0a1a22;z-index:5;transition:opacity .6s}
+#load.off{opacity:0;pointer-events:none}
+#load p{color:var(--mute);margin:12px 0 0}
+#lbar{width:220px;height:4px;background:rgba(255,255,255,.15);border-radius:2px;overflow:hidden;margin:16px auto 0}
+#lbar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+#err{color:#ffb0a0;max-width:420px}
+@media (max-width:600px){#cbar{width:80px}.keys{font-size:14px}}
+@media (prefers-reduced-motion:reduce){.pop{animation-duration:2s}}
+</style>
+</head>
+<body>
+<div id="load"><div class="card"><h1>Wake <span>Runner</span></h1><div id="lbar"><i></i></div><p id="lmsg">Building the coastline…</p></div></div>
+
+<div class="hud" id="hud">
+  <div id="tl"><div id="score" class="num">0</div>
+    <div id="combo"><span id="mult">×1</span><div id="cbar"><i></i></div><span id="chain"></span></div></div>
+  <div id="tr"><div id="dist" class="num">0 m</div><div id="best">Best 0</div><div id="streak"></div></div>
+  <div id="pops"></div>
+  <div id="bc"><div id="speed" class="num"><span id="spdv">0</span><small>km/h</small></div><div id="boostWrap"><div id="boost"></div></div><div id="boostLbl">Boost <kbd>Shift</kbd></div></div>
+  <div id="hint"><kbd>P</kbd> pause · <kbd>M</kbd> sound</div>
+</div>
+
+<div class="ov" id="title"><div class="card">
+  <h1>Wake <span>Runner</span></h1>
+  <p class="sub">Thread the harbor at full throttle. One rule: don't crash.</p>
+  <div class="keys">
+    <b><kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd></b><span>Steer</span>
+    <b><kbd>W</kbd> / <kbd>S</kbd></b><span>Throttle / brake (nose down / up in the air)</span>
+    <b><kbd>Shift</kbd></b><span>Boost</span>
+    <b><kbd>P</kbd> · <kbd>R</kbd> / <kbd>Enter</kbd></b><span>Pause · restart</span>
+  </div>
+  <button id="go">Ride</button>
+  <p class="sub" id="tbest"></p>
+</div></div>
+
+<div class="ov" id="pause"><div class="card"><h2>Paused</h2><p class="sub">Press <kbd>P</kbd> to keep riding, <kbd>R</kbd> to restart.</p><button id="resume">Resume</button></div></div>
+
+<div class="ov" id="over"><div class="card">
+  <h2>Wrecked</h2>
+  <div id="why"></div>
+  <div class="stats" id="stats"></div>
+  <div id="newbest"></div>
+  <button id="again">Ride again</button>
+  <p class="sub">or press <kbd>R</kbd> / <kbd>Enter</kbd></p>
+</div></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Model viewer</title><style>body{margin:0;background:#888}</style></head><body>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { patchFog, makeEnvironment, makeLights, makeSky } from '../js/sky.js';
+import { initMaterials, makeJetSki, Rider, makeSpeedboat, makeFishingBoat, makeYacht, makeSailboat, makeBuoy, makePylon, makeToken, makeBoostRing, makeDebris, makeRock } from '../js/models.js';
+import { riderPose } from '../js/hazards.js';
+patchFog();
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.92; r.shadowMap.enabled = true; document.body.appendChild(r.domElement);
+const scene = new THREE.Scene(); scene.environment = makeEnvironment(r); scene.environmentIntensity = 0.85; scene.add(makeSky());
+const { sun } = makeLights(scene); sun.position.set(30, 25, -20); sun.target.position.set(0, 0, 0);
+initMaterials();
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x2a4a55, roughness: 0.3 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const which = (window.__WHICH || location.hash.slice(1) || 'ski');
+const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 5000);
+let obj, dist = 5, tgtY = 0.8;
+if (which === 'ski' || which === 'skiside' || which === 'skifront') {
+  obj = makeJetSki(); const rd = new Rider(); obj.add(rd.root); obj.userData.steer.rotation.y = -0.2; rd.pose(riderPose(0.2, 0.3, 0.1, 0, obj.userData.steer, 0.1, 0.1)); dist = 4.2;
+} else if (which === 'speed') { obj = makeSpeedboat(+(window.__SEED || 3)); dist = 13; tgtY = 1; }
+else if (which === 'fishing') { obj = makeFishingBoat(2); dist = 20; tgtY = 2; }
+else if (which === 'yacht') { obj = makeYacht(4); dist = 38; tgtY = 3; }
+else if (which === 'sail') { obj = makeSailboat(4); dist = 22; tgtY = 4; }
+else if (which === 'props') { obj = new THREE.Group(); [makeBuoy('red'), makeBuoy('green'), makePylon(), makeToken(), makeBoostRing(), makeDebris('log', 1), makeDebris('pallet', 2), makeDebris('barrel', 3), makeRock(5, 1.5)].forEach((o, i) => { o.position.x = (i - 4) * 2.6; if (i === 3 || i === 4) o.position.y = 1.5; obj.add(o); }); dist = 18; tgtY = 1; }
+obj.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+scene.add(obj);
+const ang = window.__ANG ?? (which === 'skiside' ? Math.PI / 2 : which === 'skifront' ? Math.PI * 0.85 : 0.6);
+cam.position.set(Math.sin(ang) * dist, tgtY + dist * 0.35, Math.cos(ang) * dist); cam.lookAt(0, tgtY, 0);
+r.render(scene, cam);
+window.__done = true;
+</script></body></html>
