@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "glasscraft",
+  "version": "${version}",
+  "name": "GlassCraft",
+  "description": "A Liquid Glass-inspired client UI experiment for Minecraft.",
+  "authors": ["Namo"],
+  "environment": "client",
+  "entrypoints": { "client": ["com.namo.glasscraft.GlassCraftClient"] },
+  "mixins": ["glasscraft.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "~26.1.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
