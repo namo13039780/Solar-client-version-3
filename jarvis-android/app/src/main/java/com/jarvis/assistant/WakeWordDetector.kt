@@ -111,6 +111,8 @@ class WakeWordDetector(
                 var silentChunks = 0
                 val streak = IntArray(words.size)
                 val recent = ArrayDeque<ShortArray>()
+                var meterTick = 0
+                val meterMax = FloatArray(words.size)
                 read@ while (running && !paused) {
                     var read = 0
                     while (read < chunk.size) {
@@ -122,7 +124,11 @@ class WakeWordDetector(
                     // All-zero audio for ~4 s means another app is holding the mic and we are
                     // silenced: reopen so we get the mic back once it is free.
                     if (chunk.all { it.toInt() == 0 }) {
-                        if (++silentChunks > 50) { silenced = true; Log.w(TAG, "silenced, reopening mic"); break@read }
+                        if (++silentChunks > 50) {
+                            silenced = true
+                            JarvisBus.meter("ไมค์ถูกแอปอื่นใช้อยู่ (JARVIS ได้ยินแต่ความเงียบ)")
+                            Log.w(TAG, "silenced, reopening mic"); break@read
+                        }
                     } else { silentChunks = 0; silenced = false }
 
                     val rms = vad.rms(chunk)
@@ -131,6 +137,14 @@ class WakeWordDetector(
                     recent.addLast(chunk.copyOf()); while (recent.size > 2) recent.removeFirst()
 
                     val scores = engine.process(chunk)
+                    meterTick++
+                    for (k in scores.indices) meterMax[k] = maxOf(meterMax[k], scores[k])
+                    if (meterTick % 4 == 0) { // ~3 times a second
+                        val bars = ((rms / 3000f) * 8).toInt().coerceIn(0, 8)
+                        JarvisBus.meter("ไมค์ " + "▮".repeat(bars) + "▯".repeat(8 - bars) + "   " +
+                            words.indices.joinToString("   ") { k -> "${if (words[k] == WakeWord.JARVIS) "Jarvis" else "Hey Jarvis"} %.2f".format(meterMax[k]) })
+                        meterMax.fill(0f)
+                    }
                     val now = System.currentTimeMillis()
                     if (now - lastWake < 1500) { streak.fill(0); continue }
                     for (i in words.indices) {

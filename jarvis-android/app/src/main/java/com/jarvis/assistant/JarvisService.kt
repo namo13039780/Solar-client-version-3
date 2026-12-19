@@ -203,7 +203,8 @@ class JarvisService : Service() {
         return if (word == WakeWord.JARVIS) (prefs.wakeThreshold + JARVIS_EXTRA).coerceAtMost(0.97f) else prefs.wakeThreshold
     }
 
-    private fun patienceFor(word: WakeWord): Int = if (word == WakeWord.JARVIS) JARVIS_PATIENCE else 1
+    private fun patienceFor(word: WakeWord): Int =
+        if (word == WakeWord.JARVIS) (if (prefs.sensitivity >= 7) JARVIS_PATIENCE - 1 else JARVIS_PATIENCE) else 1
 
     /** Set when plain "Jarvis" woke JARVIS: if nobody speaks after it, it was probably a false wake. */
     private var wokeByPlainWord = false

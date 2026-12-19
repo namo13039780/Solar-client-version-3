@@ -99,6 +99,9 @@ class MainActivity : Activity(), JarvisBus.Listener {
     override fun onResume() {
         super.onResume()
         JarvisBus.add(this)
+        // JARVIS was on before (e.g. the app was just updated or the phone restarted):
+        // turn it back on. Android only lets the microphone start while the app is open.
+        if (prefs.enabled && JarvisService.instance == null && hasMic()) startJarvis()
         refresh()
     }
 
@@ -154,6 +157,7 @@ class MainActivity : Activity(), JarvisBus.Listener {
         val running = JarvisService.instance != null
         findViewById<Button>(R.id.toggle).text = if (running) "■  ปิด JARVIS" else "▶  เปิดใช้งาน JARVIS"
         onState(if (running) JarvisBus.state else JarvisState.OFF)
+        if (!running) onMeter("JARVIS ปิดอยู่: กด ▶ เปิดใช้งาน แล้วไมค์จะเริ่มฟัง")
 
         val runtimeOk = runtimePerms.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
         mark(R.id.perm_runtime, runtimeOk, "1. ไมโครโฟน / โทรศัพท์ / การแจ้งเตือน")
@@ -192,6 +196,7 @@ class MainActivity : Activity(), JarvisBus.Listener {
     override fun onHeard(text: String) { heard.text = "ท่าน: “$text”" }
     override fun onReply(text: String) { reply.text = "JARVIS: $text" }
     override fun onLevel(level: Float) { hud.setLevel(level) }
+    override fun onMeter(text: String) { findViewById<TextView>(R.id.meter).text = text }
 
     // ------------------------------------------------------------------ settings
 

@@ -12,6 +12,7 @@ object JarvisBus {
         fun onHeard(text: String) {}
         fun onReply(text: String) {}
         fun onLevel(level: Float) {}
+        fun onMeter(text: String) {}
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -35,4 +36,6 @@ object JarvisBus {
     fun heard(t: String) { lastHeard = t; main.post { listeners.toList().forEach { it.onHeard(t) } } }
     fun reply(t: String) { lastReply = t; main.post { listeners.toList().forEach { it.onReply(t) } } }
     fun level(v: Float) = main.post { listeners.toList().forEach { it.onLevel(v) } }
+    /** Live mic / wake word meter for the main screen. */
+    fun meter(t: String) = main.post { listeners.toList().forEach { it.onMeter(t) } }
 }
