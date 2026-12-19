@@ -65,7 +65,7 @@ class JarvisService : Service() {
     private lateinit var overlay: OverlayHud
     private var detector: WakeWordDetector? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var busy = false
+    @Volatile private var busy = false
     /** Actions to run once JARVIS has finished speaking (e.g. answering a call). */
     private val afterSpeech = mutableListOf<() -> Unit>()
 
@@ -83,7 +83,7 @@ class JarvisService : Service() {
         calls = CallController(this)
         overlay = OverlayHud(this)
         try {
-            detector = WakeWordDetector(this, { prefs.wakeThreshold }) { _ -> main.post { onWake() } }.also { it.start() }
+            detector = WakeWordDetector(this, ::thresholdFor) { word, _ -> main.post { onWake(word) } }.also { it.start() }
         } catch (e: Exception) {
             Log.e(TAG, "wake word engine failed", e)
         }
@@ -97,7 +97,7 @@ class JarvisService : Service() {
         if (instance == null) return START_NOT_STICKY
         when (intent?.action) {
             ACTION_STOP -> { prefs.enabled = false; stopSelf() }
-            ACTION_WAKE -> main.post { onWake() }
+            ACTION_WAKE -> main.post { if (busy) { interrupt(); acknowledge() } else if (begin()) acknowledge() }
             ACTION_TEXT -> intent.getStringExtra(EXTRA_TEXT)?.let { t -> main.post { onTypedCommand(t) } }
         }
         return START_STICKY
@@ -108,6 +108,7 @@ class JarvisService : Service() {
             instance = null
             CallNotificationListener.onRinging = null
             calls.cancelScheduled()
+            main.removeCallbacks(watchdog)
             listener.cancel()
             overlay.hide()
             voice.shutdown()
@@ -152,51 +153,113 @@ class JarvisService : Service() {
 
     // ---------------------------------------------------------------- conversation
 
+    /**
+     * Wake word thresholds. While JARVIS is speaking or thinking only a clear
+     * "Hey Jarvis" may interrupt it: plain "Jarvis" is off then, because JARVIS's
+     * own voice may say its name.
+     */
+    private fun thresholdFor(word: WakeWord): Float {
+        if (word == WakeWord.JARVIS && !prefs.plainJarvis) return 2f
+        if (!busy) return prefs.wakeThreshold
+        return if (word == WakeWord.HEY_JARVIS) maxOf(prefs.wakeThreshold, 0.8f) else 2f
+    }
+
     private fun th(thai: String, english: String) = if (prefs.isThai) thai else english
     private val langTag get() = if (prefs.isThai) "th-TH" else "en-US"
+
+    /**
+     * Every conversation (and every interruption) gets a new number. Callbacks
+     * from speech, the recognizer or Claude check it, so a late callback from an
+     * earlier turn can never leave JARVIS stuck or talking over itself.
+     */
+    private var session = 0
+    private val watchdog = Runnable { Log.w(TAG, "watchdog: conversation stalled, back to standby"); finish() }
+
+    /** If nothing moves the conversation on within [ms], go back to standby. */
+    private fun kick(ms: Long = 45_000) {
+        main.removeCallbacks(watchdog)
+        main.postDelayed(watchdog, ms)
+    }
 
     private fun begin(): Boolean {
         if (busy) return false
         busy = true
+        session++
         detector?.pause()
         overlay.show()
+        kick()
         return true
     }
 
-    private fun onWake() {
-        if (!begin()) return
+    /** "Hey Jarvis" said while JARVIS is talking or thinking: stop and listen again. */
+    private fun interrupt() {
+        session++
+        afterSpeech.clear()
+        listener.cancel()
+        voice.stop()
+        detector?.pause()
+        kick()
+    }
+
+    private fun acknowledge() {
         JarvisBus.state(JarvisState.ACKNOWLEDGING)
+        detector?.pause()
+        kick()
         val ack = if (prefs.isThai) listOf("ครับท่าน?", "ว่าไงครับท่าน", "ผมฟังอยู่ครับ", "ครับ มีอะไรให้รับใช้ครับ")
         else listOf("Yes, sir?", "At your service, sir.", "I'm listening, sir.", "Sir?")
-        voice.speak(ack.random()) { listen() }
+        val s = session
+        voice.speak(ack.random()) { if (s == session) listen() }
+    }
+
+    private fun onWake(word: WakeWord) {
+        Log.i(TAG, "wake by ${word.name}, busy=$busy state=${JarvisBus.state}")
+        if (busy) {
+            // Only allowed while speaking or thinking (the detector is paused otherwise).
+            val st = JarvisBus.state
+            if (st != JarvisState.SPEAKING && st != JarvisState.THINKING) return
+            interrupt()
+        } else if (!begin()) return
+        acknowledge()
     }
 
     private fun onTypedCommand(text: String) {
-        if (!begin()) return
+        if (busy) interrupt() else if (!begin()) return
         JarvisBus.heard(text)
         handle(text)
     }
 
     private fun listen(followUp: Boolean = false) {
         JarvisBus.state(JarvisState.LISTENING)
+        detector?.pause()
+        kick()
         if (!listener.available) {
             respond(th("เครื่องนี้ยังไม่มีระบบแปลงเสียงเป็นข้อความครับ กรุณาติดตั้งแอป Google", "Speech recognition isn't available on this phone, sir."))
             return
         }
-        listener.listen(langTag, onPartial = { JarvisBus.heard(it) }) { text ->
-            if (text == null) {
-                if (followUp) finish() else respond(th("ขออภัยครับ ผมไม่ได้ยิน", "Sorry sir, I didn't catch that."))
-            } else {
-                JarvisBus.heard(text)
-                handle(text)
+        val s = session
+        // Give the wake word recorder a moment to let go of the microphone.
+        main.postDelayed({
+            if (s != session) return@postDelayed
+            listener.listen(langTag, onPartial = { if (s == session) JarvisBus.heard(it) }) { text ->
+                if (s != session) return@listen
+                if (text == null) {
+                    if (followUp) finish() else respond(th("ขออภัยครับ ผมไม่ได้ยิน", "Sorry sir, I didn't catch that."))
+                } else {
+                    JarvisBus.heard(text)
+                    handle(text)
+                }
             }
-        }
+        }, 150)
     }
 
     private fun respond(text: String, followUp: Boolean = false) {
         JarvisBus.state(JarvisState.SPEAKING)
         JarvisBus.reply(text)
+        kick(90_000)
+        detector?.resume() // so "Hey Jarvis" can interrupt
+        val s = session
         voice.speak(text) {
+            if (s != session) return@speak
             val todo = afterSpeech.toList(); afterSpeech.clear()
             todo.forEach { runCatching(it) }
             if (followUp) listen(followUp = true) else finish()
@@ -204,6 +267,8 @@ class JarvisService : Service() {
     }
 
     private fun finish() {
+        main.removeCallbacks(watchdog)
+        session++
         listener.cancel()
         overlay.hide()
         busy = false
@@ -213,15 +278,20 @@ class JarvisService : Service() {
 
     private fun handle(text: String) {
         when (val cmd = CommandRouter.parse(text)) {
+            // "Hey Jarvis" said again (e.g. while JARVIS waited for a follow-up): answer and listen.
+            Command.WakeOnly -> acknowledge()
             is Command.Chat -> {
                 if (!brain.configured) {
                     respond(th("ถ้าอยากคุยเล่นกับผม ใส่ Claude API key ในแอปก่อนนะครับท่าน", "To chat with me, please add a Claude API key in the app, sir."))
                     return
                 }
                 JarvisBus.state(JarvisState.THINKING)
+                kick(60_000)
+                detector?.resume() // so "Hey Jarvis" can interrupt
+                val s = session
                 worker.execute {
                     val reply = brain.ask(cmd.text) { call -> runOnMain { runTool(call) } }
-                    main.post { respond(reply, followUp = prefs.followUp) }
+                    main.post { if (s == session) respond(reply, followUp = prefs.followUp) }
                 }
             }
             Command.Cancel -> respond(th("ครับท่าน", "Very well, sir."))
@@ -280,7 +350,7 @@ class JarvisService : Service() {
         Command.TellDate -> th("วันนี้${SimpleDateFormat("EEEEที่ d MMMM yyyy", Locale("th", "TH")).format(Date())}ครับ",
             "Today is ${SimpleDateFormat("EEEE d MMMM yyyy", Locale.UK).format(Date())}, sir.")
         Command.Cancel -> th("ครับท่าน", "Very well, sir.")
-        is Command.Chat -> ""
+        is Command.Chat, Command.WakeOnly -> ""
     }
 
     private fun durationTh(s: Int) = when {
@@ -341,17 +411,23 @@ class JarvisService : Service() {
             main.postDelayed({ calls.answer() }, 1500)
             return
         }
-        if (!prefs.announceCalls || !begin()) return
+        if (!prefs.announceCalls) return
+        if (busy) interrupt() else if (!begin()) return
         JarvisBus.state(JarvisState.SPEAKING)
         val msg = th("ท่านครับ มีสายเรียกเข้าจาก ${info.caller} ทาง ${info.appName} ครับ จะรับสายไหมครับ",
             "Sir, ${info.caller} is calling on ${info.appName}. Shall I answer?")
         JarvisBus.reply(msg)
-        voice.speak(msg) { listenForCallDecision() }
+        val s = session
+        voice.speak(msg) { if (s == session) listenForCallDecision() }
     }
 
     private fun listenForCallDecision() {
         JarvisBus.state(JarvisState.LISTENING)
-        listener.listen(langTag, onPartial = { JarvisBus.heard(it) }) { text ->
+        detector?.pause()
+        kick()
+        val s = session
+        listener.listen(langTag, onPartial = { if (s == session) JarvisBus.heard(it) }) { text ->
+            if (s != session) return@listen
             if (text == null) { finish(); return@listen }
             JarvisBus.heard(text)
             val t = text.lowercase()

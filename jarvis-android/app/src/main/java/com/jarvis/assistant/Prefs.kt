@@ -53,6 +53,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("follow_up", true)
         set(v) = sp.edit().putBoolean("follow_up", v).apply()
 
+    /** Also wake on plain "Jarvis" (not only "Hey Jarvis"). */
+    var plainJarvis: Boolean
+        get() = sp.getBoolean("plain_jarvis", true)
+        set(v) = sp.edit().putBoolean("plain_jarvis", v).apply()
+
     var enabled: Boolean
         get() = sp.getBoolean("enabled", false)
         set(v) = sp.edit().putBoolean("enabled", v).apply()

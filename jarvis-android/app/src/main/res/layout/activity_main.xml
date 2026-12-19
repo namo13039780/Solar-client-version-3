@@ -137,6 +137,8 @@
 
         <Button android:id="@+id/test_voice" style="@style/HudButton" android:text="ทดสอบเสียง" />
 
+        <Switch android:id="@+id/plain_jarvis" style="@style/HudSwitch" android:layout_marginTop="14dp" android:text="เรียกด้วยคำว่า “Jarvis” เฉย ๆ ได้ด้วย" />
+
         <TextView android:id="@+id/sens_label" style="@style/HudLabel" />
         <SeekBar android:id="@+id/sensitivity" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="8" />
 

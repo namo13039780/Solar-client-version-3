@@ -265,6 +265,7 @@ class MainActivity : Activity(), JarvisBus.Listener {
         bindSwitch(R.id.announce, prefs.announceCalls) { prefs.announceCalls = it }
         bindSwitch(R.id.auto_answer, prefs.autoAnswer) { prefs.autoAnswer = it }
         bindSwitch(R.id.follow_up, prefs.followUp) { prefs.followUp = it }
+        bindSwitch(R.id.plain_jarvis, prefs.plainJarvis) { prefs.plainJarvis = it }
     }
 
     private fun bindSwitch(id: Int, value: Boolean, onChange: (Boolean) -> Unit) {

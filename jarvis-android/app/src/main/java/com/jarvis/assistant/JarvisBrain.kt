@@ -48,7 +48,8 @@ class JarvisBrain(private val prefs: Prefs) {
         if (client == null || key != clientKey) {
             client = AnthropicOkHttpClient.builder()
                 .apiKey(key)
-                .timeout(Duration.ofSeconds(45))
+                .timeout(Duration.ofSeconds(30))
+                .maxRetries(1)
                 .build()
             clientKey = key
         }

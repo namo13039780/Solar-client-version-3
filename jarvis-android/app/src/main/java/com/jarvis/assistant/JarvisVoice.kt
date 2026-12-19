@@ -67,6 +67,9 @@ class JarvisVoice(context: Context, private val prefs: Prefs, onReady: () -> Uni
         applyVoice(thai)
         val id = "j${ids.incrementAndGet()}"
         callbacks[id] = then
+        // Some TTS engines occasionally never report the end of an utterance;
+        // never let that leave JARVIS waiting forever.
+        main.postDelayed({ finish(id) }, (4000L + text.length * 180L).coerceAtMost(60_000L))
         val params = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f) }
         val r = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, id)
         if (r != TextToSpeech.SUCCESS) finish(id)

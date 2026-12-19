@@ -49,6 +49,8 @@ sealed class Command {
     data object TellTime : Command()
     data object TellDate : Command()
     data object Cancel : Command()
+    /** Only the wake word was heard ("Hey Jarvis" / "Jarvis"). */
+    data object WakeOnly : Command()
     /** Anything else: small talk or a request for Claude. */
     data class Chat(val text: String) : Command()
 }
@@ -59,6 +61,9 @@ sealed class Command {
  * "รับสาย", "วางสายในอีก 5 นาที". Anything it doesn't recognise becomes [Command.Chat].
  */
 object CommandRouter {
+
+    /** "hey jarvis", "jarvis", "เฮ้ จาร์วิส", ... at the start of what was heard (repeated). */
+    private val WAKE_PREFIX = Regex("^((hey|hi|ok|okay|เฮ้|เฮ|เฮย|เฮ้ย)?[\\s,]*(jarvis|jervis|javis|จาร์วิส|จาวิส|จาร์วิซ|จาวิซ|จาร์วิท)[\\s,!.?]*)+")
 
     private val ANSWER = listOf("รับสาย", "รับโทรศัพท์", "รับคอล", "กดรับ", "answer", "pick up", "accept the call", "accept call")
     private val DECLINE = listOf("ไม่รับสาย", "ไม่รับ", "ปฏิเสธสาย", "ปฏิเสธ", "decline", "reject")
@@ -88,10 +93,9 @@ object CommandRouter {
 
     fun parse(raw: String): Command {
         val text = raw.trim()
-        val t = text.lowercase()
-            .replace(Regex("^(hey|hi|ok|เฮ้|เฮ|เฮย)?\\s*(jarvis|จาร์วิส|จาวิส|จาร์วิซ)[,\\s]*"), "")
-            .trim()
-        if (t.isEmpty()) return Command.Cancel
+        val lower = text.lowercase()
+        val t = lower.replace(WAKE_PREFIX, "").trim()
+        if (t.isEmpty()) return if (lower.isNotEmpty() && lower != t) Command.WakeOnly else Command.Cancel
 
         // --- calls ---
         if (CANCEL_TIMER.any { t.contains(it) }) return Command.CancelScheduledEnd
