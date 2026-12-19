@@ -85,6 +85,23 @@ class MainActivity : Activity(), JarvisBus.Listener {
                 .show()
         }
 
+        val geminiField = findViewById<EditText>(R.id.gemini_key)
+        geminiField.setText(prefs.geminiKey)
+        findViewById<Button>(R.id.get_gemini_key).setOnClickListener {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
+        }
+        findViewById<Button>(R.id.save_gemini).setOnClickListener {
+            prefs.geminiKey = geminiField.text.toString()
+            if (prefs.geminiKey.isNotEmpty()) prefs.brain = "gemini"
+            updateBrainButton()
+            Toast.makeText(this, if (prefs.geminiKey.isEmpty()) "ลบ Gemini key แล้ว" else "บันทึกแล้ว ลองพูด “Jarvis สบายดีไหม”", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<Button>(R.id.brain_choice).setOnClickListener {
+            prefs.brain = if (prefs.brain == "gemini") "claude" else "gemini"
+            updateBrainButton()
+        }
+        updateBrainButton()
+
         val keyField = findViewById<EditText>(R.id.api_key)
         keyField.setText(prefs.apiKey)
         findViewById<Button>(R.id.save_key).setOnClickListener {
@@ -226,6 +243,11 @@ class MainActivity : Activity(), JarvisBus.Listener {
         findViewById<Button>(R.id.test_voice).setOnClickListener {
             voice.speak(if (prefs.isThai) "สวัสดีครับท่าน ผมจาร์วิส พร้อมรับใช้ครับ" else "Good evening, sir. JARVIS at your service.")
         }
+    }
+
+    private fun updateBrainButton() {
+        val b = findViewById<Button>(R.id.brain_choice)
+        b.text = "สมองที่ใช้คุย: " + if (prefs.brain == "gemini") "Gemini (ฟรี)" else "Claude"
     }
 
     private fun updateVoiceButtons() {

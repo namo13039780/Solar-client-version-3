@@ -114,10 +114,32 @@
             style="@style/HudButton"
             android:text="ถ้าเปิดข้อ 3-4 ไม่ได้ (ขึ้นว่า Restricted setting) แตะที่นี่" />
 
-        <TextView style="@style/HudSection" android:text="// สมองของ JARVIS (Claude)" />
+        <TextView style="@style/HudSection" android:text="// สมองของ JARVIS (คุยเล่น)" />
         <TextView
             style="@style/HudLabel"
-            android:text="ใส่ API key จาก console.anthropic.com เพื่อให้ JARVIS คุยเล่นและเข้าใจคำสั่งยาก ๆ ได้ (คำสั่งพื้นฐานใช้ได้โดยไม่ต้องมี key)" />
+            android:text="ใส่ Gemini key (ฟรี ไม่ต้องใส่บัตร) เพื่อให้ JARVIS คุยเล่นและเข้าใจคำสั่งยาก ๆ ได้ คำสั่งพื้นฐานใช้ได้โดยไม่ต้องมี key\n1. กดปุ่มด้านล่าง ล็อกอิน Google\n2. กด “Create API key” แล้วคัดลอก\n3. วางในช่องด้านล่างแล้วกดบันทึก" />
+
+        <Button android:id="@+id/get_gemini_key" style="@style/HudButton" android:text="เปิดหน้าเอา Gemini key ฟรี" />
+
+        <EditText
+            android:id="@+id/gemini_key"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/hud_input"
+            android:hint="Gemini key (AIza...)"
+            android:inputType="textPassword"
+            android:textColor="@color/text"
+            android:textColorHint="@color/text_dim"
+            android:textSize="14sp" />
+
+        <Button android:id="@+id/save_gemini" style="@style/HudButton" android:text="บันทึก Gemini key" />
+
+        <Button android:id="@+id/brain_choice" style="@style/HudButton" />
+
+        <TextView
+            style="@style/HudLabel"
+            android:text="Claude (ไม่บังคับ มีค่าใช้จ่าย): key จาก console.anthropic.com" />
 
         <EditText
             android:id="@+id/api_key"

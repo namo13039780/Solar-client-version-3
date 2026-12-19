@@ -12,6 +12,16 @@ class Prefs(context: Context) {
         get() = sp.getString("api_key", "") ?: ""
         set(v) = sp.edit().putString("api_key", v.trim()).apply()
 
+    /** Free key from aistudio.google.com/apikey. */
+    var geminiKey: String
+        get() = sp.getString("gemini_key", "") ?: ""
+        set(v) = sp.edit().putString("gemini_key", v.trim()).apply()
+
+    /** "gemini" (free) or "claude". */
+    var brain: String
+        get() = sp.getString("brain", "gemini") ?: "gemini"
+        set(v) = sp.edit().putString("brain", v).apply()
+
     /** "th" or "en": the language JARVIS listens in. */
     var language: String
         get() = sp.getString("language", "th") ?: "th"

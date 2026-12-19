@@ -61,7 +61,8 @@ class JarvisService : Service() {
     private lateinit var prefs: Prefs
     private lateinit var voice: JarvisVoice
     private lateinit var listener: CommandListener
-    private lateinit var brain: JarvisBrain
+    private lateinit var claude: JarvisBrain
+    private lateinit var gemini: GeminiBrain
     private lateinit var actions: AppActions
     private lateinit var calls: CallController
     private lateinit var overlay: OverlayHud
@@ -80,7 +81,8 @@ class JarvisService : Service() {
         instance = this
         voice = JarvisVoice(this, prefs)
         listener = CommandListener(this)
-        brain = JarvisBrain(prefs)
+        claude = JarvisBrain(prefs)
+        gemini = GeminiBrain(prefs)
         actions = AppActions(this)
         calls = CallController(this)
         overlay = OverlayHud(this)
@@ -208,6 +210,13 @@ class JarvisService : Service() {
 
     /** Set when plain "Jarvis" woke JARVIS: if nobody speaks after it, it was probably a false wake. */
     private var wokeByPlainWord = false
+
+    /** The chat brain the user picked; falls back to whichever has a key. */
+    private val brain: Brain get() = when {
+        prefs.brain == "claude" && claude.configured -> claude
+        gemini.configured -> gemini
+        else -> claude
+    }
 
     private fun th(thai: String, english: String) = if (prefs.isThai) thai else english
     private val langTag get() = if (prefs.isThai) "th-TH" else "en-US"
@@ -367,7 +376,7 @@ class JarvisService : Service() {
             Command.WakeOnly -> acknowledge()
             is Command.Chat -> {
                 if (!brain.configured) {
-                    respond(th("ถ้าอยากคุยเล่นกับผม ใส่ Claude API key ในแอปก่อนนะครับท่าน", "To chat with me, please add a Claude API key in the app, sir."))
+                    respond(th("ถ้าอยากคุยเล่นกับผม ใส่ Gemini key ฟรีในแอปก่อนนะครับท่าน", "To chat with me, please add a free Gemini key in the app, sir."))
                     return
                 }
                 JarvisBus.state(JarvisState.THINKING)
@@ -451,7 +460,7 @@ class JarvisService : Service() {
     }
 
     /** Runs a tool Claude asked for. Main thread. */
-    private fun runTool(call: JarvisBrain.ToolCall): String {
+    private fun runTool(call: ToolCall): String {
         val i = call.input
         return when (call.name) {
             "open_app" -> {
