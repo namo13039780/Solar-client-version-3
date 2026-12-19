@@ -7,7 +7,6 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Process
 import android.util.Log
-import kotlin.math.sqrt
 
 /** A wake phrase and its model file in assets/oww. */
 enum class WakeWord(val file: String) {
@@ -30,7 +29,13 @@ class WakeWordDetector(
     /** How many 80 ms chunks in a row must pass the threshold (filters short sound-alikes). */
     private val patience: (WakeWord) -> Int = { 1 },
     private val onWake: (word: WakeWord, score: Float) -> Unit,
+    /**
+     * Called after [onWake] with what the user said straight after the wake word
+     * ("Jarvis, open YouTube" in one breath), or null if they paused.
+     */
+    private val onCommandAudio: (ShortArray?) -> Unit = {},
 ) {
+    val vad = Vad()
     private val engine: WakeWordEngine
     /** The wake words that have a model in assets, in the engine's score order. */
     val words: List<WakeWord>
@@ -105,6 +110,7 @@ class WakeWordDetector(
                 recording = true
                 var silentChunks = 0
                 val streak = IntArray(words.size)
+                val recent = ArrayDeque<ShortArray>()
                 read@ while (running && !paused) {
                     var read = 0
                     while (read < chunk.size) {
@@ -119,9 +125,10 @@ class WakeWordDetector(
                         if (++silentChunks > 50) { silenced = true; Log.w(TAG, "silenced, reopening mic"); break@read }
                     } else { silentChunks = 0; silenced = false }
 
-                    var sum = 0.0
-                    for (s in chunk) sum += s * s.toDouble()
-                    JarvisBus.level((sqrt(sum / chunk.size) / 6000.0).toFloat().coerceIn(0f, 1f))
+                    val rms = vad.rms(chunk)
+                    if (!vad.isSpeech(rms)) vad.learn(rms)
+                    JarvisBus.level((rms / 6000f).coerceIn(0f, 1f))
+                    recent.addLast(chunk.copyOf()); while (recent.size > 2) recent.removeFirst()
 
                     val scores = engine.process(chunk)
                     val now = System.currentTimeMillis()
@@ -132,8 +139,21 @@ class WakeWordDetector(
                         if (streak[i] >= patience(w)) {
                             lastWake = now
                             Log.i(TAG, "wake ${w.name} score=${scores[i]}")
-                            paused = true
                             onWake(w, scores[i])
+                            // Keep recording: did the user go straight on with the command?
+                            val cmd = CommandRecorder(vad, waitMs = 700)
+                            recent.forEach { cmd.addPreRoll(it) }
+                            while (running) {
+                                var got = 0
+                                while (got < chunk.size) {
+                                    val n = rec.read(chunk, got, chunk.size - got)
+                                    if (n <= 0) break
+                                    got += n
+                                }
+                                if (got <= 0 || cmd.feed(chunk, got)) break
+                            }
+                            paused = true
+                            onCommandAudio(cmd.result(minSpeechMs = 400))
                             break@read
                         }
                     }

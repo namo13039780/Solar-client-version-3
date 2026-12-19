@@ -85,7 +85,10 @@ class JarvisService : Service() {
         calls = CallController(this)
         overlay = OverlayHud(this)
         try {
-            detector = WakeWordDetector(this, ::thresholdFor, ::patienceFor) { word, _ -> main.post { onWake(word) } }.also { it.start() }
+            detector = WakeWordDetector(this, ::thresholdFor, ::patienceFor,
+                onWake = { word, _ -> main.post { onWake(word) } },
+                onCommandAudio = { pcm -> main.post { onWakeAudio(pcm) } },
+            ).also { it.start() }
         } catch (e: Exception) {
             Log.e(TAG, "wake word engine failed", e)
         }
@@ -235,6 +238,7 @@ class JarvisService : Service() {
     /** "Hey Jarvis" said while JARVIS is talking or thinking: stop and listen again. */
     private fun interrupt() {
         session++
+        awaitingWakeAudio = false
         afterSpeech.clear()
         listener.cancel()
         voice.stop()
@@ -261,7 +265,34 @@ class JarvisService : Service() {
             interrupt()
         } else if (!begin()) return
         wokeByPlainWord = word == WakeWord.JARVIS
-        acknowledge()
+        // The detector keeps recording for a moment: if the user goes straight on
+        // ("Jarvis, open YouTube") we get that audio in onWakeAudio.
+        awaitingWakeAudio = true
+        JarvisBus.state(JarvisState.LISTENING)
+        kick(15_000)
+    }
+
+    private var awaitingWakeAudio = false
+
+    private fun onWakeAudio(pcm: ShortArray?) {
+        if (!awaitingWakeAudio) return
+        awaitingWakeAudio = false
+        if (pcm == null || !listener.canTranscribe) { acknowledge(); return }
+        JarvisBus.state(JarvisState.THINKING)
+        kick(40_000)
+        val s = session
+        listener.transcribe(pcm, langTag) { text ->
+            if (s != session) return@transcribe
+            if (text == null) {
+                JarvisBus.heard("(ฟังคำสั่งไม่ออก: ${listener.lastErrors.joinToString()})")
+                JarvisBus.state(JarvisState.SPEAKING)
+                voice.speak(th("ขออภัยครับ ผมฟังไม่ทัน พูดอีกครั้งได้เลยครับ", "Sorry sir, once more please?")) { if (s == session) listen() }
+            } else {
+                wokeByPlainWord = false
+                JarvisBus.heard(text)
+                handle(text)
+            }
+        }
     }
 
     private fun onTypedCommand(text: String) {
@@ -282,11 +313,10 @@ class JarvisService : Service() {
         // Give the wake word recorder a moment to let go of the microphone.
         main.postDelayed({
             if (s != session) return@postDelayed
-            // During a Discord / LINE / Messenger call the recognizer's own mic is silenced,
-            // so JARVIS records the audio itself and feeds it to the recognizer.
-            listener.listen(langTag, ownAudio = calls.inCallNow(), onPartial = { if (s == session) JarvisBus.heard(it) }) { text ->
-                if (s != session) return@listen
+            val onText: (String?) -> Unit = onText@{ text ->
+                if (s != session) return@onText
                 if (text == null) {
+                    if (listener.lastErrors.isNotEmpty()) JarvisBus.heard("(ไม่ได้ยินคำสั่ง: ${listener.lastErrors.joinToString()})")
                     // After a plain "Jarvis" wake, silence most likely means a false wake: stay quiet.
                     if (followUp || wokeByPlainWord) finish() else respond(th("ขออภัยครับ ผมไม่ได้ยิน", "Sorry sir, I didn't catch that."))
                 } else {
@@ -294,6 +324,13 @@ class JarvisService : Service() {
                     JarvisBus.heard(text)
                     handle(text)
                 }
+            }
+            // During a Discord / LINE / Messenger call the recognizer's own mic only gets
+            // silence, so JARVIS records the command itself and has it transcribed.
+            if (calls.inCallNow() && listener.canTranscribe) {
+                listener.listenRecorded(langTag, detector?.vad ?: Vad(), onText)
+            } else {
+                listener.listen(langTag, onPartial = { if (s == session) JarvisBus.heard(it) }, onResult = onText)
             }
         }, 150)
     }
@@ -313,6 +350,7 @@ class JarvisService : Service() {
     }
 
     private fun finish() {
+        awaitingWakeAudio = false
         main.removeCallbacks(watchdog)
         session++
         listener.cancel()

@@ -63,7 +63,7 @@ sealed class Command {
 object CommandRouter {
 
     /** "hey jarvis", "jarvis", "เฮ้ จาร์วิส", ... at the start of what was heard (repeated). */
-    private val WAKE_PREFIX = Regex("^((hey|hi|ok|okay|เฮ้|เฮ|เฮย|เฮ้ย)?[\\s,]*(jarvis|jervis|javis|จาร์วิส|จาวิส|จาร์วิซ|จาวิซ|จาร์วิท)[\\s,!.?]*)+")
+    private val WAKE_PREFIX = Regex("^(((hey|hi|ok|okay|เฮ้|เฮ|เฮย|เฮ้ย)?[\\s,]*(jarvis|jervis|javis|จาร์วิส|จาวิส|จาร์วิซ|จาวิซ|จาร์วิท)|(วิส|วิซ|vis)(?=[\\s,!.?]|$))[\\s,!.?]*)+")
 
     private val ANSWER = listOf("รับสาย", "รับโทรศัพท์", "รับคอล", "กดรับ", "answer", "pick up", "accept the call", "accept call")
     private val DECLINE = listOf("ไม่รับสาย", "ไม่รับ", "ปฏิเสธสาย", "ปฏิเสธ", "decline", "reject")
