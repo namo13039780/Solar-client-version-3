@@ -12,6 +12,8 @@ interface Brain {
     /** Sends what the user said and returns what JARVIS should say. Blocking: call off the main thread. */
     fun ask(userText: String, runner: ToolRunner): String
     fun reset()
+    /** Technical detail of the last failure (shown on screen), or "" if the last call worked. */
+    val lastErrorDetail: String get() = ""
 }
 
 /** A tool's name, description and string/integer parameters (all required). */

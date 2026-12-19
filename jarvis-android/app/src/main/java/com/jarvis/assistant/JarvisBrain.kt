@@ -30,6 +30,9 @@ import java.util.Locale
  */
 class JarvisBrain(private val prefs: Prefs) : Brain {
 
+    @Volatile override var lastErrorDetail = ""
+        private set
+
     private var client: AnthropicClient? = null
     private var clientKey = ""
     private val history = mutableListOf<BetaMessageParam>()
@@ -61,6 +64,7 @@ class JarvisBrain(private val prefs: Prefs) : Brain {
     @Synchronized
     override fun ask(userText: String, runner: ToolRunner): String {
         // A new conversation after 5 quiet minutes, or when it gets long.
+        lastErrorDetail = ""
         val now = System.currentTimeMillis()
         if (now - lastUsed > 5 * 60_000 || history.size > 40) reset()
         lastUsed = now
@@ -127,6 +131,7 @@ class JarvisBrain(private val prefs: Prefs) : Brain {
         } catch (e: AnthropicServiceException) {
             Log.e(TAG, "API error", e); reset(); "ขออภัยครับ ระบบขัดข้อง ${e.statusCode()}"
         } catch (e: AnthropicIoException) {
+            lastErrorDetail = "${e.javaClass.simpleName}: ${e.message}".take(160)
             reset(); "ผมเชื่อมต่ออินเทอร์เน็ตไม่ได้ครับท่าน"
         } catch (e: Exception) {
             Log.e(TAG, "brain error", e); reset(); "ขออภัยครับ เกิดข้อผิดพลาดบางอย่าง"

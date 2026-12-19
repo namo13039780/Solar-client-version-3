@@ -135,6 +135,8 @@
 
         <Button android:id="@+id/save_gemini" style="@style/HudButton" android:text="บันทึก Gemini key" />
 
+        <Button android:id="@+id/test_gemini" style="@style/HudButton" android:text="ทดสอบการเชื่อมต่อ Gemini" />
+
         <Button android:id="@+id/brain_choice" style="@style/HudButton" />
 
         <TextView

@@ -96,6 +96,22 @@ class MainActivity : Activity(), JarvisBus.Listener {
             updateBrainButton()
             Toast.makeText(this, if (prefs.geminiKey.isEmpty()) "ลบ Gemini key แล้ว" else "บันทึกแล้ว ลองพูด “Jarvis สบายดีไหม”", Toast.LENGTH_SHORT).show()
         }
+        findViewById<Button>(R.id.test_gemini).setOnClickListener { btn ->
+            prefs.geminiKey = geminiField.text.toString()
+            btn.isEnabled = false
+            (btn as Button).text = "กำลังทดสอบ…"
+            Thread {
+                val result = GeminiBrain(prefs).test()
+                runOnUiThread {
+                    btn.isEnabled = true
+                    btn.text = "ทดสอบการเชื่อมต่อ Gemini"
+                    val hint = if (result.startsWith("✓")) "\n\nถ้าตรงนี้ใช้ได้ แต่ตอนสั่งด้วยเสียงขึ้นว่าเชื่อมต่อไม่ได้ แปลว่ามือถือบล็อกเน็ตของ JARVIS ตอนทำงานเบื้องหลัง:\n• ตั้งค่า > แอป > JARVIS > แบตเตอรี่ > ไม่จำกัด\n• Xiaomi/HyperOS: แอปความปลอดภัย > การใช้ข้อมูล > อนุญาตให้ JARVIS ใช้ Wi-Fi และอินเทอร์เน็ตมือถือ และเปิด “เริ่มอัตโนมัติ”\n• ปิด “โหมดประหยัดอินเทอร์เน็ต” หรือเพิ่ม JARVIS เป็นข้อยกเว้น"
+                        else if (result.contains("Exception")) "\n\nมือถือส่งข้อมูลออกไปหา Google ไม่ได้: ลองเปิดเว็บดูว่าเน็ตใช้ได้ไหม ปิด VPN / แอปบล็อกโฆษณา / Private DNS แล้วลองใหม่"
+                        else ""
+                    AlertDialog.Builder(this).setTitle("ผลทดสอบ Gemini").setMessage(result + hint).setPositiveButton("ตกลง", null).show()
+                }
+            }.start()
+        }
         findViewById<Button>(R.id.brain_choice).setOnClickListener {
             prefs.brain = if (prefs.brain == "gemini") "claude" else "gemini"
             updateBrainButton()

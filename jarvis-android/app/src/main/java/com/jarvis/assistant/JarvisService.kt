@@ -384,7 +384,9 @@ class JarvisService : Service() {
                 detector?.resume() // so "Hey Jarvis" can interrupt
                 val s = session
                 worker.execute {
-                    val reply = brain.ask(cmd.text) { call -> runOnMain { runTool(call) } }
+                    val b = brain
+                    val reply = b.ask(cmd.text) { call -> runOnMain { runTool(call) } }
+                    b.lastErrorDetail.takeIf { it.isNotEmpty() }?.let { JarvisBus.heard("(${if (b is GeminiBrain) "Gemini" else "Claude"}: $it)") }
                     main.post { if (s == session) respond(reply, followUp = prefs.followUp) }
                 }
             }

@@ -21,6 +21,9 @@ import java.util.Locale
  */
 class GeminiBrain(private val prefs: Prefs) : Brain {
 
+    /** API root (overridable for tests). */
+    var base = BASE
+
     private val history = mutableListOf<JSONObject>()
     private val pendingParts = mutableListOf<JSONObject>()
     private var lastUsed = 0L
@@ -28,6 +31,9 @@ class GeminiBrain(private val prefs: Prefs) : Brain {
     private var modelsKey = ""
 
     override val configured: Boolean get() = prefs.geminiKey.isNotBlank()
+
+    @Volatile override var lastErrorDetail = ""
+        private set
 
     @Synchronized
     override fun reset() { history.clear(); pendingParts.clear() }
@@ -38,7 +44,7 @@ class GeminiBrain(private val prefs: Prefs) : Brain {
         val c = URL(url).openConnection() as HttpURLConnection
         c.requestMethod = method
         c.connectTimeout = 15000
-        c.readTimeout = 40000
+        c.readTimeout = 60000
         c.setRequestProperty("x-goog-api-key", prefs.geminiKey)
         if (body != null) {
             c.doOutput = true
@@ -57,7 +63,7 @@ class GeminiBrain(private val prefs: Prefs) : Brain {
         val key = prefs.geminiKey
         models?.let { if (key == modelsKey && it.isNotEmpty()) return it }
         val found = try {
-            val json = JSONObject(http("GET", "$BASE/models?pageSize=200", null))
+            val json = JSONObject(http("GET", "$base/models?pageSize=200", null))
             val arr = json.optJSONArray("models") ?: JSONArray()
             (0 until arr.length()).map { arr.getJSONObject(it) }
                 .filter { m ->
@@ -126,11 +132,16 @@ class GeminiBrain(private val prefs: Prefs) : Brain {
         val body = requestBody()
         val list = try { candidateModels() } catch (e: Exception) { FALLBACK_MODELS.toMutableList() }
         var lastError: Exception? = null
-        for (model in list.toList()) {
+        lastErrorDetail = ""
+        var retried = false
+        val queue = ArrayDeque(list.toList())
+        while (queue.isNotEmpty()) {
+            val model = queue.first()
             try {
-                val res = JSONObject(http("POST", "$BASE/models/$model:generateContent", body))
+                val res = JSONObject(http("POST", "$base/models/$model:generateContent", body))
                 return handleResponse(res, runner)
             } catch (e: HttpError) {
+                queue.removeFirst()
                 lastError = e
                 Log.w(TAG, "gemini $model -> ${e.code}: ${e.body.take(300)}")
                 when {
@@ -138,21 +149,63 @@ class GeminiBrain(private val prefs: Prefs) : Brain {
                     e.code == 429 || e.code >= 500 -> {}         // quota used up / busy: try the next one
                     else -> break                                // bad key, bad request: stop
                 }
+            } catch (e: IOException) {
+                // Connection dropped / slow network: try once more, then give up.
+                lastError = e
+                Log.w(TAG, "gemini $model network error", e)
+                if (retried) break
+                retried = true
+                Thread.sleep(1000)
             } catch (e: Exception) {
                 lastError = e
+                Log.e(TAG, "gemini $model failed", e)
                 break
             }
         }
         reset()
         val e = lastError
+        lastErrorDetail = when (e) {
+            null -> "no model"
+            is HttpError -> "HTTP ${e.code}: " + (Regex("\"message\":\\s*\"([^\"]+)").find(e.body)?.groupValues?.get(1) ?: e.body.take(120))
+            else -> "${e.javaClass.simpleName}: ${e.message ?: ""}".take(160)
+        }
         return when {
             e is HttpError && (e.code == 400 && e.body.contains("API_KEY") || e.code == 401 || e.code == 403) ->
                 th("Gemini key ไม่ถูกต้องครับ กรุณาตรวจสอบในหน้าตั้งค่า", "The Gemini key isn't valid, sir.")
             e is HttpError && e.code == 429 ->
                 th("วันนี้ใช้โควตาฟรีของ Gemini หมดแล้วครับ ลองใหม่พรุ่งนี้นะครับ", "We've used up today's free Gemini quota, sir.")
             e is HttpError -> th("ขออภัยครับ ระบบของ Gemini ขัดข้อง ${e.code}", "Sorry sir, Gemini returned an error.")
-            else -> th("ผมเชื่อมต่ออินเทอร์เน็ตไม่ได้ครับท่าน", "I can't reach the internet, sir.")
+            e is java.net.SocketTimeoutException -> th("Gemini ตอบช้าเกินไปครับ ลองถามใหม่อีกครั้งนะครับ", "Gemini took too long, sir.")
+            e is javax.net.ssl.SSLException -> th("เชื่อมต่อแบบปลอดภัยไม่ได้ครับ ลองเช็กวันเวลาของเครื่องนะครับ", "The secure connection failed, sir.")
+            e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.NoRouteToHostException ->
+                th("ผมเชื่อมต่ออินเทอร์เน็ตไม่ได้ครับท่าน ถ้าเน็ตปกติ ให้อนุญาตให้ JARVIS ใช้เน็ตและไม่จำกัดแบตเตอรี่นะครับ", "I can't reach the internet, sir.")
+            e is IOException -> th("การเชื่อมต่อกับ Gemini หลุดครับ ลองใหม่อีกครั้งนะครับ", "The connection to Gemini dropped, sir.")
+            else -> th("ขออภัยครับ เกิดข้อผิดพลาดในตัวผมเอง (${e?.javaClass?.simpleName})", "Sorry sir, something went wrong inside me.")
         }
+    }
+
+    /** Quick check from the settings screen: can this key reach Gemini? Blocking. */
+    fun test(): String {
+        if (!configured) return "ยังไม่ได้ใส่ Gemini key"
+        models = null
+        val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user")
+            .put("parts", JSONArray().put(JSONObject().put("text", "Reply with just: OK"))))).toString()
+        val failures = StringBuilder()
+        for (model in candidateModels().toList()) {
+            try {
+                val res = JSONObject(http("POST", "$base/models/$model:generateContent", body))
+                val text = res.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+                    ?.let { p -> (0 until p.length()).joinToString("") { p.getJSONObject(it).optString("text") } }?.trim()
+                return "✓ ใช้งานได้\nรุ่นที่ใช้: $model\nคำตอบ: $text" + if (failures.isNotEmpty()) "\n\n(รุ่นอื่นที่ใช้ไม่ได้: $failures)" else ""
+            } catch (e: HttpError) {
+                val msg = Regex("\"message\":\\s*\"([^\"]+)").find(e.body)?.groupValues?.get(1) ?: e.body.take(200)
+                if (e.code != 404 && e.code != 429 && e.code < 500) return "✗ Gemini ตอบกลับ HTTP ${e.code}\n$msg"
+                failures.append("$model: HTTP ${e.code} ")
+            } catch (e: Exception) {
+                return "✗ ${e.javaClass.simpleName}: ${e.message}"
+            }
+        }
+        return "✗ ใช้ไม่ได้ทุกรุ่น: $failures"
     }
 
     private fun handleResponse(res: JSONObject, runner: ToolRunner): String {
