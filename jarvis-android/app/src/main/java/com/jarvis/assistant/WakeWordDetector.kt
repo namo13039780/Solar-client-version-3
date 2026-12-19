@@ -27,6 +27,8 @@ enum class WakeWord(val file: String) {
 class WakeWordDetector(
     context: Context,
     private val threshold: (WakeWord) -> Float,
+    /** How many 80 ms chunks in a row must pass the threshold (filters short sound-alikes). */
+    private val patience: (WakeWord) -> Int = { 1 },
     private val onWake: (word: WakeWord, score: Float) -> Unit,
 ) {
     private val engine: WakeWordEngine
@@ -99,6 +101,7 @@ class WakeWordDetector(
                 if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) { Thread.sleep(500); continue }
                 recording = true
                 var silentChunks = 0
+                val streak = IntArray(words.size)
                 read@ while (running && !paused) {
                     var read = 0
                     while (read < chunk.size) {
@@ -119,10 +122,11 @@ class WakeWordDetector(
 
                     val scores = engine.process(chunk)
                     val now = System.currentTimeMillis()
-                    if (now - lastWake < 1500) continue
+                    if (now - lastWake < 1500) { streak.fill(0); continue }
                     for (i in words.indices) {
                         val w = words[i]
-                        if (scores[i] >= threshold(w)) {
+                        streak[i] = if (scores[i] >= threshold(w)) streak[i] + 1 else 0
+                        if (streak[i] >= patience(w)) {
                             lastWake = now
                             Log.i(TAG, "wake ${w.name} score=${scores[i]}")
                             paused = true

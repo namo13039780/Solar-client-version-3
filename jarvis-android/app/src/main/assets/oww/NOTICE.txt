@@ -4,3 +4,7 @@ https://github.com/dscripka/openWakeWord (release v0.5.1)
 - melspectrogram.onnx, embedding_model.onnx: Apache License 2.0
 - hey_jarvis_v0.1.onnx: Creative Commons Attribution-NonCommercial-ShareAlike 4.0
   (https://creativecommons.org/licenses/by-nc-sa/4.0/). Personal, non-commercial use only.
+
+- jarvis_v1.onnx: trained for this app on top of the openWakeWord embedding model,
+  using synthetic speech from piper-sample-generator (en_US-libritts_r-medium,
+  https://github.com/rhasspy/piper-sample-generator) and espeak-ng.

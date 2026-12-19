@@ -39,6 +39,8 @@ class JarvisService : Service() {
         private const val CHANNEL = "jarvis_standby"
         private const val NOTIF_ID = 7
         private const val TAG = "JarvisService"
+        private const val JARVIS_EXTRA = 0.3f
+        private const val JARVIS_PATIENCE = 3
 
         @Volatile var instance: JarvisService? = null
             private set
@@ -83,7 +85,7 @@ class JarvisService : Service() {
         calls = CallController(this)
         overlay = OverlayHud(this)
         try {
-            detector = WakeWordDetector(this, ::thresholdFor) { word, _ -> main.post { onWake(word) } }.also { it.start() }
+            detector = WakeWordDetector(this, ::thresholdFor, ::patienceFor) { word, _ -> main.post { onWake(word) } }.also { it.start() }
         } catch (e: Exception) {
             Log.e(TAG, "wake word engine failed", e)
         }
@@ -160,9 +162,15 @@ class JarvisService : Service() {
      */
     private fun thresholdFor(word: WakeWord): Float {
         if (word == WakeWord.JARVIS && !prefs.plainJarvis) return 2f
-        if (!busy) return prefs.wakeThreshold
-        return if (word == WakeWord.HEY_JARVIS) maxOf(prefs.wakeThreshold, 0.8f) else 2f
+        if (busy) return if (word == WakeWord.HEY_JARVIS) maxOf(prefs.wakeThreshold, 0.8f) else 2f
+        // A single word is easier to confuse with others than "Hey Jarvis", so it needs a higher score.
+        return if (word == WakeWord.JARVIS) (prefs.wakeThreshold + JARVIS_EXTRA).coerceAtMost(0.97f) else prefs.wakeThreshold
     }
+
+    private fun patienceFor(word: WakeWord): Int = if (word == WakeWord.JARVIS) JARVIS_PATIENCE else 1
+
+    /** Set when plain "Jarvis" woke JARVIS: if nobody speaks after it, it was probably a false wake. */
+    private var wokeByPlainWord = false
 
     private fun th(thai: String, english: String) = if (prefs.isThai) thai else english
     private val langTag get() = if (prefs.isThai) "th-TH" else "en-US"
@@ -219,6 +227,7 @@ class JarvisService : Service() {
             if (st != JarvisState.SPEAKING && st != JarvisState.THINKING) return
             interrupt()
         } else if (!begin()) return
+        wokeByPlainWord = word == WakeWord.JARVIS
         acknowledge()
     }
 
@@ -243,8 +252,10 @@ class JarvisService : Service() {
             listener.listen(langTag, onPartial = { if (s == session) JarvisBus.heard(it) }) { text ->
                 if (s != session) return@listen
                 if (text == null) {
-                    if (followUp) finish() else respond(th("ขออภัยครับ ผมไม่ได้ยิน", "Sorry sir, I didn't catch that."))
+                    // After a plain "Jarvis" wake, silence most likely means a false wake: stay quiet.
+                    if (followUp || wokeByPlainWord) finish() else respond(th("ขออภัยครับ ผมไม่ได้ยิน", "Sorry sir, I didn't catch that."))
                 } else {
+                    wokeByPlainWord = false
                     JarvisBus.heard(text)
                     handle(text)
                 }
