@@ -159,7 +159,7 @@ class MainActivity : Activity(), JarvisBus.Listener {
         mark(R.id.perm_runtime, runtimeOk, "1. ไมโครโฟน / โทรศัพท์ / การแจ้งเตือน")
         mark(R.id.perm_overlay, Settings.canDrawOverlays(this), "2. แสดงทับแอปอื่น (เปิดแอปจากหน้าจอหลัก + HUD ลอย)")
         mark(R.id.perm_notif, notificationAccess(), "3. อ่านการแจ้งเตือน (รับ/วางสาย LINE, Messenger, Discord)")
-        mark(R.id.perm_a11y, accessibilityOn(), "4. การช่วยเหลือพิเศษ (กดปุ่ม/พิมพ์ค้นหาใน TikTok แทนท่าน)")
+        mark(R.id.perm_a11y, accessibilityOn(), "4. การช่วยเหลือพิเศษ (ฟังคำสั่งระหว่างคอล Discord/LINE + พิมพ์ค้นหาใน TikTok)")
         mark(R.id.perm_battery, getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
             "5. ไม่จำกัดแบตเตอรี่ (ให้ฟังได้ตลอดเวลา)")
     }

@@ -112,5 +112,12 @@ class CallController(private val context: Context) {
 
     fun hasAnyCall(): Boolean = CallNotificationListener.anyCall() != null || phoneRinging()
 
+    /** True while a phone or VoIP call (Discord, LINE, Messenger...) is using the audio system. */
+    fun inCallNow(): Boolean {
+        val mode = context.getSystemService(android.media.AudioManager::class.java).mode
+        return mode == android.media.AudioManager.MODE_IN_COMMUNICATION || mode == android.media.AudioManager.MODE_IN_CALL ||
+            CallNotificationListener.ongoingCall() != null
+    }
+
     companion object { private const val TAG = "JarvisCallCtl" }
 }

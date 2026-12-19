@@ -2,6 +2,8 @@ package com.jarvis.assistant
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioFormat
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,7 +21,13 @@ class CommandListener(private val context: Context) {
 
     val available: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context)
 
-    fun listen(languageTag: String, onPartial: (String) -> Unit = {}, onResult: (String?) -> Unit) {
+    private val feeder = AudioFeeder()
+
+    /**
+     * @param ownAudio record the mic ourselves and feed it to the recognizer
+     *   (Android 13+). Needed during calls, when the recognizer's own mic is silenced.
+     */
+    fun listen(languageTag: String, ownAudio: Boolean = false, onPartial: (String) -> Unit = {}, onResult: (String?) -> Unit) {
         cancel()
         callback = onResult
         val r = SpeechRecognizer.createSpeechRecognizer(context)
@@ -53,6 +61,14 @@ class CommandListener(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            if (ownAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                feeder.start()?.let { source ->
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, source)
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, AudioFeeder.SAMPLE_RATE)
+                }
+            }
         }
         main.postDelayed(timeout, 15000)
         r.startListening(intent)
@@ -73,6 +89,7 @@ class CommandListener(private val context: Context) {
     }
 
     private fun destroyRecognizer() {
+        feeder.stop()
         recognizer?.let { try { it.cancel(); it.destroy() } catch (_: Exception) {} }
         recognizer = null
     }

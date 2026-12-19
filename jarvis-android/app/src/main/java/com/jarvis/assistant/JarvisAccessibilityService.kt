@@ -30,9 +30,45 @@ class JarvisAccessibilityService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
 
     override fun onServiceConnected() { instance = this }
+
+    private var badge: android.view.View? = null
+
+    /**
+     * A small "JARVIS" badge drawn as an accessibility overlay during calls.
+     * Some Android versions only let an accessibility service share the mic with
+     * a call app while the service has something on screen; it also tells you
+     * JARVIS is still listening.
+     */
+    fun showCallBadge() {
+        if (badge != null) return
+        val wm = getSystemService(android.view.WindowManager::class.java)
+        val d = resources.displayMetrics.density
+        val v = android.widget.TextView(this).apply {
+            text = "◉ JARVIS"
+            textSize = 11f
+            setTextColor(android.graphics.Color.parseColor("#4FD8FF"))
+            setPadding((8 * d).toInt(), (3 * d).toInt(), (8 * d).toInt(), (3 * d).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(android.graphics.Color.parseColor("#B303121A")); cornerRadius = 10 * d
+            }
+        }
+        val lp = android.view.WindowManager.LayoutParams(
+            android.view.WindowManager.LayoutParams.WRAP_CONTENT, android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+            android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            android.graphics.PixelFormat.TRANSLUCENT,
+        ).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.END; x = (8 * d).toInt(); y = (90 * d).toInt() }
+        try { wm.addView(v, lp); badge = v } catch (e: Exception) { Log.w(TAG, "badge", e) }
+    }
+
+    fun hideCallBadge() {
+        val v = badge ?: return
+        try { getSystemService(android.view.WindowManager::class.java).removeView(v) } catch (_: Exception) {}
+        badge = null
+    }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
-    override fun onDestroy() { instance = null; super.onDestroy() }
+    override fun onDestroy() { hideCallBadge(); instance = null; super.onDestroy() }
     override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; return super.onUnbind(intent) }
 
     private fun roots(): List<AccessibilityNodeInfo> {

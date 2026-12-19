@@ -93,6 +93,29 @@ class JarvisService : Service() {
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jarvis:standby").apply { setReferenceCounted(false); acquire() }
         JarvisBus.state(JarvisState.STANDBY)
+        main.post(callMonitor)
+    }
+
+    // ---------------------------------------------------------------- in-call listening
+
+    private var lastCallStatus = ""
+
+    /** Every few seconds: while in a call, keep the accessibility badge up and tell the user if the mic is blocked. */
+    private val callMonitor = object : Runnable {
+        override fun run() {
+            if (instance !== this@JarvisService) return
+            val inCall = calls.inCallNow()
+            val a11y = JarvisAccessibilityService.instance
+            if (inCall) a11y?.showCallBadge() else a11y?.hideCallBadge()
+            val status = when {
+                !inCall -> ""
+                detector?.silenced != true -> "ระหว่างคอล: JARVIS ยังฟังอยู่ พูด “Jarvis” ได้เลย"
+                a11y == null -> "ระหว่างคอล JARVIS ไม่ได้ยิน: เปิดสิทธิ์ “การช่วยเหลือพิเศษ” ให้ JARVIS"
+                else -> "มือถือรุ่นนี้ไม่ให้แอปอื่นใช้ไมค์ระหว่างคอล"
+            }
+            if (status != lastCallStatus) { lastCallStatus = status; updateNotification(status) }
+            main.postDelayed(this, 3000)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -111,6 +134,8 @@ class JarvisService : Service() {
             CallNotificationListener.onRinging = null
             calls.cancelScheduled()
             main.removeCallbacks(watchdog)
+            main.removeCallbacks(callMonitor)
+            JarvisAccessibilityService.instance?.hideCallBadge()
             listener.cancel()
             overlay.hide()
             voice.shutdown()
@@ -124,21 +149,29 @@ class JarvisService : Service() {
 
     // ---------------------------------------------------------------- notification
 
-    private fun goForeground(): Boolean {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "JARVIS standby", NotificationManager.IMPORTANCE_LOW))
+    private fun buildNotification(text: String): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, JarvisService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val wake = PendingIntent.getService(this, 2, Intent(this, JarvisService::class.java).setAction(ACTION_WAKE), PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(this, CHANNEL)
+        return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_jarvis)
             .setContentTitle("J.A.R.V.I.S. พร้อมรับคำสั่ง")
-            .setContentText("พูดว่า “Hey Jarvis” ได้ทุกเมื่อ")
+            .setContentText(text.ifEmpty { "พูดว่า “Jarvis” หรือ “Hey Jarvis” ได้ทุกเมื่อ" })
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "สั่งงาน", wake).build())
             .addAction(Notification.Action.Builder(null, "ปิด JARVIS", stop).build())
             .build()
+    }
+
+    private fun updateNotification(text: String) {
+        getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(text))
+    }
+
+    private fun goForeground(): Boolean {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "JARVIS standby", NotificationManager.IMPORTANCE_LOW))
+        val n = buildNotification("")
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
@@ -249,7 +282,9 @@ class JarvisService : Service() {
         // Give the wake word recorder a moment to let go of the microphone.
         main.postDelayed({
             if (s != session) return@postDelayed
-            listener.listen(langTag, onPartial = { if (s == session) JarvisBus.heard(it) }) { text ->
+            // During a Discord / LINE / Messenger call the recognizer's own mic is silenced,
+            // so JARVIS records the audio itself and feeds it to the recognizer.
+            listener.listen(langTag, ownAudio = calls.inCallNow(), onPartial = { if (s == session) JarvisBus.heard(it) }) { text ->
                 if (s != session) return@listen
                 if (text == null) {
                     // After a plain "Jarvis" wake, silence most likely means a false wake: stay quiet.

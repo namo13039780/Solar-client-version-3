@@ -38,6 +38,9 @@ class WakeWordDetector(
     @Volatile private var paused = true
     @Volatile var recording = false
         private set
+    /** True while Android hands us only silence (another app, e.g. a call, holds the mic). */
+    @Volatile var silenced = false
+        private set
     private var thread: Thread? = null
     private val lock = Object()
 
@@ -113,8 +116,8 @@ class WakeWordDetector(
                     // All-zero audio for ~4 s means another app is holding the mic and we are
                     // silenced: reopen so we get the mic back once it is free.
                     if (chunk.all { it.toInt() == 0 }) {
-                        if (++silentChunks > 50) { Log.w(TAG, "silenced, reopening mic"); break@read }
-                    } else silentChunks = 0
+                        if (++silentChunks > 50) { silenced = true; Log.w(TAG, "silenced, reopening mic"); break@read }
+                    } else { silentChunks = 0; silenced = false }
 
                     var sum = 0.0
                     for (s in chunk) sum += s * s.toDouble()
